@@ -3440,14 +3440,148 @@ html body.theme-sunset #messenger-modal #messages {
         animation-play-state: paused !important;
     }
 }
-
-/* === КНОПКА БЕЗВОЗВРАТНОГО УДАЛЕНИЯ ПЕРЕПИСКИ В ШАПКЕ ЧАТА === */
-#messenger-modal .chat-header .call-header-btn.trash-chat {
-    background: rgba(220, 38, 38, 0.25) !important;
-    border: 1px solid rgba(248, 113, 113, 0.6) !important;
-    color: #fecaca !important;
+/* === ЕДИНАЯ КНОПКА ДЕЙСТВИЙ В ШАПКЕ ЧАТА (АУДИО / ВИДЕО / КОРЗИНА) === */
+#messenger-modal .chat-header {
+    overflow: visible !important;
 }
-#messenger-modal .chat-header .call-header-btn.trash-chat:active {
-    background: rgba(220, 38, 38, 0.55) !important;
-    transform: scale(0.92);
+
+.msb-chat-actions-hub {
+    position: relative;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    z-index: 60;
+}
+
+.msb-chat-hub-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 36px;
+    padding: 0 9px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1.5px solid var(--accent, #22c55e);
+    color: #f8fafc;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+    transition: transform 0.15s ease, background 0.2s ease;
+}
+
+.msb-chat-hub-btn:active,
+.msb-chat-hub-btn.active {
+    transform: scale(0.95);
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.hub-mini-trio {
+    display: inline-flex;
+    align-items: center;
+}
+
+.hub-mini-trio .hm-ico {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    border: 1px solid rgba(15, 23, 42, 0.9);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.hub-mini-trio .hm-call {
+    background: linear-gradient(135deg, #22c55e, #15803d);
+    z-index: 3;
+}
+
+.hub-mini-trio .hm-vid {
+    background: linear-gradient(135deg, #0284c7, #1d4ed8);
+    margin-left: -6px;
+    z-index: 2;
+}
+
+.hub-mini-trio .hm-del {
+    background: linear-gradient(135deg, #ef4444, #991b1b);
+    margin-left: -6px;
+    z-index: 1;
+}
+
+.hub-caret {
+    font-size: 11px;
+    color: #cbd5e1;
+    transition: transform 0.2s ease;
+}
+
+.msb-chat-hub-btn.active .hub-caret {
+    transform: rotate(180deg);
+}
+
+.msb-chat-hub-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 205px;
+    background: var(--panel, #1e293b);
+    border: 1.5px solid var(--accent, #22c55e);
+    border-radius: 14px;
+    padding: 6px;
+    flex-direction: column;
+    gap: 5px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.88);
+    z-index: 120;
+    animation: alertPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.msb-chat-hub-menu.open {
+    display: flex;
+}
+
+.msb-hub-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(15, 23, 42, 0.72);
+    color: #f8fafc;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.msb-hub-item:active {
+    transform: scale(0.97);
+}
+
+.msb-hub-item.call:hover {
+    background: rgba(34, 197, 94, 0.22);
+    border-color: #4ade80;
+}
+
+.msb-hub-item.video:hover {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: #38bdf8;
+}
+
+.msb-hub-item.trash {
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.32);
+    background: rgba(127, 29, 29, 0.28);
+}
+
+.msb-hub-item.trash:hover {
+    background: rgba(220, 38, 38, 0.38);
+    border-color: #f87171;
+}
+
+.hub-item-ico {
+    font-size: 16px;
+    line-height: 1;
 }

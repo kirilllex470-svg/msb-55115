@@ -4283,25 +4283,88 @@ window.openSharedContactChat = openSharedContactChat;
 })();
 
 function ensureChatClearTrashBtn() {
-    var callsWrap = document.querySelector('#messenger-modal .chat-header .chat-header-calls') ||
-                    document.querySelector('#messenger-modal .chat-header');
-    if (!callsWrap) return;
-    var btn = document.getElementById('msb-clear-room-trash-btn');
-    if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'msb-clear-room-trash-btn';
-        btn.className = 'call-header-btn trash-chat';
-        btn.title = 'Очистить всю переписку безвозвратно';
-        btn.textContent = '🗑️';
-        btn.onclick = function(e) {
+    var header = document.querySelector('#messenger-modal .chat-header');
+    if (!header) return;
+    header.style.position = 'relative';
+
+    // Скрываем старые разрозненные кнопки звонков в шапке
+    var oldCalls = header.querySelector('.chat-header-calls');
+    if (oldCalls) oldCalls.style.display = 'none';
+
+    var hub = document.getElementById('msb-chat-actions-hub');
+    if (!hub) {
+        hub = document.createElement('div');
+        hub.id = 'msb-chat-actions-hub';
+        hub.className = 'msb-chat-actions-hub';
+        hub.innerHTML = [
+            '<button type="button" id="msb-chat-hub-btn" class="msb-chat-hub-btn" title="Действия в чате">',
+            '  <span class="hub-mini-trio">',
+            '    <span class="hm-ico hm-call">📞</span>',
+            '    <span class="hm-ico hm-vid">🎥</span>',
+            '    <span class="hm-ico hm-del">🗑️</span>',
+            '  </span>',
+            '  <span class="hub-caret">▾</span>',
+            '</button>',
+            '<div id="msb-chat-hub-menu" class="msb-chat-hub-menu">',
+            '  <button type="button" class="msb-hub-item call" id="msb-hub-act-audio">',
+            '    <span class="hub-item-ico">📞</span><span>Аудиозвонок</span>',
+            '  </button>',
+            '  <button type="button" class="msb-hub-item video" id="msb-hub-act-video">',
+            '    <span class="hub-item-ico">🎥</span><span>Видеозвонок</span>',
+            '  </button>',
+            '  <button type="button" class="msb-hub-item trash" id="msb-hub-act-trash">',
+            '    <span class="hub-item-ico">🗑️</span><span>Удалить переписку</span>',
+            '  </button>',
+            '</div>'
+        ].join('');
+        header.appendChild(hub);
+
+        var toggleBtn = document.getElementById('msb-chat-hub-btn');
+        var menuEl = document.getElementById('msb-chat-hub-menu');
+
+        toggleBtn.onclick = function(e) {
             e.stopPropagation();
+            var isOpen = menuEl.classList.contains('open');
+            menuEl.classList.toggle('open', !isOpen);
+            toggleBtn.classList.toggle('active', !isOpen);
+        };
+
+        document.getElementById('msb-hub-act-audio').onclick = function(e) {
+            e.stopPropagation();
+            menuEl.classList.remove('open');
+            toggleBtn.classList.remove('active');
+            triggerCallInDev('Аудиозвонок', currentPartner);
+        };
+
+        document.getElementById('msb-hub-act-video').onclick = function(e) {
+            e.stopPropagation();
+            menuEl.classList.remove('open');
+            toggleBtn.classList.remove('active');
+            triggerCallInDev('Видеозвонок', currentPartner);
+        };
+
+        document.getElementById('msb-hub-act-trash').onclick = function(e) {
+            e.stopPropagation();
+            menuEl.classList.remove('open');
+            toggleBtn.classList.remove('active');
             clearCurrentRoomHistoryForever();
         };
-        callsWrap.appendChild(btn);
+
+        document.addEventListener('click', function(ev) {
+            if (menuEl.classList.contains('open') && !hub.contains(ev.target)) {
+                menuEl.classList.remove('open');
+                toggleBtn.classList.remove('active');
+            }
+        });
     }
-    btn.style.display = currentRoomId ? 'flex' : 'none';
+
+    var menuRef = document.getElementById('msb-chat-hub-menu');
+    var btnRef = document.getElementById('msb-chat-hub-btn');
+    if (menuRef) menuRef.classList.remove('open');
+    if (btnRef) btnRef.classList.remove('active');
+    hub.style.display = currentRoomId ? 'flex' : 'none';
 }
+
 
 function clearCurrentRoomHistoryForever() {
     chatUser = getActiveChatIdentity();
