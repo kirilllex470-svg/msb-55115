@@ -1814,6 +1814,13 @@ function logoutUser() {
             body: JSON.stringify({ user: 'ГОСТЬ', callsign: '', token: tok })
         }).catch(function() {});
     }
+    try {
+        Object.keys(localStorage).forEach(function(k) {
+            if (k.startsWith('msb_cache_friends_') || k.startsWith('msb_cache_room_') || k === 'msb_edge_q') {
+                localStorage.removeItem(k);
+            }
+        });
+    } catch (e) {}
     localStorage.removeItem('journal_user');
     localStorage.removeItem('journal_callsign');
     localStorage.removeItem('journal_color');
@@ -1821,8 +1828,6 @@ function logoutUser() {
     localStorage.removeItem('msb_jcache_my_perms');
     setTimeout(function() { location.reload(); }, 150);
 }
-
-
 
 function loginAsViewer() {
     unlockMobileFeatures();

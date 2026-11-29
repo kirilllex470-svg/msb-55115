@@ -89,15 +89,14 @@ function getMessagesDiv() {
 }
 
 function getActiveChatIdentity() {
-    if (typeof currentCallsign !== 'undefined' && currentCallsign) {
-        return currentCallsign;
-    }
-    if (typeof currentUser !== 'undefined' && currentUser) {
-        return currentUser;
-    }
-    return localStorage.getItem('journal_callsign') ||
-        localStorage.getItem('chat_username') ||
-        localStorage.getItem('journal_user') || null;
+    var cs = (typeof currentCallsign !== 'undefined' && currentCallsign)
+        ? currentCallsign
+        : (localStorage.getItem('journal_callsign') || localStorage.getItem('chat_username') || '');
+    cs = String(cs || '').trim();
+    var units = ['шр', 'рота-1', 'рота-2', 'рота-3', 'гость', 'просмотр'];
+    if (units.includes(cs.toLowerCase())) return null;
+    if (cs.toLowerCase() === 'админ') return 'муравей';
+    return cs || null;
 }
 
 function makeDirectRoomId(u1, u2) {
@@ -1424,12 +1423,14 @@ document.addEventListener('DOMContentLoaded', function() {
     if (pAv && !currentPartner) renderAvatarElement(pAv, '', '');
 });
 function loadFriendsAndRequests(lightweight) {
-    chatUser = getActiveChatIdentity();
-    if (!chatUser || isFetchingFriends) return;
+    var reqUser = getActiveChatIdentity();
+    if (!reqUser || isFetchingFriends) return;
+    chatUser = reqUser;
+    var reqKey = reqUser.toLowerCase();
 
     if (friendsList.length === 0) {
         try {
-            var rawCachedFriends = localStorage.getItem('msb_cache_friends_' + chatUser);
+            var rawCachedFriends = localStorage.getItem('msb_cache_friends_' + reqKey);
             var cachedFriends = rawCachedFriends ? JSON.parse(rawCachedFriends) : new Array();
             if (Array.isArray(cachedFriends) && cachedFriends.length > 0) {
                 friendsList = cachedFriends;
@@ -1442,10 +1443,12 @@ function loadFriendsAndRequests(lightweight) {
     }
 
     isFetchingFriends = true;
-    fetch('/api/messenger/sync?user=' + encodeURIComponent(chatUser) + '&t=' + Date.now())
+    fetch('/api/messenger/sync?user=' + encodeURIComponent(reqUser) + '&t=' + Date.now(), { cache: 'no-store' })
         .then(function(res) { return res.json(); })
         .then(function(payload) {
             isFetchingFriends = false;
+            var currentNow = getActiveChatIdentity();
+            if (!currentNow || currentNow.toLowerCase() !== reqKey) return;
             if (!payload || !Array.isArray(payload.friends)) return;
 
             payload.friends.forEach(function(item) {
@@ -1456,7 +1459,7 @@ function loadFriendsAndRequests(lightweight) {
             friendsList = payload.friends;
             try {
                 var slim = payload.friends.map(function(x) { return Object.assign({}, x, { avatar: '' }); });
-                localStorage.setItem('msb_cache_friends_' + chatUser, JSON.stringify(slim));
+                localStorage.setItem('msb_cache_friends_' + reqKey, JSON.stringify(slim));
             } catch (e) {}
 
             if (typeof myMessengerFriends !== 'undefined') myMessengerFriends = payload.friends;
@@ -1468,8 +1471,8 @@ function loadFriendsAndRequests(lightweight) {
                 renderRequests();
             }
             if (!lightweight && payload.avatarHash) {
-                var avData = getCachedUserAvatar(chatUser, payload.avatarHash);
-                if (avData) renderAvatarElement(document.getElementById('my-avatar'), chatUser, avData);
+                var avData = getCachedUserAvatar(reqUser, payload.avatarHash);
+                if (avData) renderAvatarElement(document.getElementById('my-avatar'), reqUser, avData);
             }
             updateTotalUnreadBadge();
         }).catch(function() { isFetchingFriends = false; });
@@ -1662,6 +1665,7 @@ function submitCreateGroup() {
 function deleteFriend(friendObj, event) {
     chatUser = getActiveChatIdentity();
     if (event) event.stopPropagation();
+    if (!chatUser) return;
     if (friendObj.isGroup) {
         if (!confirm('Покинуть и удалить конференцию "' + friendObj.name + '" у себя из списка?')) return;
         fetch('/api/groups/delete', {
@@ -1675,16 +1679,24 @@ function deleteFriend(friendObj, event) {
         return;
     }
     if (!confirm('Удалить ' + friendObj.name + ' из контактов?')) return;
-    var cleanNames = friendsList.filter(function(f) {
-        return !f.isGroup && f.name.toLowerCase() !== friendObj.name.toLowerCase();
-    }).map(function(f) { return f.name; });
-    if (!isCurrentGroup && currentPartner && currentPartner.toLowerCase() === friendObj.name.toLowerCase()) {
+    var targetLow = String(friendObj.name || '').trim().toLowerCase();
+    friendsList = friendsList.filter(function(f) {
+        return f.isGroup || String(f.name || '').trim().toLowerCase() !== targetLow;
+    });
+    try {
+        var slim = friendsList.map(function(x) { return Object.assign({}, x, { avatar: '' }); });
+        localStorage.setItem('msb_cache_friends_' + chatUser.toLowerCase(), JSON.stringify(slim));
+    } catch (e) {}
+    lastFriendsRenderSig = '';
+    renderFriends();
+
+    if (!isCurrentGroup && currentPartner && currentPartner.toLowerCase() === targetLow) {
         resetChatArea();
     }
-    fetch('/api/friends/save', {
+    fetch('/api/friends/remove', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: chatUser, friends: cleanNames })
+        body: JSON.stringify({ user: chatUser, target: friendObj.name })
     }).then(function() {
         loadFriendsAndRequests(true);
     });

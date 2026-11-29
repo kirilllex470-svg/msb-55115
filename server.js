@@ -332,6 +332,46 @@ let roomsDB = readJSON(CHAT_ROOMS_FILE, {});
 let friendsDB = readJSON(FRIENDS_FILE, {});
 let groupsDB = readJSON(GROUPS_FILE, {});
 let requestsDB = readJSON(REQUESTS_FILE, {});
+
+function sanitizeFriendsDatabase() {
+    const bannedKeys = new Set(['шр', 'рота-1', 'рота-2', 'рота-3', 'админ', 'гость', 'просмотр', '']);
+    let changed = false;
+    Object.keys(friendsDB).forEach(function(ownerKey) {
+        const cleanOwner = String(ownerKey || '').trim().toLowerCase();
+        if (bannedKeys.has(cleanOwner) || !usersDB[cleanOwner] || usersDB[cleanOwner].approved === false) {
+            delete friendsDB[ownerKey];
+            changed = true;
+            return;
+        }
+        if (!Array.isArray(friendsDB[ownerKey])) {
+            friendsDB[ownerKey] = new Array();
+            changed = true;
+            return;
+        }
+        const seen = new Set();
+        const filtered = new Array();
+        friendsDB[ownerKey].forEach(function(friendName) {
+            const fk = String(friendName || '').trim().toLowerCase();
+            if (!fk || fk === cleanOwner || bannedKeys.has(fk) || seen.has(fk)) {
+                changed = true;
+                return;
+            }
+            if (!usersDB[fk] || usersDB[fk].approved === false) {
+                changed = true;
+                return;
+            }
+            seen.add(fk);
+            filtered.push(usersDB[fk].username);
+        });
+        if (filtered.length !== friendsDB[ownerKey].length) {
+            friendsDB[ownerKey] = filtered;
+            changed = true;
+        }
+    });
+    if (changed) writeJSON(FRIENDS_FILE, friendsDB, true);
+}
+sanitizeFriendsDatabase();
+
 const db = {
     lastRead: readJSON(READS_FILE, {})
 };
@@ -1085,7 +1125,25 @@ const server = http.createServer(function(req, res) {
         return readBodyJSON(req, function(err, data) {
             if (!err && data && data.key && usersDB[data.key]) {
                 if (data.action === 'approve') usersDB[data.key].approved = true;
-                else if (data.action === 'delete') delete usersDB[data.key];
+                else if (data.action === 'delete') {
+                    const delKey = String(data.key).trim().toLowerCase();
+                    delete usersDB[data.key];
+                    delete friendsDB[delKey];
+                    delete requestsDB[delKey];
+                    Object.keys(friendsDB).forEach(function(k) {
+                        if (Array.isArray(friendsDB[k])) {
+                            friendsDB[k] = friendsDB[k].filter(function(n) { return String(n).trim().toLowerCase() !== delKey; });
+                        }
+                    });
+                    Object.keys(requestsDB).forEach(function(k) {
+                        if (Array.isArray(requestsDB[k])) {
+                            requestsDB[k] = requestsDB[k].filter(function(n) { return String(n).trim().toLowerCase() !== delKey; });
+                        }
+                    });
+                    writeJSON(FRIENDS_FILE, friendsDB, true);
+                    writeJSON(REQUESTS_FILE, requestsDB, true);
+                }
+
                 else if (data.action === 'approve_pin_reset') {
                     delete usersDB[data.key].pinCode;
                     delete usersDB[data.key].pinQuestion;
@@ -1212,18 +1270,21 @@ const server = http.createServer(function(req, res) {
             if (err || !data || !data.from || !data.to) {
                 return sendJsonCompressed(req, res, 400, { success: false, message: 'Неполные данные' });
             }
+            const fromKey = data.from.trim().toLowerCase();
             const targetKey = data.to.trim().toLowerCase();
-            const stdUnits = Array.of('шр', 'рота-1', 'рота-2', 'рота-3', 'админ');
-            if (!usersDB[targetKey] && !stdUnits.includes(targetKey)) {
-                return sendJsonCompressed(req, res, 200, { success: false, message: 'Позывной или Подразделение не найдены в системе!' });
+            if (!usersDB[fromKey] || !usersDB[targetKey] || usersDB[targetKey].approved === false) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Такой позывной не найден или не одобрен в системе!' });
+            }
+            if (fromKey === targetKey) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Нельзя добавить самого себя!' });
             }
             if (!Array.isArray(requestsDB[targetKey])) requestsDB[targetKey] = new Array();
             const alreadyRequested = requestsDB[targetKey].some(function(n) {
-                return n.toLowerCase() === data.from.trim().toLowerCase();
+                return n.toLowerCase() === fromKey;
             });
             if (!alreadyRequested) {
-                requestsDB[targetKey].push(data.from.trim());
-                writeJSON(REQUESTS_FILE, requestsDB);
+                requestsDB[targetKey].push(usersDB[fromKey].username);
+                writeJSON(REQUESTS_FILE, requestsDB, true);
             }
             broadcastWS({ type: 'users_updated' });
             return sendJsonCompressed(req, res, 200, { success: true });
@@ -1234,7 +1295,7 @@ const server = http.createServer(function(req, res) {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const user = myUrl.searchParams.get('user');
         const list = (user && Array.isArray(requestsDB[user.toLowerCase()])) ? requestsDB[user.toLowerCase()] : new Array();
-        return sendJsonCompressed(req, res, 200, list);
+        return sendJsonCompressed(req, res, 200, list, 'no-store');
     }
 
     if (urlPath === '/api/friends/request/respond' && req.method === 'POST') {
@@ -1243,26 +1304,53 @@ const server = http.createServer(function(req, res) {
                 res.writeHead(400);
                 return res.end('Bad');
             }
-            const myL = data.user.toLowerCase();
-            const fromL = data.from.toLowerCase();
+            const myL = data.user.trim().toLowerCase();
+            const fromL = data.from.trim().toLowerCase();
+            const hadRealRequest = Array.isArray(requestsDB[myL]) && requestsDB[myL].some(function(n) {
+                return String(n).trim().toLowerCase() === fromL;
+            });
             if (Array.isArray(requestsDB[myL])) {
-                requestsDB[myL] = requestsDB[myL].filter(function(n) { return n.toLowerCase() !== fromL; });
-                writeJSON(REQUESTS_FILE, requestsDB);
+                requestsDB[myL] = requestsDB[myL].filter(function(n) { return String(n).trim().toLowerCase() !== fromL; });
+                writeJSON(REQUESTS_FILE, requestsDB, true);
             }
-            if (data.action === 'accept') {
-                const tMy = usersDB[myL] ? usersDB[myL].username : data.user;
-                const tFr = usersDB[fromL] ? usersDB[fromL].username : data.from;
+            if (data.action === 'accept' && hadRealRequest && usersDB[myL] && usersDB[fromL]) {
+                const tMy = usersDB[myL].username;
+                const tFr = usersDB[fromL].username;
                 if (!Array.isArray(friendsDB[myL])) friendsDB[myL] = new Array();
                 if (!friendsDB[myL].some(function(n) { return n.toLowerCase() === fromL; })) friendsDB[myL].push(tFr);
                 if (!Array.isArray(friendsDB[fromL])) friendsDB[fromL] = new Array();
                 if (!friendsDB[fromL].some(function(n) { return n.toLowerCase() === myL; })) friendsDB[fromL].push(tMy);
-                writeJSON(FRIENDS_FILE, friendsDB);
+                writeJSON(FRIENDS_FILE, friendsDB, true);
             }
             broadcastWS({ type: 'users_updated' });
             res.writeHead(200);
             res.end('OK');
         });
     }
+
+    if (urlPath === '/api/friends/remove' && req.method === 'POST') {
+        return readBodyJSON(req, function(err, data) {
+            if (!err && data && data.user && data.target) {
+                const uKey = String(data.user).trim().toLowerCase();
+                const tKey = String(data.target).trim().toLowerCase();
+                if (Array.isArray(friendsDB[uKey])) {
+                    friendsDB[uKey] = friendsDB[uKey].filter(function(n) { return String(n).trim().toLowerCase() !== tKey; });
+                }
+                if (Array.isArray(friendsDB[tKey])) {
+                    friendsDB[tKey] = friendsDB[tKey].filter(function(n) { return String(n).trim().toLowerCase() !== uKey; });
+                }
+                writeJSON(FRIENDS_FILE, friendsDB, true);
+                broadcastWS({ type: 'users_updated' });
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+        });
+    }
+
+    if (urlPath === '/api/friends/save' && req.method === 'POST') {
+        // Отключаем полную перезапись чужим массивом с клиента, чтобы старые вкладки не воскрешали удалённых друзей
+        return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+    }
+
     if (urlPath === '/api/friends/save' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
             if (!err && data && data.user && Array.isArray(data.friends)) {
@@ -2767,7 +2855,7 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
             }
 
             if (msg.type === 'admin_alert') {
-                broadcastAlert(msg.sender || 'АДМИН', msg.color || '#ef4444', getServerDateTime(), msg.target, msg.text);
+                 broadcastAlert(msg.sender || 'АДМИН', msg.color || '#ef4444', getServerDateTime(), msg.target, msg.text);
             }
             if (msg.type === 'clear_alert') {
                 const now = new Date();
