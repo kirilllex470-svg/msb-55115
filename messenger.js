@@ -608,6 +608,10 @@ function ensureCleanMessengerTopbar() {
         '<button type="button" id="msb-top-back-btn" class="msb-unified-back-btn" onclick="handleUnifiedMessengerBack()">',
         '<span class="back-arrow-icon">‹</span><span>Назад</span>',
         '</button>',
+        '<button type="button" id="msb-top-update-btn" class="msb-top-update-btn" style="display:none;" onclick="applyPendingInterfaceUpdate()" title="Обновите интерфейс МСБ-55115">',
+        '<span class="msb-upd-triangle">⚠️</span>',
+        '<span id="msb-top-update-count" class="msb-upd-badge">1</span>',
+        '</button>',
         '<div class="msb-profile-pill" onclick="openUserProfileModal()" style="cursor:pointer;">',
         '<div id="my-avatar" class="avatar msb-top-avatar">МС</div>',
         '<div class="msb-profile-meta">',
@@ -618,7 +622,9 @@ function ensureCleanMessengerTopbar() {
     ].join('');
 
     modal.insertBefore(topbar, modal.firstChild);
+    if (typeof window.syncTopUpdateBadgeUI === 'function') window.syncTopUpdateBadgeUI();
     updateTopBackButtonVisibility();
+
 }
 
 

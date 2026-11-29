@@ -3571,25 +3571,82 @@ html body.theme-sunset #messenger-modal #messages {
     background: linear-gradient(135deg, #ef4444, #b91c1c) !important;
     border: 1.5px solid #fca5a5 !important;
 }
-/* === ПОДНИМАЕМ КНОПКУ / БАННЕР ОБНОВЛЕНИЯ ВЫШЕ НИЖНЕЙ ПАНЕЛИ ИКОНОК === */
-#server-update-modal {
-    align-items: flex-start !important;
-    padding-top: max(12vh, 68px) !important;
-    padding-bottom: 160px !important;
-}
-
-#server-update-modal .update-modal-card {
-    margin: 0 auto !important;
-}
-
-div[style*="bottom: 16px"],
-div[style*="bottom:16px"],
-div[style*="bottom: 14px"],
-div[style*="bottom:14px"],
-div[style*="bottom: 20px"],
-div[style*="bottom:20px"],
+/* === СКРЫВАЕМ СТАРЫЕ МОДАЛКИ/БАННЕРЫ ОБНОВЛЕНИЯ === */
+#server-update-modal,
 #msb-ota-update-banner,
 .msb-ota-banner {
-    bottom: 122px !important;
-    top: auto !important;
+    display: none !important;
 }
+
+/* === ЖЕЛТЫЙ ТРЕУГОЛЬНИК ОБНОВЛЕНИЯ СО СЧЕТЧИКОМ В ШАПКЕ МЕССЕНДЖЕРА === */
+@keyframes msbWarnTrianglePulse {
+    0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 10px rgba(250, 204, 21, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+    }
+    50% {
+        transform: scale(1.07);
+        box-shadow: 0 0 20px rgba(250, 204, 21, 0.9), inset 0 1px 2px rgba(255, 255, 255, 0.6);
+    }
+}
+
+.msb-clean-topbar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+}
+
+.msb-clean-topbar .msb-profile-pill {
+    margin-left: auto;
+}
+
+.msb-clean-topbar.has-back-btn .msb-profile-pill {
+    margin-left: 0;
+}
+
+.msb-top-update-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 38px;
+    padding: 0 12px;
+    margin: 0 auto;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(234, 179, 8, 0.28), rgba(161, 98, 7, 0.52)) !important;
+    border: 1.5px solid #facc15 !important;
+    color: #fef08a !important;
+    cursor: pointer;
+    flex-shrink: 0;
+    animation: msbWarnTrianglePulse 1.6s ease-in-out infinite !important;
+    transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.msb-top-update-btn:active {
+    transform: scale(0.92) !important;
+    filter: brightness(1.2);
+}
+
+.msb-upd-triangle {
+    font-size: 20px;
+    line-height: 1;
+    filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.85));
+}
+
+.msb-upd-badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #facc15;
+    color: #090d16;
+    font-size: 12px;
+    font-weight: 900;
+    font-family: monospace;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+

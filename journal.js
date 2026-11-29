@@ -851,32 +851,130 @@ function getAlertsQueue(target) {
     return Array.of(raw);
 }
 
-function checkServerVersionChange(bootId, bootTime) {
-    if (!bootId || IS_LOCAL_APK) return;
-
-    if (!knownServerBootId) {
-        knownServerBootId = bootId;
-        sessionStorage.setItem('msb_server_boot_id', bootId);
-        return;
-    }
-    if (knownServerBootId !== bootId) {
-        pendingServerBootId = bootId;
-        const modal = document.getElementById('server-update-modal');
-        const timeEl = document.getElementById('update-server-time');
-        if (timeEl) timeEl.innerText = bootTime || getStaticDateTime();
-        if (modal && modal.style.display !== 'flex') {
-            modal.style.display = 'flex';
-            playSoundById('bank2', true);
-        }
+function getPendingUpdatesList() {
+    try {
+        const raw = localStorage.getItem('msb_pending_updates_list');
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+        return [];
     }
 }
 
-async function forceReloadApp() {
-    if (pendingServerBootId) {
-        sessionStorage.setItem('msb_server_boot_id', pendingServerBootId);
+function savePendingUpdatesList(arr) {
+    try {
+        localStorage.setItem('msb_pending_updates_list', JSON.stringify(arr));
+    } catch (e) {}
+}
+
+function syncTopUpdateBadgeUI() {
+    const list = getPendingUpdatesList();
+    const count = list.length;
+    const btn = document.getElementById('msb-top-update-btn');
+    const badge = document.getElementById('msb-top-update-count');
+
+    const oldModal = document.getElementById('server-update-modal');
+    if (oldModal) oldModal.style.display = 'none';
+    const oldOtaBanner = document.getElementById('msb-ota-update-banner');
+    if (oldOtaBanner) oldOtaBanner.style.display = 'none';
+
+    if (!btn) return;
+    if (count > 0) {
+        btn.style.display = 'inline-flex';
+        if (badge) badge.innerText = String(count);
+        btn.title = 'Обновите интерфейс МСБ-55115 (накопилось обновлений: ' + count + ')';
     } else {
-        sessionStorage.removeItem('msb_server_boot_id');
+        btn.style.display = 'none';
     }
+}
+window.syncTopUpdateBadgeUI = syncTopUpdateBadgeUI;
+
+function registerNewInterfaceUpdate(versionId, bootTime) {
+    if (!versionId) return;
+    const appliedId = localStorage.getItem('msb_applied_ver_id') || '';
+
+    if (!appliedId && !knownServerBootId) {
+        knownServerBootId = versionId;
+        localStorage.setItem('msb_applied_ver_id', versionId);
+        sessionStorage.setItem('msb_server_boot_id', versionId);
+        syncTopUpdateBadgeUI();
+        return;
+    }
+
+    if (versionId === appliedId && getPendingUpdatesList().length === 0) {
+        knownServerBootId = versionId;
+        return;
+    }
+
+    if (versionId !== knownServerBootId && versionId !== appliedId) {
+        knownServerBootId = versionId;
+        pendingServerBootId = versionId;
+        const list = getPendingUpdatesList();
+        if (!list.includes(versionId)) {
+            list.push(versionId);
+            savePendingUpdatesList(list);
+            playSoundById('bank2', true);
+        }
+        const timeEl = document.getElementById('update-server-time');
+        if (timeEl) timeEl.innerText = bootTime || getStaticDateTime();
+    }
+    syncTopUpdateBadgeUI();
+}
+
+function checkServerVersionChange(bootId, bootTime) {
+    if (!bootId) return;
+    registerNewInterfaceUpdate(bootId, bootTime);
+}
+
+setInterval(function() {
+    if (document.visibilityState === 'hidden') return;
+    fetch('/api/web-ota?t=' + Date.now())
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            if (d && d.ok && d.version) {
+                const otaKey = 'ota_' + d.version;
+                const lastOta = localStorage.getItem('msb_last_ota_hash');
+                if (!lastOta) {
+                    localStorage.setItem('msb_last_ota_hash', otaKey);
+                } else if (lastOta !== otaKey) {
+                    localStorage.setItem('msb_next_ota_hash', otaKey);
+                    registerNewInterfaceUpdate(otaKey);
+                }
+            }
+        })
+        .catch(function() {});
+}, 45000);
+
+async function forceReloadApp() {
+    const list = getPendingUpdatesList();
+    const latestVer = pendingServerBootId || (list.length > 0 ? list[list.length - 1] : knownServerBootId);
+
+    if (latestVer) {
+        localStorage.setItem('msb_applied_ver_id', latestVer);
+        sessionStorage.setItem('msb_server_boot_id', latestVer);
+    }
+    const nextOta = localStorage.getItem('msb_next_ota_hash');
+    if (nextOta) {
+        localStorage.setItem('msb_last_ota_hash', nextOta);
+        localStorage.removeItem('msb_next_ota_hash');
+    }
+
+    savePendingUpdatesList([]);
+    syncTopUpdateBadgeUI();
+
+    if (IS_LOCAL_APK) {
+        try {
+            const res = await fetch('/api/web-ota?t=' + Date.now());
+            const ota = await res.json();
+            if (ota && ota.ok && ota.version) {
+                localStorage.setItem('msb_ota_cache_v1', JSON.stringify(ota));
+                localStorage.setItem('msb_last_ota_hash', 'ota_' + ota.version);
+            }
+        } catch (e) {}
+        location.reload();
+        return;
+    }
+
     try {
         if ('caches' in window) {
             const keys = await caches.keys();
@@ -891,6 +989,9 @@ async function forceReloadApp() {
     } catch (e) {}
     window.location.href = window.location.pathname + '?v=' + Date.now();
 }
+
+window.applyPendingInterfaceUpdate = forceReloadApp;
+
 
 let lastPongTime = Date.now();
 let wsReconnectTimer = null;
