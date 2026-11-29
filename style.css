@@ -3571,13 +3571,25 @@ html body.theme-sunset #messenger-modal #messages {
     background: linear-gradient(135deg, #ef4444, #b91c1c) !important;
     border: 1.5px solid #fca5a5 !important;
 }
-/* === ПОДНИМАЕМ ОКНО ОБНОВЛЕНИЯ ВЫШЕ НИЖНЕЙ ПАНЕЛИ ИКОНОК === */
+/* === ПОДНИМАЕМ КНОПКУ / БАННЕР ОБНОВЛЕНИЯ ВЫШЕ НИЖНЕЙ ПАНЕЛИ ИКОНОК === */
 #server-update-modal {
     align-items: flex-start !important;
-    padding-top: max(14vh, 72px) !important;
-    padding-bottom: 140px !important;
+    padding-top: max(12vh, 68px) !important;
+    padding-bottom: 160px !important;
 }
 
 #server-update-modal .update-modal-card {
     margin: 0 auto !important;
+}
+
+div[style*="bottom: 16px"],
+div[style*="bottom:16px"],
+div[style*="bottom: 14px"],
+div[style*="bottom:14px"],
+div[style*="bottom: 20px"],
+div[style*="bottom:20px"],
+#msb-ota-update-banner,
+.msb-ota-banner {
+    bottom: 122px !important;
+    top: auto !important;
 }
