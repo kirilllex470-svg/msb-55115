@@ -2685,7 +2685,8 @@ var chatVisibleLimit = 45;
 function applyMessagesToDOM(mDiv, data, isModalOpen) {
     data = data.slice().sort(function(a, b) {
         return Number(a.timestamp || 0) - Number(b.timestamp || 0);
-    });
+    }).slice(-50);
+
     if (data.length === 0) {
         var hasLocalPending = msbOutboxQueue.some(function(p) { return p && p.room === currentRoomId; });
         if (lastMessagesCount !== 0 && !hasLocalPending && renderedMsgIds.size === 0) {
@@ -2794,7 +2795,7 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
         contentHTML = buildMsbVoicePlayerHTML(mediaSrc, msg.id);
     } else if (msg.type === 'video') {
         bubble.classList.add('video-bubble-clean');
-        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + mediaSrc + '#t=0.001" playsinline muted loop preload="metadata" onclick="playVideoWithSound(this)"></video></div>';
+        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + mediaSrc + '" playsinline muted preload="none" onclick="playVideoWithSound(this)"></video></div>';
     } else if (msg.type === 'gif') {
         contentHTML = '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">';
     } else if (msg.type === 'file') {
@@ -2898,7 +2899,6 @@ function buildMsbVoicePlayerHTML(audioUrl, msgId) {
         '      <span class="msb-voice-badge">🎙️ Голосовое</span>',
         '    </div>',
         '  </div>',
-        '  <audio class="msb-hidden-audio" src="' + escapeEdgeHtml(audioUrl) + '" preload="none"></audio>',
         '</div>'
     ).join('');
 }
@@ -2931,10 +2931,30 @@ function stopActiveMsbAudio() {
     activeMsbAudioCard = null;
 }
 
+var sharedMsbVoiceAudio = null;
+function getSharedVoiceAudio(url) {
+    if (!sharedMsbVoiceAudio) {
+        sharedMsbVoiceAudio = document.createElement('audio');
+        sharedMsbVoiceAudio.preload = 'auto';
+    }
+    if (url && sharedMsbVoiceAudio.getAttribute('data-cur-url') !== url) {
+        try { sharedMsbVoiceAudio.pause(); } catch (e) {}
+        sharedMsbVoiceAudio.setAttribute('data-cur-url', url);
+        sharedMsbVoiceAudio.src = url;
+    }
+    return sharedMsbVoiceAudio;
+}
+
 function toggleMsbVoicePlay(btnEl) {
     var card = btnEl.closest('.msb-voice-card');
     if (!card) return;
-    var audio = card.querySelector('audio.msb-hidden-audio');
+    var rawUrl = card.getAttribute('data-audio-url') || '';
+    if (!rawUrl) return;
+    var isSameCard = (activeMsbAudioCard === card);
+    if (activeMsbAudioCard && !isSameCard) {
+        stopActiveMsbAudio();
+    }
+    var audio = getSharedVoiceAudio(rawUrl);
     var timerEl = card.querySelector('.msb-voice-timer');
     var bars = card.querySelectorAll('.msb-eq-bar');
     if (!audio) return;
@@ -3025,8 +3045,11 @@ function toggleMsbVoicePlay(btnEl) {
 function seekMsbVoice(event, trackEl) {
     var card = trackEl.closest('.msb-voice-card');
     if (!card) return;
-    var audio = card.querySelector('audio.msb-hidden-audio');
+    var rawUrl = card.getAttribute('data-audio-url') || '';
+    if (!rawUrl) return;
+    var audio = getSharedVoiceAudio(rawUrl);
     if (!audio) return;
+
     var fixedSec = Number(card.getAttribute('data-fixed-sec') || 0);
     if (fixedSec <= 0) return;
 

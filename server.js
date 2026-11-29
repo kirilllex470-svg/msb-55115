@@ -265,19 +265,15 @@ function atomicWriteFileSync(filePath, contentStr) {
 const writeTimers = {};
 function writeJSON(filePath, data, immediate) {
     if (immediate) {
-        atomicWriteFileSync(filePath, JSON.stringify(data, null, 2));
+        atomicWriteFileSync(filePath, JSON.stringify(data));
         return;
     }
-    if (writeTimers[filePath]) {
-        clearTimeout(writeTimers[filePath]);
-    }
+    if (writeTimers[filePath]) return;
     writeTimers[filePath] = setTimeout(function() {
         delete writeTimers[filePath];
-        atomicWriteFileSync(filePath, JSON.stringify(data, null, 2));
-    }, 150);
+        atomicWriteFileSync(filePath, JSON.stringify(data));
+    }, 1500);
 }
-
-
 function sendJsonCompressed(req, res, statusCode, payloadObj, cacheHeader) {
     const jsonStr = JSON.stringify(payloadObj);
     const headers = {
@@ -533,7 +529,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v58';",
+    "const SHELL_CACHE = 'msb55115-shell-v59';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1500,6 +1496,7 @@ const server = http.createServer(function(req, res) {
                 else if (ext === '.gif') contentType = 'image/gif';
                 else if (ext === '.pdf') contentType = 'application/pdf';
             }
+            const isStreamMedia = (ext === '.webm' || ext === '.mp4');
             const range = req.headers.range;
             if (range && !isDownload) {
                 const parts = range.replace(/bytes=/, "").split("-");
@@ -1514,7 +1511,7 @@ const server = http.createServer(function(req, res) {
                     'Accept-Ranges': 'bytes',
                     'Content-Length': (end - start) + 1,
                     'Content-Type': contentType,
-                    'Cache-Control': 'public, max-age=86400'
+                    'Cache-Control': isStreamMedia ? 'no-store' : 'public, max-age=86400'
                 });
                 fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
             } else {
@@ -1522,8 +1519,9 @@ const server = http.createServer(function(req, res) {
                     'Content-Length': stat.size,
                     'Content-Type': contentType,
                     'Accept-Ranges': 'bytes',
-                    'Cache-Control': isDownload ? 'no-store' : 'public, max-age=86400'
+                    'Cache-Control': (isDownload || isStreamMedia) ? 'no-store' : 'public, max-age=86400'
                 };
+
                 if (isDownload) {
                     headers['Content-Disposition'] = "attachment; filename*=UTF-8''" + encodeURIComponent(customName);
                 }
