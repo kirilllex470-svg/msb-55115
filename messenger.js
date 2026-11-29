@@ -4297,7 +4297,7 @@ function ensureChatClearTrashBtn() {
         hub.id = 'msb-chat-actions-hub';
         hub.className = 'msb-chat-actions-hub';
         hub.innerHTML = [
-            '<button type="button" id="msb-chat-hub-btn" class="msb-chat-hub-btn" title="Действия в чате">',
+            '<button type="button" id="msb-chat-hub-btn" class="msb-chat-hub-btn">',
             '  <span class="hub-mini-trio">',
             '    <span class="hm-ico hm-call">📞</span>',
             '    <span class="hm-ico hm-vid">🎥</span>',
@@ -4306,16 +4306,11 @@ function ensureChatClearTrashBtn() {
             '  <span class="hub-caret">▾</span>',
             '</button>',
             '<div id="msb-chat-hub-menu" class="msb-chat-hub-menu">',
-            '  <button type="button" class="msb-hub-item call" id="msb-hub-act-audio">',
-            '    <span class="hub-item-ico">📞</span><span>Аудиозвонок</span>',
-            '  </button>',
-            '  <button type="button" class="msb-hub-item video" id="msb-hub-act-video">',
-            '    <span class="hub-item-ico">🎥</span><span>Видеозвонок</span>',
-            '  </button>',
-            '  <button type="button" class="msb-hub-item trash" id="msb-hub-act-trash">',
-            '    <span class="hub-item-ico">🗑️</span><span>Удалить переписку</span>',
-            '  </button>',
+            '  <button type="button" class="msb-hub-item call" id="msb-hub-act-audio">📞</button>',
+            '  <button type="button" class="msb-hub-item video" id="msb-hub-act-video">🎥</button>',
+            '  <button type="button" class="msb-hub-item trash" id="msb-hub-act-trash">🗑️</button>',
             '</div>'
+
         ].join('');
         header.appendChild(hub);
 
