@@ -2690,13 +2690,18 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
 
     if (data.length === 0) {
         var hasLocalPending = msbOutboxQueue.some(function(p) { return p && p.room === currentRoomId; });
-        if (lastMessagesCount !== 0 && !hasLocalPending && renderedMsgIds.size === 0) {
-            lastMessagesCount = 0;
-            mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
+        if (!hasLocalPending) {
+            try { localStorage.removeItem('msb_cache_room_' + currentRoomId); } catch (e) {}
+            if (renderedMsgIds.size > 0 || lastMessagesCount !== 0) {
+                renderedMsgIds.clear();
+                lastMessagesCount = 0;
+                mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
+            }
         }
         renderPendingBubbles();
         return;
     }
+
     var placeholder = mDiv.querySelector('.chat-placeholder');
     if (placeholder) placeholder.remove();
     var addedNew = false, hasUnreadIncoming = false;
