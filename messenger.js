@@ -1735,6 +1735,7 @@ function selectChat(itemObj) {
     renderAvatarElement(document.getElementById('partner-avatar'), currentPartner, avUrl);
     partnerLastSeenCache = itemObj.lastSeen || '';
     renderPartnerPresenceHeader(Boolean(itemObj.online), partnerLastSeenCache, null);
+    ensureChatClearTrashBtn();
     syncMessengerWeakBanner(Boolean(window.msbIsWeakNetwork));
     chatVisibleLimit = 45;
     lastMessagesCount = -1;
@@ -4275,3 +4276,92 @@ window.openSharedContactChat = openSharedContactChat;
         bindScroll();
     }
 })();
+
+function ensureChatClearTrashBtn() {
+    var callsWrap = document.querySelector('#messenger-modal .chat-header .chat-header-calls') ||
+                    document.querySelector('#messenger-modal .chat-header');
+    if (!callsWrap) return;
+    var btn = document.getElementById('msb-clear-room-trash-btn');
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'msb-clear-room-trash-btn';
+        btn.className = 'call-header-btn trash-chat';
+        btn.title = 'Очистить всю переписку безвозвратно';
+        btn.textContent = '🗑️';
+        btn.onclick = function(e) {
+            e.stopPropagation();
+            clearCurrentRoomHistoryForever();
+        };
+        callsWrap.appendChild(btn);
+    }
+    btn.style.display = currentRoomId ? 'flex' : 'none';
+}
+
+function clearCurrentRoomHistoryForever() {
+    chatUser = getActiveChatIdentity();
+    if (!currentRoomId || !chatUser) return;
+    var label = isCurrentGroup ? ('конференции «' + currentPartner + '»') : ('с бойцом «' + currentPartner + '»');
+    if (!confirm('⚠️ Полностью удалить ВСЮ переписку ' + label + ' без возможности восстановления?')) return;
+
+    var roomToClear = currentRoomId;
+    try { localStorage.removeItem('msb_cache_room_' + roomToClear); } catch (e) {}
+    msbOutboxQueue = msbOutboxQueue.filter(function(item) { return !item || item.room !== roomToClear; });
+    saveTextOutboxToStorage();
+    renderedMsgIds.clear();
+    lastMessagesCount = 0;
+
+    var mDiv = getMessagesDiv();
+    if (mDiv) {
+        mDiv.innerHTML = '<div class="chat-placeholder">Переписка удалена без возможности восстановления.</div>';
+    }
+    if (window._msbLastMsgMem) delete window._msbLastMsgMem[roomToClear];
+    lastFriendsRenderSig = '';
+    renderFriends();
+
+    if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
+        try {
+            ws.send(JSON.stringify({
+                type: 'clear_room_history',
+                room: roomToClear,
+                sender: chatUser
+            }));
+        } catch (e) {}
+    }
+
+    fetch('/api/messages/clear-room', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room: roomToClear, sender: chatUser })
+    }).then(function() {
+        loadFriendsAndRequests(true);
+    }).catch(function() {});
+}
+
+(function hookRoomClearedWS() {
+    var origHandler = window.handleIncomingChatWS;
+    window.handleIncomingChatWS = function(packet) {
+        if (packet && packet.type === 'chat_room_cleared' && packet.room) {
+            var rClean = String(packet.room).trim().toLowerCase();
+            try { localStorage.removeItem('msb_cache_room_' + rClean); } catch (e) {}
+            if (window._msbLastMsgMem) delete window._msbLastMsgMem[rClean];
+            if (currentRoomId && String(currentRoomId).trim().toLowerCase() === rClean) {
+                renderedMsgIds.clear();
+                lastMessagesCount = 0;
+                var mDiv = getMessagesDiv();
+                if (mDiv) {
+                    mDiv.innerHTML = '<div class="chat-placeholder">Переписка удалена без возможности восстановления.</div>';
+                }
+            }
+            lastFriendsRenderSig = '';
+            loadFriendsAndRequests(true);
+            return;
+        }
+        if (typeof origHandler === 'function') origHandler(packet);
+    };
+})();
+
+window.ensureChatClearTrashBtn = ensureChatClearTrashBtn;
+window.clearCurrentRoomHistoryForever = clearCurrentRoomHistoryForever;
+

@@ -3440,3 +3440,14 @@ html body.theme-sunset #messenger-modal #messages {
         animation-play-state: paused !important;
     }
 }
+
+/* === КНОПКА БЕЗВОЗВРАТНОГО УДАЛЕНИЯ ПЕРЕПИСКИ В ШАПКЕ ЧАТА === */
+#messenger-modal .chat-header .call-header-btn.trash-chat {
+    background: rgba(220, 38, 38, 0.25) !important;
+    border: 1px solid rgba(248, 113, 113, 0.6) !important;
+    color: #fecaca !important;
+}
+#messenger-modal .chat-header .call-header-btn.trash-chat:active {
+    background: rgba(220, 38, 38, 0.55) !important;
+    transform: scale(0.92);
+}

@@ -1329,6 +1329,24 @@ const server = http.createServer(function(req, res) {
         });
     }
 
+    if (urlPath === '/api/messages/clear-room' && req.method === 'POST') {
+        return readBodyJSON(req, function(err, data) {
+            const roomKey = data && data.room ? String(data.room).trim().toLowerCase() : '';
+            if (!err && roomKey) {
+                deleteRoomMediaFiles(roomKey);
+                delete roomsDB[roomKey];
+                Object.keys(db.lastRead).forEach(function(u) {
+                    if (db.lastRead[u]) delete db.lastRead[u][roomKey];
+                });
+                writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                writeJSON(READS_FILE, db.lastRead, true);
+                broadcastWS({ type: 'chat_room_cleared', room: roomKey });
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+        });
+    }
+
+
     if (urlPath === '/api/messages/edit' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
             const roomKey = data && data.room ? String(data.room).trim().toLowerCase() : '';
@@ -2446,10 +2464,28 @@ function recordMissedCallInChat(callerName, targetName) {
     sendChatBackgroundPushOnly(realFromName, realToName, '📵 Пропущенный аудиозвонок');
 }
 
+function deleteRoomMediaFiles(roomKey) {
+    const list = Array.isArray(roomsDB[roomKey]) ? roomsDB[roomKey] : [];
+    list.forEach(function(m) {
+        if (!m || !m.text) return;
+        let relPath = '';
+        if (m.type === 'audio' || m.type === 'video' || m.type === 'gif') {
+            relPath = String(m.text);
+        } else if (m.type === 'file') {
+            try { relPath = JSON.parse(m.text).path || ''; } catch (e) {}
+        }
+        if (relPath && relPath.startsWith('/uploads/')) {
+            const fp = path.join(UPLOADS_DIR, path.basename(relPath));
+            fs.unlink(fp, function() {});
+        }
+    });
+}
+
 const pendingCalls = {};
 
 
 wss.on('connection', function(ws) {
+
 
     ws.isAlive = true;
 
@@ -2719,6 +2755,15 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
                 writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
                 writeJSON(READS_FILE, db.lastRead, true);
                 broadcastWS({ type: 'all_chats_cleared' });
+            }
+
+            if (msg.type === 'clear_room_history' && msg.room) {
+                const roomKey = String(msg.room).trim().toLowerCase();
+                deleteRoomMediaFiles(roomKey);
+                delete roomsDB[roomKey];
+                writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                broadcastWS({ type: 'chat_room_cleared', room: roomKey });
+                return;
             }
 
             if (msg.type === 'admin_alert') {
