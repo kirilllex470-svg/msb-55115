@@ -1930,28 +1930,6 @@ function backToSpacePlanetsView() {
 }
 window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
 
-    if (msbShipFlightTimer) {
-        clearTimeout(msbShipFlightTimer);
-        msbShipFlightTimer = null;
-    }
-    var ship = document.getElementById('msb-cosmos-spaceship');
-    if (ship) {
-        ship.style.opacity = '0';
-        ship.classList.remove('is-flying');
-    }
-    var statusBanner = document.getElementById('msb-ship-flight-banner');
-    if (statusBanner) statusBanner.classList.remove('show');
-
-    var spaceView = document.getElementById('msb-space-stage-view');
-    var listView = document.getElementById('msb-space-list-view');
-    var infoView = document.getElementById('msb-space-info-view');
-    if (listView) listView.style.display = 'none';
-    if (infoView) infoView.style.display = 'none';
-    if (spaceView) spaceView.style.display = 'flex';
-}
-window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
-
-
 function openSystemDirectoryModal() {
     chatUser = getActiveChatIdentity();
     if (!chatUser) return;
@@ -2027,7 +2005,7 @@ function openSystemDirectoryModal() {
             '  </div>',
             '</div>'
         ].join('');
-
+а
 
         document.body.appendChild(modal);
     }
