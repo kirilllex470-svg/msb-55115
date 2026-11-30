@@ -1841,37 +1841,6 @@ function openSystemDirectoryModal() {
             if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
         });
 }
-            '  <h3 class="msb-themed-title" style="gap:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
-            '  </h3>',
-            '  <div class="msb-sys-search-wrap">',
-            '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
-            '  </div>',
-            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
-            '</div>'
-        ].join('');
-        document.body.appendChild(modal);
-    }
-
-    backToSpacePlanetsView();
-    var listEl = document.getElementById('msb-sys-dir-list');
-    var searchInp = document.getElementById('msb-sys-dir-search');
-    if (searchInp) searchInp.value = '';
-    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
-    modal.style.display = 'flex';
-
-    fetch('/api/users/directory?user=' + encodeURIComponent(chatUser) + '&t=' + Date.now(), { cache: 'no-store' })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            window._msbLastSystemUsers = (data && Array.isArray(data.users)) ? data.users : [];
-            renderSystemDirectoryItems(window._msbLastSystemUsers);
-        })
-        .catch(function() {
-            if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
-        });
-}
 
 window.closeSystemDirectoryModal = closeSystemDirectoryModal;
 window.revealSystemDirectoryList = revealSystemDirectoryList;
