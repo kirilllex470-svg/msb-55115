@@ -1965,9 +1965,15 @@ function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup
         else lastMsgText = prefix + (lastMsg.text || "");
 
         lastMsgTime = lastMsg.time || "";
+        var lastIncomingTs = 0;
         roomMessages.forEach(function(msg) {
-            if (String(msg.sender || '').trim().toLowerCase() !== myLowerName && (msg.timestamp || 0) > myLastReadTime) {
-                unreadCount++;
+            if (String(msg.sender || '').trim().toLowerCase() !== myLowerName) {
+                if ((msg.timestamp || 0) > lastIncomingTs) {
+                    lastIncomingTs = Number(msg.timestamp || 0);
+                }
+                if ((msg.timestamp || 0) > myLastReadTime) {
+                    unreadCount++;
+                }
             }
         });
     }
@@ -1983,6 +1989,7 @@ function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup
         avatarHash: avStr ? String(avStr.length) : '',
         lastMessage: lastMsgText,
         time: lastMsgTime,
+        lastIncomingTs: typeof lastIncomingTs !== 'undefined' ? lastIncomingTs : 0,
         unread: unreadCount,
         isGroup: isGroup,
         online: isOnline,

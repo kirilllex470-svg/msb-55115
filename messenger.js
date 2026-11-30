@@ -1609,16 +1609,15 @@ function getFriendActivityScore(f) {
     var dtSeen = f.lastSeen ? parseMsbRuDateTime(f.lastSeen) : null;
     var seenTs = (dtSeen && !isNaN(dtSeen.getTime())) ? dtSeen.getTime() : 0;
 
-    var rawMsgTime = f.time || f.lastTime || '';
-    var dtMsg = rawMsgTime ? parseMsbRuDateTime(rawMsgTime) : null;
-    var msgTs = (dtMsg && !isNaN(dtMsg.getTime())) ? dtMsg.getTime() : 0;
+    // Учитываем только входящие сообщения ОТ собеседника, ваши сообщения ему не поднимают его вверх
+    var incomingTs = Number(f.lastIncomingTs || 0);
+    var partnerActivityTs = Math.max(seenTs, incomingTs);
 
-    var latestTs = Math.max(seenTs, msgTs);
-    // 1. Онлайн / печатающие всегда наверху, 2. Конференции, 3. Недавно заходившие/писавшие, 4. Давно неактивные в самом низу
-    if (isOnline) return 30000000000000 + latestTs;
-    if (f.isGroup) return 20000000000000 + latestTs;
-    return latestTs;
+    if (isOnline) return 30000000000000 + partnerActivityTs;
+    if (f.isGroup) return 20000000000000 + incomingTs;
+    return partnerActivityTs;
 }
+
 
 function renderFriends() {
     chatUser = getActiveChatIdentity();
