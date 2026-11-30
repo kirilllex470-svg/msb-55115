@@ -720,10 +720,6 @@ function openUserProfileModal() {
             'style="width:76px;height:76px;border-radius:50%;margin:0 auto 10px;font-size:22px;" ',
             'onclick="openAvatarInViewer(this, chatUser)"></div>',
             '<div id="profile-modal-name" class="msb-themed-subname"></div>',
-            '<button type="button" class="msb-themed-btn" style="margin-bottom:10px;" ',
-            'onclick="openWorkNewWindow()">',
-            '📊 Работа',
-            '</button>',
             '<button type="button" id="msb-profile-dl-apk-btn" class="msb-themed-btn-alt" style="margin-bottom:10px;" ',
             'onclick="downloadMsbApkDirect()">',
             '📥 Скачать и установить APK',
@@ -1717,7 +1713,7 @@ function setupSidebarSearchAndDotsMenu() {
         '  <span>👥</span><span>Создать конференцию</span>',
         '</div>',
         '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openSystemDirectoryModal()">',
-        '  <span>🪐</span><span>Кто в системе</span>',
+        '  <span>🪐</span><span>Система МСБ-55115</span>',
         '</div>'
     ].join('');
     sContainer.appendChild(menu);
@@ -1863,18 +1859,19 @@ function stopMatrixSymbolsRain() {
 }
 
 function toggleMatrixCreditsPause() {
-    msbMatrixPaused = !msbMatrixPaused;
     var roll = document.getElementById('msb-matrix-credits-roll');
     var badge = document.getElementById('msb-matrix-pause-badge');
-    if (roll) roll.style.animationPlayState = msbMatrixPaused ? 'paused' : 'running';
+    var isCurrentlyPaused = roll && roll.style.animationPlayState === 'paused';
+    var nextPaused = !isCurrentlyPaused;
+    if (roll) roll.style.animationPlayState = nextPaused ? 'paused' : 'running';
     if (badge) {
-        badge.textContent = msbMatrixPaused ? '⏸ ПАУЗА (нажмите, чтобы продолжить)' : '▶️ ИДЁТ ЭФИР (нажмите для паузы)';
-        badge.classList.toggle('is-paused', msbMatrixPaused);
+        badge.textContent = nextPaused ? '⏸ ПАУЗА (нажмите, чтобы продолжить)' : '▶️ ИДЁТ ЭФИР (нажмите для паузы)';
+        badge.classList.toggle('is-paused', nextPaused);
     }
 }
+
 window.toggleMatrixCreditsPause = toggleMatrixCreditsPause;
 function revealSystemDirectoryList() {
-    stopMatrixSymbolsRain();
     var spaceView = document.getElementById('msb-space-stage-view');
     var infoView = document.getElementById('msb-space-info-view');
     var listView = document.getElementById('msb-space-list-view');
@@ -1884,7 +1881,6 @@ function revealSystemDirectoryList() {
 }
 
 function revealSpaceInfoPlanetView() {
-    stopMatrixSymbolsRain();
     var spaceView = document.getElementById('msb-space-stage-view');
     var listView = document.getElementById('msb-space-list-view');
     var infoView = document.getElementById('msb-space-info-view');
@@ -1905,6 +1901,15 @@ function revealSpaceInfoPlanetView() {
         try { updateBroadcastTicker(); } catch (e) {}
     }
 }
+
+function landOnWorkPlanet() {
+    closeSystemDirectoryModal();
+    if (typeof openWorkNewWindow === 'function') {
+        openWorkNewWindow();
+    }
+}
+window.landOnWorkPlanet = landOnWorkPlanet;
+
 
 function backToSpacePlanetsView() {
     msbShipIsFlying = false;
@@ -1946,23 +1951,28 @@ function openSystemDirectoryModal() {
             '<div id="msb-space-stage-view" class="msb-space-stage">',
             '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
             '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
-            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор А\'); })">',
+            '    <!-- 1. Пустая планета слева (без подписей до посадки) -->',
+            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Неизведанный сектор\'); })">',
             '      <div class="msb-real-planet real-mars"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
-            '      <span class="msb-subplanet-tag">Сектор А</span>',
-            '      <span class="msb-subplanet-empty-note">Бригады еще нет и бойцов</span>',
             '    </div>',
-            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор Б\'); })">',
+            '    <!-- 2. Пустая планета Сатурн с вращающимся кольцом справа (без подписей до посадки) -->',
+            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Дальняя орбита\'); })">',
             '      <div class="msb-real-saturn-wrap">',
             '        <div class="msb-real-planet real-saturn"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '        <div class="msb-saturn-rings"></div>',
             '      </div>',
-            '      <span class="msb-subplanet-tag">Сектор Б</span>',
-            '      <span class="msb-subplanet-empty-note">Бригады еще нет и бойцов</span>',
             '    </div>',
+            '    <!-- 3. Планета «Информация МСБ-55115» -->',
             '    <div class="msb-planet-orbit-item planet-info-msb" onclick="flyShipToPlanetAndOpen(this, revealSpaceInfoPlanetView)">',
             '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '      <span class="msb-info-planet-label">Информация МСБ-55115</span>',
             '    </div>',
+            '    <!-- 4. Планета «Работа — [Позывной пользователя]» -->',
+            '    <div class="msb-planet-orbit-item planet-work-user" onclick="flyShipToPlanetAndOpen(this, landOnWorkPlanet)">',
+            '      <div class="msb-real-planet real-work-gold"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
+            '      <span id="msb-work-planet-user-label" class="msb-work-planet-label">📊 Работа</span>',
+            '    </div>',
+            '    <!-- 5. Главная планета «МСБ-55115» -->',
             '    <div class="msb-planet-main-wrap" onclick="flyShipToPlanetAndOpen(this, revealSystemDirectoryList)">',
             '      <div class="msb-real-planet real-earth-msb">',
             '        <span class="real-earth-surface"></span>',
@@ -1978,7 +1988,7 @@ function openSystemDirectoryModal() {
             '    </div>',
             '  </div>',
             '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
-            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Бригады еще нет и бойцов</div>',
+            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Здесь нет бригады и бойцов</div>',
             '</div>',
 
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
@@ -2000,14 +2010,19 @@ function openSystemDirectoryModal() {
             '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
             '  </h3>',
             '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
-            '  <div class="msb-matrix-credits-viewport clean-credits-bg" onclick="toggleMatrixCreditsPause()">',
+            '  <div class="msb-matrix-credits-viewport matrix-transparent-box" onclick="toggleMatrixCreditsPause()">',
             '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
             '  </div>',
             '</div>'
         ].join('');
 
-
         document.body.appendChild(modal);
+    }
+
+    var workLbl = document.getElementById('msb-work-planet-user-label');
+    if (workLbl) {
+        var uUnit = (typeof currentUser !== 'undefined' && currentUser && currentUser !== chatUser) ? (' • ' + currentUser) : '';
+        workLbl.textContent = '📊 Работа: ' + chatUser + uUnit;
     }
 
     backToSpacePlanetsView();
@@ -2029,7 +2044,6 @@ function openSystemDirectoryModal() {
             if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
         });
 }
-
 
 window.closeSystemDirectoryModal = closeSystemDirectoryModal;
 window.revealSystemDirectoryList = revealSystemDirectoryList;

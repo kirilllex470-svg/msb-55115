@@ -5185,4 +5185,121 @@ body.theme-sunset .msb-toggle-switch input:checked + .msb-toggle-slider { backgr
     max-width: 112px;
     white-space: normal;
 }
+/* === СКВОЗНОЙ ФОН МАТРИЦЫ ВЕЗДЕ ВНУТРИ ПЛАНЕТ + ВРАЩЕНИЕ ВСЕХ ПЛАНЕТ И КОЛЬЦА САТУРНА === */
+.msb-space-matrix-bg-canvas {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    z-index: 2 !important;
+    opacity: 0.65 !important;
+    pointer-events: none !important;
+}
+
+/* Полупрозрачные карточки «Кто в системе» и «Информация МСБ-55115», чтобы сквозь них шли буквы Матрицы */
+.msb-space-list-card,
+.msb-space-info-card {
+    background: linear-gradient(180deg, rgba(13, 32, 22, 0.84) 0%, rgba(5, 14, 9, 0.88) 100%) !important;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+
+.msb-matrix-credits-viewport.matrix-transparent-box {
+    background: rgba(2, 10, 6, 0.62) !important;
+    border-color: rgba(74, 222, 128, 0.5) !important;
+}
+
+/* 3D-вращение самих сфер всех планет */
+@keyframes msbPlanetGlobeSpin {
+    0%   { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.real-mars,
+.real-saturn,
+.real-info-cyber,
+.real-work-gold,
+.real-earth-msb {
+    animation: msbPlanetGlobeSpin 26s linear infinite !important;
+}
+
+.real-mars { animation-duration: 20s !important; }
+.real-info-cyber { animation-duration: 18s !important; }
+.real-work-gold { animation-duration: 22s !important; }
+
+/* Вращение кольца Сатурна в 3D-плоскости */
+@keyframes msbSaturnRingRotate {
+    0%   { transform: rotate(-22deg) rotateY(0deg) scale(1); }
+    50%  { transform: rotate(-16deg) rotateY(180deg) scale(1.06); }
+    100% { transform: rotate(-22deg) rotateY(360deg) scale(1); }
+}
+
+.msb-saturn-rings {
+    animation: msbSaturnRingRotate 10s linear infinite !important;
+}
+
+/* Расположение 5 планет в космосе */
+.msb-planets-cosmos-box {
+    width: 350px !important;
+    height: 390px !important;
+}
+
+.msb-planet-orbit-item.planet-left {
+    top: 4px !important;
+    left: 12px !important;
+}
+
+.msb-planet-orbit-item.planet-right {
+    top: 10px !important;
+    bottom: auto !important;
+    right: 6px !important;
+}
+
+.msb-planet-orbit-item.planet-info-msb {
+    bottom: 2px !important;
+    left: 4px !important;
+}
+
+.msb-planet-orbit-item.planet-work-user {
+    bottom: 2px !important;
+    right: 4px !important;
+    animation-delay: -2.4s;
+}
+
+/* Планета «Работа — [Пользователь]» (янтарно-золотая тактическая сфера) */
+.real-work-gold {
+    width: 72px;
+    height: 72px;
+    background: #78350f;
+    box-shadow:
+        0 0 26px rgba(245, 158, 11, 0.65),
+        inset 0 0 14px rgba(253, 230, 138, 0.8);
+}
+
+.real-work-gold .real-planet-tex {
+    position: absolute;
+    top: 0; left: 0;
+    width: 200%; height: 100%;
+    background:
+        radial-gradient(circle at 22% 35%, #fbbf24 0%, transparent 32%),
+        radial-gradient(circle at 48% 65%, #b45309 0%, transparent 35%),
+        radial-gradient(circle at 72% 35%, #fbbf24 0%, transparent 32%),
+        linear-gradient(180deg, #fef08a 0%, #d97706 52%, #451a03 100%);
+    animation: msbSurfaceRotate 16s linear infinite;
+}
+
+.msb-work-planet-label {
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(120, 53, 15, 0.92);
+    border: 1.5px solid #fbbf24;
+    color: #fef08a;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+    max-width: 155px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75), 0 0 10px rgba(245, 158, 11, 0.5);
+}
 
