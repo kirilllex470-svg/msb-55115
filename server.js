@@ -2611,8 +2611,8 @@ wss.on('connection', function(ws) {
                 if (!hasActiveVisibleWsForUser(key)) {
                     const seenStr = formatTimestampRu(Date.now());
                     onlinePresenceCache[key] = false;
-                    lastSeenDB[key] = Date.now() - 8000;
-                    writeJSON(LAST_SEEN_FILE, lastSeenDB);
+                    lastSeenDB[key] = Date.now();
+                    writeJSON(LAST_SEEN_FILE, lastSeenDB, true);
                     broadcastWS({ type: 'presence_update', user: key, online: false, lastSeen: seenStr });
                 }
             }, 300);
@@ -2677,15 +2677,14 @@ if (msg.type === 'ping') {
                         if (!hasActiveVisibleWsForUser(key)) {
                             const seenStr = formatTimestampRu(Date.now());
                             onlinePresenceCache[key] = false;
-                            lastSeenDB[key] = Date.now() - 8000;
-                            writeJSON(LAST_SEEN_FILE, lastSeenDB);
+                            lastSeenDB[key] = Date.now();
+                            writeJSON(LAST_SEEN_FILE, lastSeenDB, true);
                             broadcastWS({ type: 'presence_update', user: key, online: false, lastSeen: seenStr });
                         }
                     }, 400);
                 }
                 return;
             }
-
 if (msg.type && msg.type.indexOf('call_') === 0) {
     let targetKey = String(msg.to || '').trim().toLowerCase();
     if (targetKey === 'админ') targetKey = 'муравей';

@@ -250,10 +250,17 @@ function getActiveTypersForRoom(roomId, partnerName) {
 var RU_SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'нояб', 'дек'];
 
 function parseMsbRuDateTime(str) {
-    var m = String(str || '').trim().match(/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})/);
+    var m = String(str || '').trim().match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
     if (!m) return null;
-    return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), 0);
+    var day = parseInt(m[1], 10);
+    var month = parseInt(m[2], 10) - 1;
+    var year = parseInt(m[3], 10);
+    var hour = m[4] ? parseInt(m[4], 10) : 0;
+    var minute = m[5] ? parseInt(m[5], 10) : 0;
+    var dt = new Date(year, month, day, hour, minute, 0);
+    return isNaN(dt.getTime()) ? null : dt;
 }
+
 
 // Формат времени для списка друзей как в MAX: сегодня -> "14:25", вчера -> "вчера", позавчера/раньше -> "28 нояб"
 function formatFriendListTimeMax(rawStr) {
@@ -1720,28 +1727,27 @@ function renderFriends() {
         } else {
             var rawSeen = String(friend.lastSeen || '').trim();
             var dtSeen = rawSeen ? parseMsbRuDateTime(rawSeen) : null;
-            if (!dtSeen && Number(friend.lastIncomingTs || 0) > 0) {
-                dtSeen = new Date(Number(friend.lastIncomingTs));
-            }
             var partnerSeenLabel = '';
             if (dtSeen && !isNaN(dtSeen.getTime())) {
-                var diffDays = Math.round((new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime() - new Date(dtSeen.getFullYear(), dtSeen.getMonth(), dtSeen.getDate()).getTime()) / 86400000);
-                if (diffDays >= 7) {
-                    partnerSeenLabel = 'давно';
+                var nowD = new Date();
+                var todayMidnight = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate()).getTime();
+                var seenMidnight = new Date(dtSeen.getFullYear(), dtSeen.getMonth(), dtSeen.getDate()).getTime();
+                var diffDays = Math.round((todayMidnight - seenMidnight) / 86400000);
+
+                if (diffDays <= 0) {
+                    partnerSeenLabel = String(dtSeen.getHours()).padStart(2, '0') + ':' + String(dtSeen.getMinutes()).padStart(2, '0');
+                } else if (diffDays === 1) {
+                    partnerSeenLabel = 'вчера';
+                } else if (diffDays < 7) {
+                    partnerSeenLabel = dtSeen.getDate() + ' ' + RU_SHORT_MONTHS[dtSeen.getMonth()];
                 } else {
-                    var ruFullStr = String(dtSeen.getDate()).padStart(2, '0') + '.' +
-                        String(dtSeen.getMonth() + 1).padStart(2, '0') + '.' +
-                        dtSeen.getFullYear() + ' ' +
-                        String(dtSeen.getHours()).padStart(2, '0') + ':' +
-                        String(dtSeen.getMinutes()).padStart(2, '0');
-                    partnerSeenLabel = formatFriendListTimeMax(ruFullStr);
+                    partnerSeenLabel = 'давно';
                 }
             } else {
                 partnerSeenLabel = 'давно';
             }
             timeHTML = '<span class="friend-time-label">' + escapeEdgeHtml(partnerSeenLabel) + '</span>';
         }
-
         var dotHTML = !friend.isGroup ? ('<span class="online-dot ' + (isOnline ? 'online' : 'offline') + '"></span>') : '';
         var avClass = 'avatar friend-list-avatar' + (isOnline ? ' friend-avatar-online' : '');
         var avInner = (friend.avatar ? ('<img src="' + friend.avatar + '" alt="av">') : escapeEdgeHtml(friend.name.substring(0, 2).toUpperCase())) + dotHTML;
