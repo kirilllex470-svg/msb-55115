@@ -1691,8 +1691,6 @@ function renderFriends() {
 
         var hasUnread = (friend.unread > 0 && !isActive);
         var badgeHTML = hasUnread ? ('<div class="unread-badge">' + friend.unread + '</div>') : '';
-        var formattedTimeStr = formatFriendListTimeMax(lastTimeVal);
-        var timeHTML = formattedTimeStr ? ('<span class="friend-time-label">' + escapeEdgeHtml(formattedTimeStr) + '</span>') : '';
         var unitTag = (!friend.isGroup && friend.unit) ? (' <span class="friend-unit-pill">' + escapeEdgeHtml(friend.unit) + '</span>') : '';
         var groupIcon = friend.isGroup ? '👥 ' : '';
         var displayName = groupIcon + escapeEdgeHtml(friend.name) + unitTag;
@@ -1711,6 +1709,39 @@ function renderFriends() {
         }
 
         var isOnline = !friend.isGroup && (Boolean(friend.online) || activeTypers.length > 0);
+
+        // Справа под звонками показываем по факту активность самого собеседника (независимо от ваших сообщений)
+        var timeHTML = '';
+        if (friend.isGroup) {
+            var grpTime = formatFriendListTimeMax(lastTimeVal);
+            timeHTML = grpTime ? ('<span class="friend-time-label">' + escapeEdgeHtml(grpTime) + '</span>') : '';
+        } else if (isOnline) {
+            timeHTML = '<span class="friend-time-label is-online-now">в сети</span>';
+        } else {
+            var rawSeen = String(friend.lastSeen || '').trim();
+            var dtSeen = rawSeen ? parseMsbRuDateTime(rawSeen) : null;
+            if (!dtSeen && Number(friend.lastIncomingTs || 0) > 0) {
+                dtSeen = new Date(Number(friend.lastIncomingTs));
+            }
+            var partnerSeenLabel = '';
+            if (dtSeen && !isNaN(dtSeen.getTime())) {
+                var diffDays = Math.round((new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime() - new Date(dtSeen.getFullYear(), dtSeen.getMonth(), dtSeen.getDate()).getTime()) / 86400000);
+                if (diffDays >= 7) {
+                    partnerSeenLabel = 'давно';
+                } else {
+                    var ruFullStr = String(dtSeen.getDate()).padStart(2, '0') + '.' +
+                        String(dtSeen.getMonth() + 1).padStart(2, '0') + '.' +
+                        dtSeen.getFullYear() + ' ' +
+                        String(dtSeen.getHours()).padStart(2, '0') + ':' +
+                        String(dtSeen.getMinutes()).padStart(2, '0');
+                    partnerSeenLabel = formatFriendListTimeMax(ruFullStr);
+                }
+            } else {
+                partnerSeenLabel = 'давно';
+            }
+            timeHTML = '<span class="friend-time-label">' + escapeEdgeHtml(partnerSeenLabel) + '</span>';
+        }
+
         var dotHTML = !friend.isGroup ? ('<span class="online-dot ' + (isOnline ? 'online' : 'offline') + '"></span>') : '';
         var avClass = 'avatar friend-list-avatar' + (isOnline ? ' friend-avatar-online' : '');
         var avInner = (friend.avatar ? ('<img src="' + friend.avatar + '" alt="av">') : escapeEdgeHtml(friend.name.substring(0, 2).toUpperCase())) + dotHTML;
