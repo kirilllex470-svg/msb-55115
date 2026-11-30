@@ -1884,6 +1884,7 @@ function revealSystemDirectoryList() {
 }
 
 function revealSpaceInfoPlanetView() {
+    stopMatrixSymbolsRain();
     var spaceView = document.getElementById('msb-space-stage-view');
     var listView = document.getElementById('msb-space-list-view');
     var infoView = document.getElementById('msb-space-info-view');
@@ -1903,12 +1904,32 @@ function revealSpaceInfoPlanetView() {
     if (typeof updateBroadcastTicker === 'function') {
         try { updateBroadcastTicker(); } catch (e) {}
     }
-    setTimeout(startMatrixSymbolsRain, 40);
 }
 
 function backToSpacePlanetsView() {
-    stopMatrixSymbolsRain();
     msbShipIsFlying = false;
+    if (msbShipFlightTimer) {
+        clearTimeout(msbShipFlightTimer);
+        msbShipFlightTimer = null;
+    }
+    var ship = document.getElementById('msb-cosmos-spaceship');
+    if (ship) {
+        ship.style.opacity = '0';
+        ship.classList.remove('is-flying');
+    }
+    var statusBanner = document.getElementById('msb-ship-flight-banner');
+    if (statusBanner) statusBanner.classList.remove('show');
+
+    var spaceView = document.getElementById('msb-space-stage-view');
+    var listView = document.getElementById('msb-space-list-view');
+    var infoView = document.getElementById('msb-space-info-view');
+    if (listView) listView.style.display = 'none';
+    if (infoView) infoView.style.display = 'none';
+    if (spaceView) spaceView.style.display = 'flex';
+    setTimeout(startMatrixSymbolsRain, 40);
+}
+window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
+
     if (msbShipFlightTimer) {
         clearTimeout(msbShipFlightTimer);
         msbShipFlightTimer = null;
@@ -1940,32 +1961,25 @@ function openSystemDirectoryModal() {
         modal.id = 'msb-system-directory-modal';
         modal.className = 'msb-space-overlay';
 
-        var starsHtml = '';
-        for (var i = 0; i < 28; i++) {
-            var leftPct = (i * 19 + 7) % 98;
-            var delaySec = ((i * 0.37) % 4).toFixed(2);
-            var durSec = (2.4 + (i % 5) * 0.55).toFixed(2);
-            var sizePx = (i % 3 === 0) ? 2.5 : 1.5;
-            starsHtml += '<span class="msb-falling-star" style="left:' + leftPct + '%; width:' + sizePx + 'px; height:' + (sizePx * 18) + 'px; animation-delay:-' + delaySec + 's; animation-duration:' + durSec + 's;"></span>';
-        }
-
         modal.innerHTML = [
-            '<div class="msb-space-stars-layer">' + starsHtml + '</div>',
+            '<canvas id="msb-matrix-canvas" class="msb-space-matrix-bg-canvas"></canvas>',
             '<button type="button" class="msb-space-close-btn" onclick="closeSystemDirectoryModal()">✖ Закрыть</button>',
 
             '<div id="msb-space-stage-view" class="msb-space-stage">',
             '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
             '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
-            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор Марс-1\'); })">',
+            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор А\'); })">',
             '      <div class="msb-real-planet real-mars"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '      <span class="msb-subplanet-tag">Сектор А</span>',
+            '      <span class="msb-subplanet-empty-note">Бригады еще нет и бойцов</span>',
             '    </div>',
-            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор Сатурн-2\'); })">',
+            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор Б\'); })">',
             '      <div class="msb-real-saturn-wrap">',
             '        <div class="msb-real-planet real-saturn"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '        <div class="msb-saturn-rings"></div>',
             '      </div>',
             '      <span class="msb-subplanet-tag">Сектор Б</span>',
+            '      <span class="msb-subplanet-empty-note">Бригады еще нет и бойцов</span>',
             '    </div>',
             '    <div class="msb-planet-orbit-item planet-info-msb" onclick="flyShipToPlanetAndOpen(this, revealSpaceInfoPlanetView)">',
             '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
@@ -1986,7 +2000,7 @@ function openSystemDirectoryModal() {
             '    </div>',
             '  </div>',
             '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
-            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Здесь нет бригады и бойцов</div>',
+            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Бригады еще нет и бойцов</div>',
             '</div>',
 
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
@@ -2008,12 +2022,12 @@ function openSystemDirectoryModal() {
             '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
             '  </h3>',
             '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
-            '  <div class="msb-matrix-credits-viewport" onclick="toggleMatrixCreditsPause()">',
-            '    <canvas id="msb-matrix-canvas" class="msb-matrix-canvas"></canvas>',
+            '  <div class="msb-matrix-credits-viewport clean-credits-bg" onclick="toggleMatrixCreditsPause()">',
             '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
             '  </div>',
             '</div>'
         ].join('');
+
 
         document.body.appendChild(modal);
     }
