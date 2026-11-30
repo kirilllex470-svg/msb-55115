@@ -4641,4 +4641,55 @@ body.theme-cosmic .msb-sidebar-dots-btn   { border-color: rgba(168, 85, 247, 0.6
     font-size: 14.5px !important;
     outline: none !important;
 }
+/* === КНОПКА + ВНУТРИ СТРОКИ «ДОБАВИТЬ ПОЗЫВНОЙ» И ПЕРЕКЛЮЧАТЕЛЬ ПОД ВСЕ 6 ТЕМ === */
+body.theme-military .msb-friend-input-capsule { border-color: rgba(34, 197, 94, 0.68) !important; }
+body.theme-military .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #16a34a, #15803d) !important;
+    border-color: #4ade80 !important;
+    box-shadow: 0 2px 10px rgba(22, 163, 74, 0.45) !important;
+}
+body.theme-military .msb-toggle-switch input:checked + .msb-toggle-slider { background-color: #22c55e !important; }
+
+body.theme-rocket .msb-friend-input-capsule { border-color: rgba(249, 115, 22, 0.68) !important; }
+body.theme-rocket .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #ea580c, #9a3412) !important;
+    border-color: #fb923c !important;
+    box-shadow: 0 2px 10px rgba(234, 88, 12, 0.45) !important;
+}
+body.theme-rocket .msb-toggle-switch input:checked + .msb-toggle-slider { background-color: #f97316 !important; }
+
+body.theme-cosmic .msb-friend-input-capsule { border-color: rgba(168, 85, 247, 0.68) !important; }
+body.theme-cosmic .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #7c3aed, #4c1d95) !important;
+    border-color: #c084fc !important;
+    box-shadow: 0 2px 10px rgba(124, 58, 237, 0.48) !important;
+}
+body.theme-cosmic .msb-toggle-switch input:checked + .msb-toggle-slider { background-color: #a855f7 !important; }
+
+body.theme-neon .msb-friend-input-capsule,
+body.theme-neon .msb-sidebar-dots-btn { border-color: rgba(236, 72, 153, 0.68) !important; color: #f9a8d4 !important; }
+body.theme-neon .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #ec4899, #9333ea) !important;
+    border-color: #f472b6 !important;
+    box-shadow: 0 2px 10px rgba(236, 72, 153, 0.48) !important;
+}
+body.theme-neon .msb-toggle-switch input:checked + .msb-toggle-slider { background-color: #ec4899 !important; }
+
+body.theme-ocean .msb-friend-input-capsule,
+body.theme-ocean .msb-sidebar-dots-btn { border-color: rgba(6, 182, 212, 0.68) !important; color: #67e8f9 !important; }
+body.theme-ocean .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #06b6d4, #0284c7) !important;
+    border-color: #67e8f9 !important;
+    box-shadow: 0 2px 10px rgba(6, 182, 212, 0.48) !important;
+}
+body.theme-ocean .msb-toggle-switch input:checked + .msb-toggle-slider { background-color: #06b6d4 !important; }
+
+body.theme-sunset .msb-friend-input-capsule,
+body.theme-sunset .msb-sidebar-dots-btn { border-color: rgba(245, 158, 11, 0.68) !important; color: #fde68a !important; }
+body.theme-sunset .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #f59e0b, #e11d48) !important;
+    border-color: #fcd34d !important;
+    box-shadow: 0 2px 10px rgba(245, 158, 11, 0.48) !important;
+}
+body.theme-sunset .msb-toggle-switch input:checked + .msb-toggle-slider { background-color: #f59e0b !important; }
 
