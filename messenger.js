@@ -1935,6 +1935,23 @@ function backToSpacePlanetsView() {
 }
 window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
 
+var emptyPlanetToastTimer = null;
+function showEmptySectorPlanetToast(sectorTitle) {
+    var box = document.getElementById('msb-empty-planet-toast');
+    if (!box) return;
+    box.innerHTML = '🪐 <b>' + escapeEdgeHtml(sectorTitle || 'Неизведанная планета') + '</b><br>Здесь нет бригады и бойцов';
+    box.style.display = 'block';
+    box.classList.add('show');
+    if (emptyPlanetToastTimer) clearTimeout(emptyPlanetToastTimer);
+    emptyPlanetToastTimer = setTimeout(function() {
+        box.classList.remove('show');
+        setTimeout(function() {
+            if (!box.classList.contains('show')) box.style.display = 'none';
+        }, 250);
+    }, 4500);
+}
+window.showEmptySectorPlanetToast = showEmptySectorPlanetToast;
+
 function openSystemDirectoryModal() {
     chatUser = getActiveChatIdentity();
     if (!chatUser) return;
@@ -1951,28 +1968,32 @@ function openSystemDirectoryModal() {
             '<div id="msb-space-stage-view" class="msb-space-stage">',
             '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
             '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
-            '    <!-- 1. Пустая планета слева (без подписей до посадки) -->',
-            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Неизведанный сектор\'); })">',
-            '      <div class="msb-real-planet real-mars"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
-            '    </div>',
-            '    <!-- 2. Пустая планета Сатурн с вращающимся кольцом справа (без подписей до посадки) -->',
-            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Дальняя орбита\'); })">',
-            '      <div class="msb-real-saturn-wrap">',
-            '        <div class="msb-real-planet real-saturn"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
-            '        <div class="msb-saturn-rings"></div>',
+            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Неизведанная планета\'); })">',
+            '      <div class="msb-real-planet real-mars">',
+            '        <span class="real-planet-tex"></span>',
+            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
+            '        <span class="real-planet-shadow"></span>',
             '      </div>',
             '    </div>',
-            '    <!-- 3. Планета «Информация МСБ-55115» -->',
+            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Дальняя планета\'); })">',
+            '      <div class="msb-real-planet real-saturn">',
+            '        <span class="real-planet-tex"></span>',
+            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
+            '        <span class="real-planet-shadow"></span>',
+            '      </div>',
+            '    </div>',
             '    <div class="msb-planet-orbit-item planet-info-msb" onclick="flyShipToPlanetAndOpen(this, revealSpaceInfoPlanetView)">',
             '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '      <span class="msb-info-planet-label">Информация МСБ-55115</span>',
             '    </div>',
-            '    <!-- 4. Планета «Работа — [Позывной пользователя]» -->',
             '    <div class="msb-planet-orbit-item planet-work-user" onclick="flyShipToPlanetAndOpen(this, landOnWorkPlanet)">',
-            '      <div class="msb-real-planet real-work-gold"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
-            '      <span id="msb-work-planet-user-label" class="msb-work-planet-label">📊 Работа</span>',
+            '      <div class="msb-real-planet real-work-gold">',
+            '        <span class="real-planet-tex"></span>',
+            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
+            '        <span class="real-planet-shadow"></span>',
+            '      </div>',
+            '      <span class="msb-work-planet-label">Работа</span>',
             '    </div>',
-            '    <!-- 5. Главная планета «МСБ-55115» -->',
             '    <div class="msb-planet-main-wrap" onclick="flyShipToPlanetAndOpen(this, revealSystemDirectoryList)">',
             '      <div class="msb-real-planet real-earth-msb">',
             '        <span class="real-earth-surface"></span>',
@@ -1988,46 +2009,20 @@ function openSystemDirectoryModal() {
             '    </div>',
             '  </div>',
             '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
-            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Здесь нет бригады и бойцов</div>',
+            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
             '</div>',
-
-            '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
-            '  </h3>',
-            '  <div class="msb-sys-search-wrap">',
-            '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
-            '  </div>',
-            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
-            '</div>',
-
-            '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
-            '  </h3>',
-            '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
-            '  <div class="msb-matrix-credits-viewport matrix-transparent-box" onclick="toggleMatrixCreditsPause()">',
-            '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
-            '  </div>',
-            '</div>'
+            ...
         ].join('');
 
         document.body.appendChild(modal);
     }
 
-    var workLbl = document.getElementById('msb-work-planet-user-label');
-    if (workLbl) {
-        var uUnit = (typeof currentUser !== 'undefined' && currentUser && currentUser !== chatUser) ? (' • ' + currentUser) : '';
-        workLbl.textContent = '📊 Работа: ' + chatUser + uUnit;
-    }
-
     backToSpacePlanetsView();
     var toastEl = document.getElementById('msb-empty-planet-toast');
-    if (toastEl) toastEl.classList.remove('show');
+    if (toastEl) {
+        toastEl.classList.remove('show');
+        toastEl.style.display = 'none';
+    }
     var listEl = document.getElementById('msb-sys-dir-list');
     var searchInp = document.getElementById('msb-sys-dir-search');
     if (searchInp) searchInp.value = '';
