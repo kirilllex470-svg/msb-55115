@@ -4051,4 +4051,88 @@ body.theme-sunset .msb-top-partner-bar { border-color: rgba(245, 158, 11, 0.55);
     color: #4ade80 !important;
     font-weight: 800 !important;
 }
+/* === СТИЛЬНАЯ НАДПИСЬ «МОЙ СПРАВОЧНИК КОНТАКТОВ» СОГЛАСНО ВЫБРАННОЙ ТЕМЕ === */
+.msb-directory-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 9px 12px 4px 12px;
+    box-sizing: border-box;
+    user-select: none;
+}
+
+.msb-dir-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(34, 197, 94, 0.5), transparent);
+}
+
+.msb-dir-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    white-space: nowrap;
+    background: linear-gradient(135deg, rgba(22, 101, 52, 0.42), rgba(6, 24, 14, 0.9));
+    border: 1px solid rgba(74, 222, 128, 0.55);
+    color: #86efac;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.18);
+    transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+}
+
+/* Тема: РАКЕТНЫЙ */
+body.theme-rocket .msb-dir-line {
+    background: linear-gradient(90deg, transparent, rgba(249, 115, 22, 0.55), transparent);
+}
+body.theme-rocket .msb-dir-pill {
+    background: linear-gradient(135deg, rgba(154, 52, 18, 0.45), rgba(24, 9, 5, 0.92));
+    border-color: rgba(251, 146, 60, 0.6);
+    color: #fdba74;
+}
+
+/* Тема: КОСМИЧЕСКИЙ */
+body.theme-cosmic .msb-dir-line {
+    background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.55), transparent);
+}
+body.theme-cosmic .msb-dir-pill {
+    background: linear-gradient(135deg, rgba(88, 28, 135, 0.48), rgba(12, 8, 34, 0.92));
+    border-color: rgba(192, 132, 252, 0.6);
+    color: #d8b4fe;
+}
+
+/* Тема: КИБЕР-НЕОН */
+body.theme-neon .msb-dir-line {
+    background: linear-gradient(90deg, transparent, rgba(236, 72, 153, 0.6), transparent);
+}
+body.theme-neon .msb-dir-pill {
+    background: linear-gradient(135deg, rgba(157, 23, 77, 0.48), rgba(16, 5, 28, 0.92));
+    border-color: rgba(244, 114, 182, 0.65);
+    color: #f9a8d4;
+}
+
+/* Тема: ОКЕАН */
+body.theme-ocean .msb-dir-line {
+    background: linear-gradient(90deg, transparent, rgba(6, 182, 212, 0.6), transparent);
+}
+body.theme-ocean .msb-dir-pill {
+    background: linear-gradient(135deg, rgba(14, 116, 144, 0.48), rgba(4, 20, 36, 0.92));
+    border-color: rgba(103, 232, 249, 0.6);
+    color: #67e8f9;
+}
+
+/* Тема: ЗАКАТ */
+body.theme-sunset .msb-dir-line {
+    background: linear-gradient(90deg, transparent, rgba(245, 158, 11, 0.6), transparent);
+}
+body.theme-sunset .msb-dir-pill {
+    background: linear-gradient(135deg, rgba(180, 83, 9, 0.48), rgba(22, 7, 7, 0.92));
+    border-color: rgba(252, 211, 77, 0.6);
+    color: #fde68a;
+}
 

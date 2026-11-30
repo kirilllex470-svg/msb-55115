@@ -1628,10 +1628,27 @@ function getFriendActivityScore(f) {
 
 
 
+function ensureContactsDirectoryBanner() {
+    var box = document.getElementById('friends-box');
+    if (!box || !box.parentElement) return;
+    if (document.getElementById('msb-contacts-directory-title')) return;
+
+    var banner = document.createElement('div');
+    banner.id = 'msb-contacts-directory-title';
+    banner.className = 'msb-directory-header';
+    banner.innerHTML =
+        '<span class="msb-dir-line"></span>' +
+        '<span class="msb-dir-pill">📖 Мой справочник контактов</span>' +
+        '<span class="msb-dir-line"></span>';
+
+    box.parentElement.insertBefore(banner, box);
+}
+
 function renderFriends() {
     chatUser = getActiveChatIdentity();
     var box = document.getElementById('friends-box');
     if (!box || !chatUser) return;
+    ensureContactsDirectoryBanner();
 
     var sortedFriends = friendsList.slice().sort(function(a, b) {
         return getFriendActivityScore(b) - getFriendActivityScore(a);
