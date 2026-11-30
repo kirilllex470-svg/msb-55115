@@ -828,19 +828,38 @@ function renderNotificationsWindow() {
 }
 
 function updateBroadcastTicker() {
-    const ticker = document.getElementById('msg-broadcast-ticker');
-    if (!ticker) return;
+    const oldWrap = document.querySelector('#messenger-modal .msg-ticker-wrap');
+    if (oldWrap) oldWrap.style.display = 'none';
+
+    const creditsBox = document.getElementById('msb-matrix-credits-roll');
+    if (!creditsBox) return;
+
     const allBroadcasts = allNotifications.filter(function(n) {
         return n && n.target === 'ВСЕМ';
-    }).slice(-8).reverse();
+    }).slice(-15).reverse();
+
     if (allBroadcasts.length === 0) {
-        ticker.innerText = '📢 СВОДКА «ВСЕМ»: Пока нет общих оповещений...';
+        creditsBox.innerHTML =
+            '<div class="msb-credit-line"><span class="msb-credit-code">[01001101]</span> 📢 СВОДКА «ВСЕМ»: Пока нет общих оповещений...</div>' +
+            '<div class="msb-credit-line"><span class="msb-credit-code">[01010011]</span> 🛡️ КАНАЛ СВЯЗИ МСБ-55115 АКТИВЕН</div>';
         return;
     }
-    const parts = allBroadcasts.map(function(n) {
-        return '⚡ [' + (n.time || '') + '] ' + (n.sender || 'АДМИН') + ' ➔ ВСЕМ: ' + n.text;
-    });
-    ticker.innerText = parts.join('   |   ');
+
+    const linesHtml = allBroadcasts.map(function(n, idx) {
+        const hexCode = '[' + (0x55115 + idx * 17).toString(16).toUpperCase() + ']';
+        const safeSender = String(n.sender || 'АДМИН').replace(/</g, '&lt;');
+        const safeText = String(n.text || '').replace(/</g, '&lt;');
+        const safeTime = String(n.time || '').replace(/</g, '&lt;');
+        return '<div class="msb-credit-line">' +
+            '<span class="msb-credit-code">' + hexCode + '</span> ' +
+            '<span class="msb-credit-time">[' + safeTime + ']</span> ' +
+            '<b class="msb-credit-sender">' + safeSender + ' ➔ ВСЕМ:</b> ' +
+            '<span class="msb-credit-msg">' + safeText + '</span>' +
+        '</div>';
+    }).join('');
+
+    // Дублируем ленту для бесконечного плавного хода титров как в кино
+    creditsBox.innerHTML = linesHtml + linesHtml;
 }
 function getAlertsQueue(target) {
     if (!target) return new Array();

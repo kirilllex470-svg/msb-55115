@@ -652,7 +652,11 @@ function ensureCleanMessengerTopbar() {
     if (!modal) return;
 
     Array.from(modal.children).forEach(function(child) {
-        if (child.id === 'app-screen' || child.classList.contains('msb-clean-topbar') || child.classList.contains('msg-ticker-wrap')) {
+        if (child.classList.contains('msg-ticker-wrap')) {
+            child.style.display = 'none';
+            return;
+        }
+        if (child.id === 'app-screen' || child.classList.contains('msb-clean-topbar')) {
             return;
         }
         var txt = child.textContent || '';
@@ -660,6 +664,7 @@ function ensureCleanMessengerTopbar() {
             child.style.display = 'none';
         }
     });
+
 
     if (document.getElementById('msb-unified-topbar')) return;
 
@@ -1736,29 +1741,34 @@ function closeSystemDirectoryModal() {
 
 function revealSystemDirectoryList() {
     var spaceView = document.getElementById('msb-space-stage-view');
+    var infoView = document.getElementById('msb-space-info-view');
     var listView = document.getElementById('msb-space-list-view');
     if (spaceView) spaceView.style.display = 'none';
+    if (infoView) infoView.style.display = 'none';
     if (listView) listView.style.display = 'flex';
+}
+
+function revealSpaceInfoPlanetView() {
+    var spaceView = document.getElementById('msb-space-stage-view');
+    var listView = document.getElementById('msb-space-list-view');
+    var infoView = document.getElementById('msb-space-info-view');
+    if (spaceView) spaceView.style.display = 'none';
+    if (listView) listView.style.display = 'none';
+    if (infoView) infoView.style.display = 'flex';
+    if (typeof updateBroadcastTicker === 'function') {
+        try { updateBroadcastTicker(); } catch (e) {}
+    }
 }
 
 function backToSpacePlanetsView() {
     var spaceView = document.getElementById('msb-space-stage-view');
     var listView = document.getElementById('msb-space-list-view');
+    var infoView = document.getElementById('msb-space-info-view');
     if (listView) listView.style.display = 'none';
+    if (infoView) infoView.style.display = 'none';
     if (spaceView) spaceView.style.display = 'flex';
 }
-var emptyPlanetToastTimer = null;
-function showEmptySectorPlanetToast(sectorTitle) {
-    var box = document.getElementById('msb-empty-planet-toast');
-    if (!box) return;
-    box.innerHTML = '🪐 <b>' + escapeEdgeHtml(sectorTitle) + '</b><br>Здесь нет бригады и бойцов';
-    box.classList.add('show');
-    if (emptyPlanetToastTimer) clearTimeout(emptyPlanetToastTimer);
-    emptyPlanetToastTimer = setTimeout(function() {
-        box.classList.remove('show');
-    }, 3200);
-}
-window.showEmptySectorPlanetToast = showEmptySectorPlanetToast;
+window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
 
 function openSystemDirectoryModal() {
     chatUser = getActiveChatIdentity();
@@ -1781,6 +1791,8 @@ function openSystemDirectoryModal() {
         modal.innerHTML = [
             '<div class="msb-space-stars-layer">' + starsHtml + '</div>',
             '<button type="button" class="msb-space-close-btn" onclick="closeSystemDirectoryModal()">✖ Закрыть</button>',
+
+            // ЭКРАН 1: Космос с 4 планетами (2 пустых сектора + МСБ-55115 + Информация МСБ-55115)
             '<div id="msb-space-stage-view" class="msb-space-stage">',
             '  <div class="msb-space-hint">Выберите планету сектора</div>',
             '  <div class="msb-planets-cosmos-box">',
@@ -1795,6 +1807,10 @@ function openSystemDirectoryModal() {
             '      </div>',
             '      <span class="msb-subplanet-tag">Сектор Б</span>',
             '    </div>',
+            '    <div class="msb-planet-orbit-item planet-info-msb" onclick="revealSpaceInfoPlanetView()">',
+            '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
+            '      <span class="msb-info-planet-label">Информация МСБ-55115</span>',
+            '    </div>',
             '    <div class="msb-planet-main-wrap" onclick="revealSystemDirectoryList()">',
             '      <div class="msb-real-planet real-earth-msb">',
             '        <span class="real-earth-surface"></span>',
@@ -1807,6 +1823,8 @@ function openSystemDirectoryModal() {
             '  </div>',
             '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Здесь нет бригады и бойцов</div>',
             '</div>',
+
+            // ЭКРАН 2: Список бойцов (планета МСБ-55115)
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
@@ -1817,6 +1835,19 @@ function openSystemDirectoryModal() {
             '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
             '  </div>',
             '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
+            '</div>',
+
+            // ЭКРАН 3: Планета «Информация МСБ-55115» (вертикальные титры в стиле Матрицы)
+            '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
+            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:10px;">',
+            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
+            '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
+            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
+            '  </h3>',
+            '  <div class="msb-matrix-credits-viewport">',
+            '    <div class="msb-matrix-rain-bg"></div>',
+            '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
+            '  </div>',
             '</div>'
         ].join('');
         document.body.appendChild(modal);
@@ -1841,6 +1872,7 @@ function openSystemDirectoryModal() {
             if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
         });
 }
+
 
 window.closeSystemDirectoryModal = closeSystemDirectoryModal;
 window.revealSystemDirectoryList = revealSystemDirectoryList;
