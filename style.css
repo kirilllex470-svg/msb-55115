@@ -5519,4 +5519,80 @@ body.theme-sunset .msb-toggle-switch input:checked + .msb-toggle-slider { backgr
 .msb-planet-main-wrap {
     animation: msbClockwiseCenterMsb 16s linear infinite !important;
 }
+/* === АККУРАТНЫЙ 3D-РЕЛЬЕФ ПОВЕРХНОСТИ НА ПЛАНЕТАХ (ВМЕСТО ГРУБЫХ КРАТЕРОВ) === */
+.p-crater {
+    display: none !important;
+}
+
+/* Планета 1 (слева вверху): терракотово-песчаный каменистый рельеф с мягкими каньонами */
+.real-mars {
+    background: #7c2d12 !important;
+    box-shadow:
+        0 0 22px rgba(234, 88, 12, 0.45),
+        inset 3px 3px 10px rgba(254, 215, 170, 0.55) !important;
+}
+.real-mars .real-planet-tex {
+    background:
+        radial-gradient(ellipse 30px 14px at 22% 30%, rgba(254, 215, 170, 0.35) 0%, transparent 72%),
+        radial-gradient(ellipse 34px 16px at 72% 30%, rgba(254, 215, 170, 0.35) 0%, transparent 72%),
+        radial-gradient(ellipse 38px 18px at 36% 64%, rgba(67, 20, 7, 0.55) 0%, transparent 75%),
+        radial-gradient(ellipse 38px 18px at 86% 64%, rgba(67, 20, 7, 0.55) 0%, transparent 75%),
+        repeating-linear-gradient(
+            -18deg,
+            rgba(251, 146, 60, 0.25) 0px,
+            rgba(154, 52, 18, 0.35) 6px,
+            rgba(67, 20, 7, 0.45) 12px,
+            rgba(234, 88, 12, 0.28) 18px
+        ),
+        radial-gradient(circle at 35% 30%, #fb923c 0%, #9a3412 58%, #431407 100%) !important;
+    animation: msbSurfaceRotate 18s linear infinite !important;
+}
+
+/* Планета 2 (справа вверху): ледяной лунно-серебристый рельеф с горными грядами */
+.real-saturn {
+    background: #334155 !important;
+    box-shadow:
+        0 0 24px rgba(148, 163, 184, 0.45),
+        inset 3px 3px 10px rgba(241, 245, 249, 0.65) !important;
+}
+.real-saturn .real-planet-tex {
+    background:
+        radial-gradient(ellipse 32px 15px at 26% 36%, rgba(248, 250, 252, 0.38) 0%, transparent 72%),
+        radial-gradient(ellipse 32px 15px at 76% 36%, rgba(248, 250, 252, 0.38) 0%, transparent 72%),
+        radial-gradient(ellipse 36px 20px at 34% 68%, rgba(15, 23, 42, 0.52) 0%, transparent 75%),
+        radial-gradient(ellipse 36px 20px at 84% 68%, rgba(15, 23, 42, 0.52) 0%, transparent 75%),
+        repeating-linear-gradient(
+            16deg,
+            rgba(226, 232, 240, 0.22) 0px,
+            rgba(100, 116, 139, 0.32) 7px,
+            rgba(30, 41, 59, 0.45) 14px,
+            rgba(148, 163, 184, 0.25) 21px
+        ),
+        radial-gradient(circle at 32% 28%, #cbd5e1 0%, #64748b 56%, #1e293b 100%) !important;
+    animation: msbSurfaceRotate 20s linear infinite !important;
+}
+
+/* Планета «Работа» (снизу справа): янтарно-золотой рельеф с мягкими материковыми плато */
+.real-work-gold {
+    background: #78350f !important;
+    box-shadow:
+        0 0 26px rgba(245, 158, 11, 0.6),
+        inset 3px 3px 11px rgba(254, 243, 199, 0.72) !important;
+}
+.real-work-gold .real-planet-tex {
+    background:
+        radial-gradient(ellipse 38px 18px at 24% 34%, rgba(254, 240, 138, 0.42) 0%, transparent 74%),
+        radial-gradient(ellipse 38px 18px at 74% 34%, rgba(254, 240, 138, 0.42) 0%, transparent 74%),
+        radial-gradient(ellipse 42px 22px at 38% 66%, rgba(120, 53, 15, 0.55) 0%, transparent 76%),
+        radial-gradient(ellipse 42px 22px at 88% 66%, rgba(120, 53, 15, 0.55) 0%, transparent 76%),
+        repeating-linear-gradient(
+            -14deg,
+            rgba(253, 224, 71, 0.24) 0px,
+            rgba(217, 119, 6, 0.34) 7px,
+            rgba(120, 53, 15, 0.44) 14px,
+            rgba(245, 158, 11, 0.26) 21px
+        ),
+        radial-gradient(circle at 34% 28%, #fde047 0%, #d97706 55%, #451a03 100%) !important;
+    animation: msbSurfaceRotate 17s linear infinite !important;
+}
 

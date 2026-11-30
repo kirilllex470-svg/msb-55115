@@ -1746,6 +1746,8 @@ function closeSystemDirectoryModal() {
     if (m) m.style.display = 'none';
 }
 
+var msbShipTrackRaf = null;
+
 function flyShipToPlanetAndOpen(planetWrapEl, onLandedCallback) {
     if (msbShipIsFlying) return;
     var stage = document.getElementById('msb-planets-cosmos-box');
@@ -1758,17 +1760,19 @@ function flyShipToPlanetAndOpen(planetWrapEl, onLandedCallback) {
     }
 
     msbShipIsFlying = true;
+    if (msbShipTrackRaf) {
+        cancelAnimationFrame(msbShipTrackRaf);
+        msbShipTrackRaf = null;
+    }
+
+    // Нацеливаемся именно на круглую сферу планеты, а не на подпись снизу
+    var targetSphere = planetWrapEl.querySelector('.msb-real-planet') || planetWrapEl;
     var stageRect = stage.getBoundingClientRect();
-    var pRect = planetWrapEl.getBoundingClientRect();
-
-    var targetX = (pRect.left - stageRect.left) + pRect.width / 2;
-    var targetY = (pRect.top - stageRect.top) + pRect.height / 2;
-
-    var startX = stageRect.width - 28;
-    var startY = stageRect.height - 18;
-    var dx = targetX - startX;
-    var dy = targetY - startY;
-    var angleDeg = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
+    var startX = stageRect.width * 0.5;
+    var startY = stageRect.height - 14;
+    var flightStartTs = performance.now();
+    var totalDurationMs = 9500;
+    var approachMs = 6600;
 
     if (statusBanner) {
         statusBanner.textContent = '🚀 Курс задан! Подлёт к планете...';
@@ -1777,36 +1781,74 @@ function flyShipToPlanetAndOpen(planetWrapEl, onLandedCallback) {
 
     ship.style.transition = 'none';
     ship.style.opacity = '1';
-    ship.style.left = startX + 'px';
-    ship.style.top = startY + 'px';
-    ship.style.transform = 'translate(-50%, -50%) rotate(' + angleDeg + 'deg) scale(1.15)';
     ship.classList.add('is-flying');
 
-    requestAnimationFrame(function() {
-        requestAnimationFrame(function() {
-            ship.style.transition = 'left 6.5s cubic-bezier(0.25, 0.85, 0.35, 1), top 6.5s cubic-bezier(0.25, 0.85, 0.35, 1), transform 6.5s ease-in-out';
-            ship.style.left = targetX + 'px';
-            ship.style.top = (targetY - 12) + 'px';
-            ship.style.transform = 'translate(-50%, -50%) rotate(' + (angleDeg * 0.25) + 'deg) scale(0.85)';
-        });
-    });
+    function trackPlanetFrame(nowTs) {
+        if (!msbShipIsFlying) return;
+        var elapsed = nowTs - flightStartTs;
+        var sRect = stage.getBoundingClientRect();
+        var pRect = targetSphere.getBoundingClientRect();
 
-    setTimeout(function() {
-        if (statusBanner) statusBanner.textContent = '🛬 Снижение и посадка на поверхность...';
-        ship.style.transition = 'top 2.8s ease-out, transform 2.8s ease-out, opacity 0.6s ease 2.3s';
-        ship.style.top = targetY + 'px';
-        ship.style.transform = 'translate(-50%, -50%) rotate(0deg) scale(0.32)';
-        ship.style.opacity = '0';
-    }, 6500);
+        // Актуальный центр планеты в текущий кадр (с учётом её движения по кругу!)
+        var curTargetX = (pRect.left - sRect.left) + pRect.width / 2;
+        var curTargetY = (pRect.top - sRect.top) + pRect.height / 2;
+
+        if (elapsed <= approachMs) {
+            // Плавное сближение по дуге к верхней точке посадки над центром планеты
+            var t = Math.min(1, elapsed / approachMs);
+            var ease = 1 - Math.pow(1 - t, 2.4);
+            var hoverY = curTargetY - 14;
+            var curX = startX + (curTargetX - startX) * ease;
+            var curY = startY + (hoverY - startY) * ease;
+
+            var dx = curTargetX - curX;
+            var dy = hoverY - curY;
+            var rawAngle = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
+            var angleDeg = rawAngle * (1 - ease * 0.85);
+            var scaleVal = 1.15 - 0.32 * ease;
+
+            ship.style.left = curX + 'px';
+            ship.style.top = curY + 'px';
+            ship.style.transform = 'translate(-50%, -50%) rotate(' + angleDeg.toFixed(1) + 'deg) scale(' + scaleVal.toFixed(2) + ')';
+            ship.style.opacity = '1';
+        } else {
+            // Снижение и мягкая посадка прямо в центр движущейся сферы
+            if (statusBanner && statusBanner.textContent.indexOf('Посадка') === -1) {
+                statusBanner.textContent = '🛬 Снижение и посадка на поверхность...';
+            }
+            var landT = Math.min(1, (elapsed - approachMs) / (totalDurationMs - approachMs));
+            var landEase = 1 - Math.pow(1 - landT, 2);
+            var curY2 = (curTargetY - 14) + 14 * landEase;
+            var scaleVal2 = 0.83 - 0.58 * landEase;
+            var opVal = landT > 0.78 ? Math.max(0, 1 - (landT - 0.78) / 0.22) : 1;
+
+            ship.style.left = curTargetX + 'px';
+            ship.style.top = curY2 + 'px';
+            ship.style.transform = 'translate(-50%, -50%) rotate(0deg) scale(' + scaleVal2.toFixed(2) + ')';
+            ship.style.opacity = String(opVal.toFixed(2));
+        }
+
+        if (elapsed < totalDurationMs) {
+            msbShipTrackRaf = requestAnimationFrame(trackPlanetFrame);
+        }
+    }
+
+    msbShipTrackRaf = requestAnimationFrame(trackPlanetFrame);
 
     if (msbShipFlightTimer) clearTimeout(msbShipFlightTimer);
     msbShipFlightTimer = setTimeout(function() {
         msbShipIsFlying = false;
+        if (msbShipTrackRaf) {
+            cancelAnimationFrame(msbShipTrackRaf);
+            msbShipTrackRaf = null;
+        }
+        ship.style.opacity = '0';
         ship.classList.remove('is-flying');
         if (statusBanner) statusBanner.classList.remove('show');
         if (typeof onLandedCallback === 'function') onLandedCallback();
-    }, 9500);
+    }, totalDurationMs);
 }
+
 
 function startMatrixSymbolsRain() {
     stopMatrixSymbolsRain();
