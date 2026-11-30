@@ -247,6 +247,62 @@ function getActiveTypersForRoom(roomId, partnerName) {
     return result;
 }
 
+var RU_SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'нояб', 'дек'];
+
+function parseMsbRuDateTime(str) {
+    var m = String(str || '').trim().match(/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})/);
+    if (!m) return null;
+    return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), 0);
+}
+
+// Формат времени для списка друзей как в MAX: сегодня -> "14:25", вчера -> "вчера", позавчера/раньше -> "28 нояб"
+function formatFriendListTimeMax(rawStr) {
+    var s = String(rawStr || '').trim();
+    if (!s) return '';
+    var dt = parseMsbRuDateTime(s);
+    if (!dt || isNaN(dt.getTime())) {
+        var onlyTime = s.match(/(\d{2}:\d{2})/);
+        return onlyTime ? onlyTime[1] : s;
+    }
+    var now = new Date();
+    var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var msgDayStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+    var diffDays = Math.round((todayStart - msgDayStart) / 86400000);
+
+    var hh = String(dt.getHours()).padStart(2, '0');
+    var mm = String(dt.getMinutes()).padStart(2, '0');
+    if (diffDays <= 0) return hh + ':' + mm;
+    if (diffDays === 1) return 'вчера';
+    return dt.getDate() + ' ' + RU_SHORT_MONTHS[dt.getMonth()];
+}
+
+// Формат статуса "был(а)" в шапке чата как в MAX: минуты, сегодня в HH:MM, вчера, недавно (1-6 дней), давно (7+ дней)
+function formatPartnerLastSeenMax(rawStr) {
+    var s = String(rawStr || '').trim();
+    if (!s) return 'был(а) недавно';
+    var dt = parseMsbRuDateTime(s);
+    if (!dt || isNaN(dt.getTime())) return 'был(а) ' + s;
+
+    var now = new Date();
+    var diffMs = now.getTime() - dt.getTime();
+    var diffMin = Math.floor(diffMs / 60000);
+
+    if (diffMin < 1) return 'был(а) только что';
+    if (diffMin < 60) return 'был(а) ' + diffMin + ' мин. назад';
+
+    var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var seenDayStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+    var diffDays = Math.round((todayStart - seenDayStart) / 86400000);
+
+    var hh = String(dt.getHours()).padStart(2, '0');
+    var mm = String(dt.getMinutes()).padStart(2, '0');
+
+    if (diffDays <= 0) return 'был(а) сегодня в ' + hh + ':' + mm;
+    if (diffDays === 1) return 'был(а) недавно';
+    if (diffDays < 7) return 'был(а) недавно';
+    return 'был(а) давно';
+}
+
 function renderPartnerPresenceHeader(partnerOnline, partnerLastSeen, typingUsersList) {
     var stEl = document.getElementById('chat-status');
     if (!stEl || !currentRoomId) return;
@@ -274,7 +330,7 @@ function renderPartnerPresenceHeader(partnerOnline, partnerLastSeen, typingUsers
         nextColor = '#4ade80';
     } else {
         var seenText = partnerLastSeen || partnerLastSeenCache || '';
-        nextText = seenText ? ('⚫ был(а): ' + seenText) : '⚫ не в сети';
+        nextText = formatPartnerLastSeenMax(seenText);
         nextColor = '#94a3b8';
     }
 
@@ -283,6 +339,7 @@ function renderPartnerPresenceHeader(partnerOnline, partnerLastSeen, typingUsers
     stEl.style.fontWeight = isTypingNow ? 'bold' : 'normal';
     stEl.classList.toggle('msb-typing-active', isTypingNow);
 }
+
 
 window.handlePresenceUpdateWS = function(msg) {
     if (!msg || !msg.user) return;
@@ -1609,7 +1666,8 @@ function renderFriends() {
 
         var hasUnread = (friend.unread > 0 && !isActive);
         var badgeHTML = hasUnread ? ('<div class="unread-badge">' + friend.unread + '</div>') : '';
-        var timeHTML = lastTimeVal ? ('<div class="friend-time-label">' + escapeEdgeHtml(lastTimeVal) + '</div>') : '';
+        var formattedTimeStr = formatFriendListTimeMax(lastTimeVal);
+        var timeHTML = formattedTimeStr ? ('<span class="friend-time-label">' + escapeEdgeHtml(formattedTimeStr) + '</span>') : '';
         var unitTag = (!friend.isGroup && friend.unit) ? (' <span class="friend-unit-pill">' + escapeEdgeHtml(friend.unit) + '</span>') : '';
         var groupIcon = friend.isGroup ? '👥 ' : '';
         var displayName = groupIcon + escapeEdgeHtml(friend.name) + unitTag;
@@ -1621,9 +1679,10 @@ function renderFriends() {
                 ? ('✍️ ' + escapeEdgeHtml(activeTypers.join(', ')) + ' набирает...')
                 : '✍️ набирает сообщение...';
             subLineHTML = '<div class="friend-typing-green">' + typingText + '</div>';
-        } else if (lastTextVal) {
+        } else {
+            var previewMsg = lastTextVal || 'Нет сообщений';
             var msgColorStyle = hasUnread ? ' style="color:#4ade80; font-weight:700;"' : '';
-            subLineHTML = '<div class="friend-last-msg"' + msgColorStyle + '>' + escapeEdgeHtml(lastTextVal) + '</div>';
+            subLineHTML = '<div class="friend-last-msg"' + msgColorStyle + '>' + escapeEdgeHtml(previewMsg) + '</div>';
         }
 
         var isOnline = !friend.isGroup && (Boolean(friend.online) || activeTypers.length > 0);
@@ -1642,9 +1701,12 @@ function renderFriends() {
 
         var safeNameJs = String(friend.name || '').replace(/'/g, "\\'");
         var callBtnsHTML =
-            '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Аудиозвонок\', \'' + safeNameJs + '\')" title="Аудиозвонок">📞</button>' +
-            '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Видеозвонок\', \'' + safeNameJs + '\')" title="Видеозвонок">🎥</button>';
+            '<div class="friend-calls-row">' +
+                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Аудиозвонок\', \'' + safeNameJs + '\')" title="Аудиозвонок">📞</button>' +
+                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Видеозвонок\', \'' + safeNameJs + '\')" title="Видеозвонок">🎥</button>' +
+            '</div>';
         var delBtnHTML = '<button class="delete-friend-btn" onclick="deleteFriend(' + friendDataEscaped + ', event)">&times;</button>';
+
         item.innerHTML =
             '<div class="friend-info">' +
                 '<div class="' + avClass + '" onclick="event.stopPropagation(); openAvatarInViewer(this, \'' + safeNameJs + '\')">' + avInner + '</div>' +
@@ -1652,9 +1714,14 @@ function renderFriends() {
                     '<div class="friend-name">' + displayName + '</div>' +
                     subLineHTML +
                 '</div>' +
-                '<div class="friend-status-box">' + timeHTML + badgeHTML + '</div>' +
-            '</div>' + callBtnsHTML + delBtnHTML;
+            '</div>' +
+            '<div class="friend-right-col">' +
+                callBtnsHTML +
+                '<div class="friend-time-badge-row">' + timeHTML + badgeHTML + '</div>' +
+            '</div>' +
+            delBtnHTML;
         frag.appendChild(item);
+
     });
     box.appendChild(frag);
 }

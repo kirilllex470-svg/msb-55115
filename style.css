@@ -3887,4 +3887,105 @@ body.theme-sunset .msb-top-partner-bar { border-color: rgba(245, 158, 11, 0.55);
         min-height: 44px !important;
     }
 }
+/* === СПИСОК ДРУЗЕЙ КАК В MAX: ПОЛНОЕ ИМЯ, ПОСЛЕДНЕЕ СООБЩЕНИЕ И ВРЕМЯ ПОД ЗВОНКАМИ === */
+#messenger-modal .friend-item {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 10px 10px !important;
+}
+
+#messenger-modal .friend-info {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+}
+
+#messenger-modal .friend-meta {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    margin-right: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 3px !important;
+}
+
+/* Полное имя без обрезания в 3 буквы */
+#messenger-modal .friend-name {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    word-break: break-word !important;
+    line-height: 1.25 !important;
+    font-size: 15.5px !important;
+    font-weight: 700 !important;
+}
+
+/* Чётко видимое последнее сообщение */
+#messenger-modal .friend-last-msg {
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    white-space: normal !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: break-word !important;
+    line-height: 1.28 !important;
+    font-size: 13px !important;
+    color: #cbd5e1 !important;
+    margin-top: 1px !important;
+}
+
+/* Правая колонка: сверху кнопки аудио/видео, снизу аккуратно время/дата и счётчик непрочитанных */
+.friend-right-col {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-end !important;
+    justify-content: center !important;
+    gap: 5px !important;
+    flex-shrink: 0 !important;
+}
+
+.friend-calls-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+}
+
+.friend-calls-row .friend-call-mini {
+    margin-right: 0 !important;
+}
+
+.friend-time-badge-row {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 5px !important;
+    min-height: 18px;
+}
+
+#messenger-modal .friend-time-label {
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    color: #94a3b8 !important;
+    white-space: nowrap !important;
+    line-height: 1 !important;
+}
+
+#messenger-modal .unread-badge {
+    min-width: 18px !important;
+    height: 18px !important;
+    font-size: 10.5px !important;
+    padding: 0 5px !important;
+}
+
+#messenger-modal .delete-friend-btn {
+    padding: 0 2px !important;
+    margin-left: 2px !important;
+    align-self: center !important;
+    flex-shrink: 0 !important;
+}
 
