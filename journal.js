@@ -27,8 +27,19 @@ const USERS_CONFIG = Array.of(
     { name: "РОТА-1", pass: "551152222", color: "#a855f7" },
     { name: "РОТА-2", pass: "551153333", color: "#22c55e" },
     { name: "РОТА-3", pass: "551154444", color: "#eab308" },
-    { name: "АДМИН", pass: "5555", color: "#ef4444" }
+    { name: "222", pass: "551155555", color: "#06b6d4" },
+    { name: "ОБОЗ", pass: "551156666", color: "#f97316" },
+    { name: "РАЗВЕДКА", pass: "551157777", color: "#10b981" },
+    { name: "МИН.БАТ", pass: "551158888", color: "#f59e0b" },
+    { name: "СВЯЗЬ", pass: "551159999", color: "#38bdf8" },
+    { name: "БПЛА", pass: "551151212", color: "#8b5cf6" },
+    { name: "МЕД.ПУНКТ", pass: "551151313", color: "#ec4899" },
+    { name: "МЕД", pass: "551151414", color: "#f43f5e" },
+    { name: "ПУНКТ", pass: "551151515", color: "#14b8a6" },
+    { name: "ОГНЕМЕТКА", pass: "551151616", color: "#fb923c" },
+    { name: "АДМИНИСТРАТИРОВАНИЕ", pass: "5555", color: "#ef4444" }
 );
+
 const ADMIN_NAME = "АДМИН";
 
 const COLUMNS_CONFIG = Array.of(

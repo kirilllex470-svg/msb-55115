@@ -334,7 +334,11 @@ let groupsDB = readJSON(GROUPS_FILE, {});
 let requestsDB = readJSON(REQUESTS_FILE, {});
 
 function sanitizeFriendsDatabase() {
-    const bannedKeys = new Set(['шр', 'рота-1', 'рота-2', 'рота-3', 'админ', 'гость', 'просмотр', '']);
+    const bannedKeys = new Set([
+        'шр', 'рота-1', 'рота-2', 'рота-3',
+        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'мед', 'пункт', 'огнеметка',
+        'админ', 'гость', 'просмотр', ''
+    ]);
     let changed = false;
     Object.keys(friendsDB).forEach(function(ownerKey) {
         const cleanOwner = String(ownerKey || '').trim().toLowerCase();
@@ -2450,8 +2454,11 @@ function broadcastAlert(sender, color, timeStr, target, text) {
 
     const tLow = String(target).trim().toLowerCase();
     const sLow = String(sender).trim().toLowerCase();
-    const isUnitTarget = Array.of('шр', 'рота-1', 'рота-2', 'рота-3', 'админ').includes(tLow);
-
+    const isUnitTarget = Array.of(
+        'шр', 'рота-1', 'рота-2', 'рота-3',
+        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'мед', 'пункт', 'огнеметка',
+        'админ'
+    ).includes(tLow);
     for (let i = pushSubscriptions.length - 1; i >= 0; i--) {
         const item = pushSubscriptions[i];
         if (!item || !item.sub) continue;

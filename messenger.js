@@ -93,7 +93,11 @@ function getActiveChatIdentity() {
         ? currentCallsign
         : (localStorage.getItem('journal_callsign') || localStorage.getItem('chat_username') || '');
     cs = String(cs || '').trim();
-    var units = ['шр', 'рота-1', 'рота-2', 'рота-3', 'гость', 'просмотр'];
+    var units = [
+        'шр', 'рота-1', 'рота-2', 'рота-3',
+        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'мед', 'пункт', 'огнеметка',
+        'гость', 'просмотр'
+    ];
     if (units.includes(cs.toLowerCase())) return null;
     if (cs.toLowerCase() === 'админ') return 'муравей';
     return cs || null;
