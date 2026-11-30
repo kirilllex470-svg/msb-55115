@@ -4371,7 +4371,8 @@ function ensureChatClearTrashBtn() {
             '</div>'
 
         ].join('');
-        header.appendChild(hub);
+        targetContainer.appendChild(hub);
+
 
         var toggleBtn = document.getElementById('msb-chat-hub-btn');
         var menuEl = document.getElementById('msb-chat-hub-menu');
