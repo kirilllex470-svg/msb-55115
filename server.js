@@ -336,7 +336,7 @@ let requestsDB = readJSON(REQUESTS_FILE, {});
 function sanitizeFriendsDatabase() {
     const bannedKeys = new Set([
         'шр', 'рота-1', 'рота-2', 'рота-3',
-        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'мед', 'пункт', 'огнеметка',
+        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'огнеметка',
         'админ', 'гость', 'просмотр', ''
     ]);
     let changed = false;
@@ -573,7 +573,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v62';",
+    "const SHELL_CACHE = 'msb55115-shell-v63';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2456,7 +2456,7 @@ function broadcastAlert(sender, color, timeStr, target, text) {
     const sLow = String(sender).trim().toLowerCase();
     const isUnitTarget = Array.of(
         'шр', 'рота-1', 'рота-2', 'рота-3',
-        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'мед', 'пункт', 'огнеметка',
+        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт','огнеметка',
         'админ'
     ).includes(tLow);
     for (let i = pushSubscriptions.length - 1; i >= 0; i--) {
