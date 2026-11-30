@@ -5068,4 +5068,90 @@ body.theme-sunset .msb-toggle-switch input:checked + .msb-toggle-slider { backgr
     font-family: "Segoe UI", sans-serif;
     font-weight: 600;
 }
+/* === КОСМИЧЕСКИЙ КОРАБЛЬ ДЛЯ ПОЛЁТА К ПЛАНЕТАМ === */
+.msb-cosmos-spaceship {
+    position: absolute;
+    z-index: 30;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.95));
+}
+
+.msb-ship-body {
+    font-size: 38px;
+    line-height: 1;
+    display: block;
+    transform: rotate(-45deg);
+}
+
+@keyframes msbShipThrustFlame {
+    0%, 100% { height: 22px; opacity: 0.95; transform: scaleX(1); }
+    50%      { height: 36px; opacity: 0.7;  transform: scaleX(0.78); }
+}
+
+.msb-ship-flame {
+    width: 10px;
+    height: 26px;
+    margin-top: -4px;
+    border-radius: 50% 50% 80% 80%;
+    background: linear-gradient(180deg, #ffffff 0%, #38bdf8 40%, #f97316 80%, transparent 100%);
+    box-shadow: 0 0 14px #38bdf8, 0 0 24px #f97316;
+    animation: msbShipThrustFlame 0.16s ease-in-out infinite;
+}
+
+.msb-ship-flight-banner {
+    padding: 7px 16px;
+    border-radius: 999px;
+    background: rgba(14, 116, 144, 0.88);
+    border: 1.5px solid #38bdf8;
+    color: #e0f2fe;
+    font-size: 13px;
+    font-weight: 800;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.7);
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.msb-ship-flight-banner.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* === CANVAS-МАТРИЦА С БУКВАМИ И КЛИКАБЕЛЬНАЯ ПАУЗА ТИТРОВ === */
+.msb-matrix-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.msb-matrix-credits-viewport {
+    cursor: pointer;
+    user-select: none;
+}
+
+.msb-matrix-pause-badge {
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #4ade80;
+    background: rgba(6, 78, 59, 0.45);
+    border: 1px solid rgba(74, 222, 128, 0.45);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 8px;
+    cursor: pointer;
+}
+
+.msb-matrix-pause-badge.is-paused {
+    color: #facc15;
+    background: rgba(113, 63, 18, 0.55);
+    border-color: #facc15;
+}
 

@@ -1734,12 +1734,147 @@ function closeSidebarDotsMenu() {
     if (menu) menu.classList.remove('open');
 }
 
+var msbShipFlightTimer = null;
+var msbShipIsFlying = false;
+var msbMatrixCanvasRaf = null;
+var msbMatrixPaused = false;
+
 function closeSystemDirectoryModal() {
+    stopMatrixSymbolsRain();
+    msbShipIsFlying = false;
+    if (msbShipFlightTimer) {
+        clearTimeout(msbShipFlightTimer);
+        msbShipFlightTimer = null;
+    }
     var m = document.getElementById('msb-system-directory-modal');
     if (m) m.style.display = 'none';
 }
 
+function flyShipToPlanetAndOpen(planetWrapEl, onLandedCallback) {
+    if (msbShipIsFlying) return;
+    var stage = document.getElementById('msb-planets-cosmos-box');
+    var ship = document.getElementById('msb-cosmos-spaceship');
+    var statusBanner = document.getElementById('msb-ship-flight-banner');
+
+    if (!stage || !ship || !planetWrapEl) {
+        if (typeof onLandedCallback === 'function') onLandedCallback();
+        return;
+    }
+
+    msbShipIsFlying = true;
+    var stageRect = stage.getBoundingClientRect();
+    var pRect = planetWrapEl.getBoundingClientRect();
+
+    var targetX = (pRect.left - stageRect.left) + pRect.width / 2;
+    var targetY = (pRect.top - stageRect.top) + pRect.height / 2;
+
+    var startX = stageRect.width - 28;
+    var startY = stageRect.height - 18;
+    var dx = targetX - startX;
+    var dy = targetY - startY;
+    var angleDeg = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
+
+    if (statusBanner) {
+        statusBanner.textContent = '🚀 Курс задан! Подлёт к планете...';
+        statusBanner.classList.add('show');
+    }
+
+    ship.style.transition = 'none';
+    ship.style.opacity = '1';
+    ship.style.left = startX + 'px';
+    ship.style.top = startY + 'px';
+    ship.style.transform = 'translate(-50%, -50%) rotate(' + angleDeg + 'deg) scale(1.15)';
+    ship.classList.add('is-flying');
+
+    requestAnimationFrame(function() {
+        requestAnimationFrame(function() {
+            ship.style.transition = 'left 6.5s cubic-bezier(0.25, 0.85, 0.35, 1), top 6.5s cubic-bezier(0.25, 0.85, 0.35, 1), transform 6.5s ease-in-out';
+            ship.style.left = targetX + 'px';
+            ship.style.top = (targetY - 12) + 'px';
+            ship.style.transform = 'translate(-50%, -50%) rotate(' + (angleDeg * 0.25) + 'deg) scale(0.85)';
+        });
+    });
+
+    setTimeout(function() {
+        if (statusBanner) statusBanner.textContent = '🛬 Снижение и посадка на поверхность...';
+        ship.style.transition = 'top 2.8s ease-out, transform 2.8s ease-out, opacity 0.6s ease 2.3s';
+        ship.style.top = targetY + 'px';
+        ship.style.transform = 'translate(-50%, -50%) rotate(0deg) scale(0.32)';
+        ship.style.opacity = '0';
+    }, 6500);
+
+    if (msbShipFlightTimer) clearTimeout(msbShipFlightTimer);
+    msbShipFlightTimer = setTimeout(function() {
+        msbShipIsFlying = false;
+        ship.classList.remove('is-flying');
+        if (statusBanner) statusBanner.classList.remove('show');
+        if (typeof onLandedCallback === 'function') onLandedCallback();
+    }, 9500);
+}
+
+function startMatrixSymbolsRain() {
+    stopMatrixSymbolsRain();
+    var canvas = document.getElementById('msb-matrix-canvas');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    var parent = canvas.parentElement;
+    canvas.width = (parent && parent.clientWidth) ? parent.clientWidth : 420;
+    canvas.height = (parent && parent.clientHeight) ? parent.clientHeight : 360;
+
+    var chars = 'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩЭЮЯ0123456789МСБ55115XYZ@#$%&*+=-<>ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿ';
+    var fontSize = 14;
+    var columns = Math.max(10, Math.floor(canvas.width / fontSize));
+    var drops = [];
+    for (var i = 0; i < columns; i++) {
+        drops[i] = Math.floor(Math.random() * -30);
+    }
+
+    var lastFrame = 0;
+    function drawMatrix(ts) {
+        msbMatrixCanvasRaf = requestAnimationFrame(drawMatrix);
+        if (msbMatrixPaused) return;
+        if (ts - lastFrame < 48) return;
+        lastFrame = ts;
+
+        ctx.fillStyle = 'rgba(1, 8, 4, 0.14)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.font = 'bold ' + fontSize + 'px monospace';
+        for (var c = 0; c < drops.length; c++) {
+            var ch = chars.charAt(Math.floor(Math.random() * chars.length));
+            var x = c * fontSize;
+            var y = drops[c] * fontSize;
+            ctx.fillStyle = (Math.random() > 0.85) ? '#dcfce7' : '#22c55e';
+            ctx.fillText(ch, x, y);
+            if (y > canvas.height && Math.random() > 0.972) {
+                drops[c] = 0;
+            }
+            drops[c]++;
+        }
+    }
+    msbMatrixCanvasRaf = requestAnimationFrame(drawMatrix);
+}
+
+function stopMatrixSymbolsRain() {
+    if (msbMatrixCanvasRaf) {
+        cancelAnimationFrame(msbMatrixCanvasRaf);
+        msbMatrixCanvasRaf = null;
+    }
+}
+
+function toggleMatrixCreditsPause() {
+    msbMatrixPaused = !msbMatrixPaused;
+    var roll = document.getElementById('msb-matrix-credits-roll');
+    var badge = document.getElementById('msb-matrix-pause-badge');
+    if (roll) roll.style.animationPlayState = msbMatrixPaused ? 'paused' : 'running';
+    if (badge) {
+        badge.textContent = msbMatrixPaused ? '⏸ ПАУЗА (нажмите, чтобы продолжить)' : '▶️ ИДЁТ ЭФИР (нажмите для паузы)';
+        badge.classList.toggle('is-paused', msbMatrixPaused);
+    }
+}
+window.toggleMatrixCreditsPause = toggleMatrixCreditsPause;
 function revealSystemDirectoryList() {
+    stopMatrixSymbolsRain();
     var spaceView = document.getElementById('msb-space-stage-view');
     var infoView = document.getElementById('msb-space-info-view');
     var listView = document.getElementById('msb-space-list-view');
@@ -1755,12 +1890,37 @@ function revealSpaceInfoPlanetView() {
     if (spaceView) spaceView.style.display = 'none';
     if (listView) listView.style.display = 'none';
     if (infoView) infoView.style.display = 'flex';
+
+    msbMatrixPaused = false;
+    var roll = document.getElementById('msb-matrix-credits-roll');
+    var badge = document.getElementById('msb-matrix-pause-badge');
+    if (roll) roll.style.animationPlayState = 'running';
+    if (badge) {
+        badge.textContent = '▶️ ИДЁТ ЭФИР (нажмите для паузы)';
+        badge.classList.remove('is-paused');
+    }
+
     if (typeof updateBroadcastTicker === 'function') {
         try { updateBroadcastTicker(); } catch (e) {}
     }
+    setTimeout(startMatrixSymbolsRain, 40);
 }
 
 function backToSpacePlanetsView() {
+    stopMatrixSymbolsRain();
+    msbShipIsFlying = false;
+    if (msbShipFlightTimer) {
+        clearTimeout(msbShipFlightTimer);
+        msbShipFlightTimer = null;
+    }
+    var ship = document.getElementById('msb-cosmos-spaceship');
+    if (ship) {
+        ship.style.opacity = '0';
+        ship.classList.remove('is-flying');
+    }
+    var statusBanner = document.getElementById('msb-ship-flight-banner');
+    if (statusBanner) statusBanner.classList.remove('show');
+
     var spaceView = document.getElementById('msb-space-stage-view');
     var listView = document.getElementById('msb-space-list-view');
     var infoView = document.getElementById('msb-space-info-view');
@@ -1769,6 +1929,7 @@ function backToSpacePlanetsView() {
     if (spaceView) spaceView.style.display = 'flex';
 }
 window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
+
 
 function openSystemDirectoryModal() {
     chatUser = getActiveChatIdentity();
@@ -1792,26 +1953,25 @@ function openSystemDirectoryModal() {
             '<div class="msb-space-stars-layer">' + starsHtml + '</div>',
             '<button type="button" class="msb-space-close-btn" onclick="closeSystemDirectoryModal()">✖ Закрыть</button>',
 
-            // ЭКРАН 1: Космос с 4 планетами (2 пустых сектора + МСБ-55115 + Информация МСБ-55115)
             '<div id="msb-space-stage-view" class="msb-space-stage">',
-            '  <div class="msb-space-hint">Выберите планету сектора</div>',
-            '  <div class="msb-planets-cosmos-box">',
-            '    <div class="msb-planet-orbit-item planet-left" onclick="showEmptySectorPlanetToast(\'Сектор Марс-1\')">',
+            '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
+            '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
+            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор Марс-1\'); })">',
             '      <div class="msb-real-planet real-mars"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '      <span class="msb-subplanet-tag">Сектор А</span>',
             '    </div>',
-            '    <div class="msb-planet-orbit-item planet-right" onclick="showEmptySectorPlanetToast(\'Сектор Сатурн-2\')">',
+            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Сектор Сатурн-2\'); })">',
             '      <div class="msb-real-saturn-wrap">',
             '        <div class="msb-real-planet real-saturn"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '        <div class="msb-saturn-rings"></div>',
             '      </div>',
             '      <span class="msb-subplanet-tag">Сектор Б</span>',
             '    </div>',
-            '    <div class="msb-planet-orbit-item planet-info-msb" onclick="revealSpaceInfoPlanetView()">',
+            '    <div class="msb-planet-orbit-item planet-info-msb" onclick="flyShipToPlanetAndOpen(this, revealSpaceInfoPlanetView)">',
             '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
             '      <span class="msb-info-planet-label">Информация МСБ-55115</span>',
             '    </div>',
-            '    <div class="msb-planet-main-wrap" onclick="revealSystemDirectoryList()">',
+            '    <div class="msb-planet-main-wrap" onclick="flyShipToPlanetAndOpen(this, revealSystemDirectoryList)">',
             '      <div class="msb-real-planet real-earth-msb">',
             '        <span class="real-earth-surface"></span>',
             '        <span class="real-earth-clouds"></span>',
@@ -1820,11 +1980,15 @@ function openSystemDirectoryModal() {
             '      </div>',
             '      <div class="msb-planet-label">МСБ-55115</div>',
             '    </div>',
+            '    <div id="msb-cosmos-spaceship" class="msb-cosmos-spaceship" style="opacity:0;">',
+            '      <span class="msb-ship-body">🚀</span>',
+            '      <span class="msb-ship-flame"></span>',
+            '    </div>',
             '  </div>',
+            '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
             '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Здесь нет бригады и бойцов</div>',
             '</div>',
 
-            // ЭКРАН 2: Список бойцов (планета МСБ-55115)
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
@@ -1837,19 +2001,20 @@ function openSystemDirectoryModal() {
             '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
             '</div>',
 
-            // ЭКРАН 3: Планета «Информация МСБ-55115» (вертикальные титры в стиле Матрицы)
             '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:10px;">',
+            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
             '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
             '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
             '  </h3>',
-            '  <div class="msb-matrix-credits-viewport">',
-            '    <div class="msb-matrix-rain-bg"></div>',
+            '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
+            '  <div class="msb-matrix-credits-viewport" onclick="toggleMatrixCreditsPause()">',
+            '    <canvas id="msb-matrix-canvas" class="msb-matrix-canvas"></canvas>',
             '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
             '  </div>',
             '</div>'
         ].join('');
+
         document.body.appendChild(modal);
     }
 
