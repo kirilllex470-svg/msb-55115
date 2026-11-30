@@ -3988,4 +3988,62 @@ body.theme-sunset .msb-top-partner-bar { border-color: rgba(245, 158, 11, 0.55);
     align-self: center !important;
     flex-shrink: 0 !important;
 }
+/* === ВЕРХНЯЯ ШАПКА ЧАТА: ПОЛНЫЙ ТЕКСТ СТАТУСА БЕЗ ОБРЕЗАНИЯ БУКВ === */
+.msb-top-partner-bar {
+    padding: 6px 8px 6px 7px !important;
+    gap: 8px !important;
+    min-height: 58px !important;
+}
+
+.msb-top-partner-bar .user-info {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    padding-right: 2px !important;
+}
+
+.msb-top-partner-bar .partner-title {
+    font-size: 15.5px !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.msb-top-partner-bar .partner-status {
+    font-size: 12px !important;
+    line-height: 1.22 !important;
+    margin-top: 2px !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    word-break: break-word !important;
+}
+
+@media (max-width: 400px) {
+    .msb-clean-topbar {
+        padding: 6px 6px !important;
+        gap: 6px !important;
+    }
+    .msb-clean-topbar.in-active-chat .msb-unified-back-btn {
+        padding: 0 9px !important;
+        min-width: 36px !important;
+    }
+    .msb-top-partner-bar {
+        gap: 7px !important;
+        padding: 5px 6px !important;
+    }
+    .msb-top-partner-bar #partner-avatar {
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+        min-height: 40px !important;
+    }
+    .msb-top-partner-bar .partner-title {
+        font-size: 14.5px !important;
+    }
+    .msb-top-partner-bar .partner-status {
+        font-size: 11px !important;
+        letter-spacing: -0.15px;
+    }
+}
 

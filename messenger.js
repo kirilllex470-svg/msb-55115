@@ -1600,12 +1600,36 @@ function renderRequests() {
         box.appendChild(item);
     });
 }
+function getFriendActivityScore(f) {
+    if (!f) return 0;
+    var rId = f.isGroup ? f.id : makeDirectRoomId(chatUser, f.name);
+    var isTyping = getActiveTypersForRoom(rId, f.isGroup ? '' : f.name).length > 0;
+    var isOnline = !f.isGroup && (Boolean(f.online) || isTyping);
+
+    var dtSeen = f.lastSeen ? parseMsbRuDateTime(f.lastSeen) : null;
+    var seenTs = (dtSeen && !isNaN(dtSeen.getTime())) ? dtSeen.getTime() : 0;
+
+    var rawMsgTime = f.time || f.lastTime || '';
+    var dtMsg = rawMsgTime ? parseMsbRuDateTime(rawMsgTime) : null;
+    var msgTs = (dtMsg && !isNaN(dtMsg.getTime())) ? dtMsg.getTime() : 0;
+
+    var latestTs = Math.max(seenTs, msgTs);
+    // 1. Онлайн / печатающие всегда наверху, 2. Конференции, 3. Недавно заходившие/писавшие, 4. Давно неактивные в самом низу
+    if (isOnline) return 30000000000000 + latestTs;
+    if (f.isGroup) return 20000000000000 + latestTs;
+    return latestTs;
+}
+
 function renderFriends() {
     chatUser = getActiveChatIdentity();
     var box = document.getElementById('friends-box');
     if (!box || !chatUser) return;
 
-    var sig = String(currentRoomId || '') + '||' + friendsList.map(function(f) {
+    var sortedFriends = friendsList.slice().sort(function(a, b) {
+        return getFriendActivityScore(b) - getFriendActivityScore(a);
+    });
+
+    var sig = String(currentRoomId || '') + '||' + sortedFriends.map(function(f) {
         var rId = f.isGroup ? f.id : makeDirectRoomId(chatUser, f.name);
         var typersCount = getActiveTypersForRoom(rId, f.isGroup ? '' : f.name).length;
         return [
@@ -1615,6 +1639,7 @@ function renderFriends() {
             typersCount,
             f.lastMessage || f.lastMsg || '',
             f.time || f.lastTime || '',
+            f.lastSeen || '',
             f.avatar ? f.avatar.length : 0
         ].join(':');
     }).join(';');
@@ -1623,12 +1648,13 @@ function renderFriends() {
     lastFriendsRenderSig = sig;
 
     box.innerHTML = '';
-    if (friendsList.length === 0) {
+    if (sortedFriends.length === 0) {
         box.innerHTML = '<div style="padding:20px; text-align:center; color:#64748b; font-size:13px;">Список друзей пуст</div>';
         return;
     }
     var frag = document.createDocumentFragment();
-    friendsList.forEach(function(friend) {
+    sortedFriends.forEach(function(friend) {
+
         var activeId = friend.isGroup ? friend.id : makeDirectRoomId(chatUser, friend.name);
         var isActive = currentRoomId && currentRoomId === activeId;
         var item = document.createElement('div');
