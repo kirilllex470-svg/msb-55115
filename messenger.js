@@ -2005,7 +2005,7 @@ function openSystemDirectoryModal() {
             '  </div>',
             '</div>'
         ].join('');
-а
+
 
         document.body.appendChild(modal);
     }
