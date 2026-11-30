@@ -569,7 +569,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v60';",
+    "const SHELL_CACHE = 'msb55115-shell-v62';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2640,15 +2640,13 @@ wss.on('connection', function(ws) {
             ws.isAlive = true;
 if (msg.type === 'ping') {
     let myKey = '';
-    if (msg.callsign) {
-        markUserOnline(msg.callsign, ws);
-        myKey = String(msg.callsign).trim().toLowerCase();
-    } else if (msg.user && msg.user === 'АДМИН') {
-        markUserOnline('муравей', ws);
-        myKey = 'муравей';
-    } else if (msg.user) {
-        markUserOnline(msg.user, ws);
-        myKey = String(msg.user).trim().toLowerCase();
+    const rawWho = msg.callsign || (msg.user === 'АДМИН' ? 'муравей' : msg.user) || '';
+    myKey = String(rawWho).trim().toLowerCase();
+    if (myKey) {
+        ws.userIdentity = myKey;
+        if (!msg.hidden) {
+            markUserOnline(myKey, ws);
+        }
     }
 
     ws.send(JSON.stringify({
