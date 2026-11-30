@@ -5302,4 +5302,221 @@ body.theme-sunset .msb-toggle-switch input:checked + .msb-toggle-slider { backgr
     text-overflow: ellipsis;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75), 0 0 10px rgba(245, 158, 11, 0.5);
 }
+/* === КРАТЕРЫ НА ПЛАНЕТАХ (КРОМЕ МСБ-55115 И ИНФОРМАЦИИ) И ДРЕЙФ ВСЕХ ПЛАНЕТ ПО ЭКРАНУ === */
+.msb-saturn-rings {
+    display: none !important;
+}
+
+.p-crater {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(circle at 65% 65%, rgba(255, 255, 255, 0.16) 0%, rgba(0, 0, 0, 0.58) 85%);
+    box-shadow: inset 2px 2px 4px rgba(0, 0, 0, 0.72), 0 1px 1px rgba(255, 255, 255, 0.22);
+    z-index: 3;
+    pointer-events: none;
+}
+
+.real-mars .cr1, .real-saturn .cr1 { width: 15px; height: 15px; top: 14px; left: 16px; }
+.real-mars .cr2, .real-saturn .cr2 { width: 10px; height: 10px; bottom: 16px; right: 15px; }
+.real-mars .cr3, .real-saturn .cr3 { width: 8px;  height: 8px;  top: 34px; left: 36px; }
+
+.real-work-gold .cr1 { width: 17px; height: 17px; top: 15px; left: 18px; }
+.real-work-gold .cr2 { width: 12px; height: 12px; bottom: 17px; right: 16px; }
+.real-work-gold .cr3 { width: 9px;  height: 9px;  top: 38px; left: 42px; }
+
+/* Плавное свободное движение всех 5 планет по экрану */
+@keyframes msbDriftPlanet1 {
+    0%, 100% { transform: translate3d(0px, 0px, 0); }
+    25%      { transform: translate3d(18px, 12px, 0); }
+    50%      { transform: translate3d(8px, 24px, 0); }
+    75%      { transform: translate3d(-10px, 10px, 0); }
+}
+
+@keyframes msbDriftPlanet2 {
+    0%, 100% { transform: translate3d(0px, 0px, 0); }
+    25%      { transform: translate3d(-16px, 14px, 0); }
+    50%      { transform: translate3d(-22px, -6px, 0); }
+    75%      { transform: translate3d(-6px, -16px, 0); }
+}
+
+@keyframes msbDriftPlanet3 {
+    0%, 100% { transform: translate3d(0px, 0px, 0); }
+    33%      { transform: translate3d(16px, -16px, 0); }
+    66%      { transform: translate3d(-10px, -10px, 0); }
+}
+
+@keyframes msbDriftPlanet4 {
+    0%, 100% { transform: translate3d(0px, 0px, 0); }
+    33%      { transform: translate3d(-16px, -14px, 0); }
+    66%      { transform: translate3d(10px, -18px, 0); }
+}
+
+@keyframes msbDriftMainMsb {
+    0%, 100% { transform: translate3d(0px, 0px, 0); }
+    25%      { transform: translate3d(10px, -10px, 0); }
+    50%      { transform: translate3d(-8px, 8px, 0); }
+    75%      { transform: translate3d(-10px, -8px, 0); }
+}
+
+.msb-planet-orbit-item.planet-left {
+    animation: msbDriftPlanet1 14s ease-in-out infinite !important;
+}
+
+.msb-planet-orbit-item.planet-right {
+    animation: msbDriftPlanet2 16s ease-in-out infinite !important;
+}
+
+.msb-planet-orbit-item.planet-info-msb {
+    animation: msbDriftPlanet3 15s ease-in-out infinite !important;
+}
+
+.msb-planet-orbit-item.planet-work-user {
+    animation: msbDriftPlanet4 17s ease-in-out infinite !important;
+}
+
+.msb-planet-main-wrap {
+    animation: msbDriftMainMsb 18s ease-in-out infinite !important;
+}
+
+/* Яркая заметная плашка после посадки корабля на пустую планету */
+.msb-empty-planet-toast {
+    position: relative;
+    z-index: 40 !important;
+    min-height: 46px;
+    padding: 12px 20px !important;
+    border-radius: 16px !important;
+    background: rgba(15, 23, 42, 0.96) !important;
+    border: 2px solid #facc15 !important;
+    color: #fef08a !important;
+    font-size: 14.5px !important;
+    font-weight: 800 !important;
+    text-align: center;
+    line-height: 1.4;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.9), 0 0 22px rgba(250, 204, 21, 0.45) !important;
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.msb-empty-planet-toast.show {
+    opacity: 1 !important;
+    transform: translateY(0) scale(1) !important;
+}
+/* === ЯРКИЕ ОБЪЁМНЫЕ КРАТЕРЫ И КРУГОВОЕ ДВИЖЕНИЕ ПЛАНЕТ ПО ЧАСОВОЙ СТРЕЛКЕ === */
+
+/* Поднимаем кратеры поверх светотени и добавляем рельефный лунный/марсианский ободок */
+.p-crater {
+    z-index: 6 !important;
+    border-radius: 50% !important;
+    background: radial-gradient(
+        circle at 68% 68%,
+        rgba(255, 255, 255, 0.28) 0%,
+        rgba(0, 0, 0, 0.45) 45%,
+        rgba(0, 0, 0, 0.85) 100%
+    ) !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.32) !important;
+    box-shadow:
+        inset 3px 3px 6px rgba(0, 0, 0, 0.88),
+        inset -1px -1px 3px rgba(255, 255, 255, 0.35),
+        0 2px 4px rgba(0, 0, 0, 0.5) !important;
+}
+
+.real-mars .cr1, .real-saturn .cr1 { width: 18px !important; height: 18px !important; top: 11px !important; left: 13px !important; }
+.real-mars .cr2, .real-saturn .cr2 { width: 13px !important; height: 13px !important; bottom: 13px !important; right: 12px !important; }
+.real-mars .cr3, .real-saturn .cr3 { width: 10px !important; height: 10px !important; top: 34px !important; left: 36px !important; }
+
+.real-work-gold .cr1 { width: 20px !important; height: 20px !important; top: 12px !important; left: 14px !important; }
+.real-work-gold .cr2 { width: 14px !important; height: 14px !important; bottom: 14px !important; right: 13px !important; }
+.real-work-gold .cr3 { width: 11px !important; height: 11px !important; top: 38px !important; left: 43px !important; }
+
+/* Увеличиваем космическую сцену, чтобы планетам было просторно двигаться по кругу */
+.msb-planets-cosmos-box {
+    width: 340px !important;
+    height: 400px !important;
+}
+
+/* Траектории движения по часовой стрелке (8 точек по кругу без скачков) */
+@keyframes msbClockwiseOrbit1 {
+    0%   { transform: translate3d(0px, 0px, 0); }
+    12.5%{ transform: translate3d(24px, -10px, 0); }
+    25%  { transform: translate3d(42px, 0px, 0); }
+    37.5%{ transform: translate3d(52px, 22px, 0); }
+    50%  { transform: translate3d(42px, 44px, 0); }
+    62.5%{ transform: translate3d(20px, 52px, 0); }
+    75%  { transform: translate3d(-4px, 42px, 0); }
+    87.5%{ transform: translate3d(-12px, 20px, 0); }
+    100% { transform: translate3d(0px, 0px, 0); }
+}
+
+@keyframes msbClockwiseOrbit2 {
+    0%   { transform: translate3d(0px, 0px, 0); }
+    12.5%{ transform: translate3d(12px, 22px, 0); }
+    25%  { transform: translate3d(0px, 44px, 0); }
+    37.5%{ transform: translate3d(-22px, 54px, 0); }
+    50%  { transform: translate3d(-44px, 44px, 0); }
+    62.5%{ transform: translate3d(-54px, 22px, 0); }
+    75%  { transform: translate3d(-44px, 0px, 0); }
+    87.5%{ transform: translate3d(-22px, -10px, 0); }
+    100% { transform: translate3d(0px, 0px, 0); }
+}
+
+@keyframes msbClockwiseOrbit3 {
+    0%   { transform: translate3d(0px, 0px, 0); }
+    12.5%{ transform: translate3d(-12px, -22px, 0); }
+    25%  { transform: translate3d(0px, -44px, 0); }
+    37.5%{ transform: translate3d(22px, -54px, 0); }
+    50%  { transform: translate3d(44px, -44px, 0); }
+    62.5%{ transform: translate3d(54px, -22px, 0); }
+    75%  { transform: translate3d(44px, 0px, 0); }
+    87.5%{ transform: translate3d(22px, 10px, 0); }
+    100% { transform: translate3d(0px, 0px, 0); }
+}
+
+@keyframes msbClockwiseOrbit4 {
+    0%   { transform: translate3d(0px, 0px, 0); }
+    12.5%{ transform: translate3d(-22px, 10px, 0); }
+    25%  { transform: translate3d(-44px, 0px, 0); }
+    37.5%{ transform: translate3d(-54px, -22px, 0); }
+    50%  { transform: translate3d(-44px, -44px, 0); }
+    62.5%{ transform: translate3d(-22px, -54px, 0); }
+    75%  { transform: translate3d(0px, -44px, 0); }
+    87.5%{ transform: translate3d(12px, -22px, 0); }
+    100% { transform: translate3d(0px, 0px, 0); }
+}
+
+@keyframes msbClockwiseCenterMsb {
+    0%   { transform: translate3d(0px, -14px, 0); }
+    25%  { transform: translate3d(14px, 0px, 0); }
+    50%  { transform: translate3d(0px, 14px, 0); }
+    75%  { transform: translate3d(-14px, 0px, 0); }
+    100% { transform: translate3d(0px, -14px, 0); }
+}
+
+.msb-planet-orbit-item.planet-left {
+    top: 6px !important;
+    left: 10px !important;
+    animation: msbClockwiseOrbit1 18s linear infinite !important;
+}
+
+.msb-planet-orbit-item.planet-right {
+    top: 12px !important;
+    right: 12px !important;
+    animation: msbClockwiseOrbit2 20s linear infinite !important;
+}
+
+.msb-planet-orbit-item.planet-work-user {
+    bottom: 8px !important;
+    right: 12px !important;
+    animation: msbClockwiseOrbit3 19s linear infinite !important;
+}
+
+.msb-planet-orbit-item.planet-info-msb {
+    bottom: 8px !important;
+    left: 8px !important;
+    animation: msbClockwiseOrbit4 21s linear infinite !important;
+}
+
+.msb-planet-main-wrap {
+    animation: msbClockwiseCenterMsb 16s linear infinite !important;
+}
 
