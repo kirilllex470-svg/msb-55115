@@ -4135,4 +4135,229 @@ body.theme-sunset .msb-dir-pill {
     border-color: rgba(252, 211, 77, 0.6);
     color: #fde68a;
 }
+/* === КАПСУЛА ДОБАВЛЕНИЯ ДРУГА С + ВНУТРИ И КНОПКА ТРИ ТОЧКИ (⋮) === */
+.msb-friend-add-bar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: 100% !important;
+}
+
+.msb-friend-input-capsule {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1.5px solid var(--accent, #22c55e);
+    border-radius: 14px;
+    padding: 0 5px 0 12px;
+    box-sizing: border-box;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+}
+
+body.theme-military .msb-friend-input-capsule { border-color: rgba(34, 197, 94, 0.65); }
+body.theme-rocket .msb-friend-input-capsule   { border-color: rgba(249, 115, 22, 0.65); }
+body.theme-cosmic .msb-friend-input-capsule   { border-color: rgba(168, 85, 247, 0.65); }
+
+.msb-friend-capsule-input {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    border: none !important;
+    background: transparent !important;
+    color: #f8fafc !important;
+    font-size: 14.5px !important;
+    padding: 0 6px 0 0 !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.msb-friend-inside-plus {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    border-radius: 10px;
+    border: 1px solid #4ade80;
+    background: linear-gradient(135deg, #16a34a, #15803d);
+    color: #ffffff;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+body.theme-rocket .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #ea580c, #9a3412);
+    border-color: #fb923c;
+}
+body.theme-cosmic .msb-friend-inside-plus {
+    background: linear-gradient(135deg, #7c3aed, #4c1d95);
+    border-color: #c084fc;
+}
+
+.msb-friend-inside-plus:active {
+    transform: scale(0.9);
+}
+
+.msb-sidebar-dots-btn {
+    width: 42px;
+    height: 44px;
+    min-width: 42px;
+    border-radius: 14px;
+    border: 1.5px solid var(--accent, #22c55e);
+    background: rgba(30, 41, 59, 0.85);
+    color: #f8fafc;
+    font-size: 22px;
+    font-weight: 900;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+    transition: transform 0.14s ease, background 0.2s ease;
+}
+
+body.theme-military .msb-sidebar-dots-btn { border-color: rgba(34, 197, 94, 0.65); color: #86efac; }
+body.theme-rocket .msb-sidebar-dots-btn   { border-color: rgba(249, 115, 22, 0.65); color: #fdba74; }
+body.theme-cosmic .msb-sidebar-dots-btn   { border-color: rgba(168, 85, 247, 0.65); color: #d8b4fe; }
+
+.msb-sidebar-dots-btn:active {
+    transform: scale(0.92);
+}
+
+.msb-sidebar-dots-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 14px;
+    width: 235px;
+    background: var(--panel, #1e293b);
+    border: 1.5px solid var(--accent, #22c55e);
+    border-radius: 16px;
+    padding: 7px;
+    flex-direction: column;
+    gap: 5px;
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.85);
+    z-index: 150;
+    animation: alertPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.msb-sidebar-dots-menu.open {
+    display: flex;
+}
+
+.msb-dots-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: rgba(15, 23, 42, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.msb-dots-item:hover {
+    transform: translateX(3px);
+    background: rgba(56, 189, 248, 0.18);
+    border-color: var(--accent, #38bdf8);
+}
+
+/* Кнопки внутри «Кто в системе» */
+.msb-dir-act-btn {
+    padding: 7px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 800;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: #ffffff;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.msb-dir-act-btn.add {
+    background: linear-gradient(135deg, #16a34a, #15803d);
+    border-color: #4ade80;
+}
+.msb-dir-act-btn.chat {
+    background: linear-gradient(135deg, #0284c7, #1d4ed8);
+    border-color: #7dd3fc;
+}
+
+/* Переключатель «Видно / Не видно» в профиле */
+.msb-vis-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    text-align: left;
+}
+.msb-vis-switch-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.msb-vis-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #f8fafc;
+}
+.msb-vis-sub {
+    font-size: 11px;
+    color: #94a3b8;
+}
+.msb-toggle-switch {
+    position: relative;
+    display: inline-block;
+    width: 46px;
+    height: 26px;
+    flex-shrink: 0;
+}
+.msb-toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+.msb-toggle-slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background-color: #334155;
+    border-radius: 999px;
+    transition: 0.25s;
+}
+.msb-toggle-slider:before {
+    position: absolute;
+    content: "";
+    height: 20px;
+    width: 20px;
+    left: 3px;
+    bottom: 3px;
+    background-color: #ffffff;
+    border-radius: 50%;
+    transition: 0.25s;
+}
+.msb-toggle-switch input:checked + .msb-toggle-slider {
+    background-color: #22c55e;
+}
+.msb-toggle-switch input:checked + .msb-toggle-slider:before {
+    transform: translateX(20px);
+}
 

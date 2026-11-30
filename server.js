@@ -573,7 +573,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v63';",
+    "const SHELL_CACHE = 'msb55115-shell-v64';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1002,6 +1002,42 @@ const server = http.createServer(function(req, res) {
             return sendJsonCompressed(req, res, 200, { ok: true });
         });
     }
+
+    if (req.method === 'GET' && urlPath === '/api/users/directory') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        const list = [];
+        Object.keys(usersDB).forEach(function(k) {
+            const u = usersDB[k];
+            if (!u || u.approved === false) return;
+            if (u.visibleInDirectory === false && k !== reqUser) return;
+            const avStr = u.avatar || '';
+            list.push({
+                username: u.username,
+                unit: u.unit || '',
+                online: isUserOnlineNow(k),
+                lastSeen: getUserLastSeenStr(k),
+                lastSeenTs: Number(lastSeenDB[k] || 0),
+                avatarHash: avStr ? String(avStr.length) : ''
+            });
+        });
+        return sendJsonCompressed(req, res, 200, { ok: true, users: list }, 'no-store');
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/user/visibility') {
+        return readBodyJSON(req, function(err, data) {
+            if (!err && data && data.user && typeof data.visible === 'boolean') {
+                const k = String(data.user).trim().toLowerCase();
+                if (usersDB[k]) {
+                    usersDB[k].visibleInDirectory = data.visible;
+                    writeJSON(USERS_FILE, usersDB, true);
+                    broadcastWS({ type: 'users_updated' });
+                }
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
 
      if (req.method === 'POST' && urlPath === '/api/user/pin/set') {
         return readBodyJSON(req, function(err, data) {

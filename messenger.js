@@ -724,6 +724,16 @@ function openUserProfileModal() {
             'onclick="closeUserProfileModal(); openPinSetupModal();">',
             '🔐 Создать ПИН-код',
             '</button>',
+            '<div class="msb-vis-switch-row" style="margin-bottom:10px;">',
+            '<div class="msb-vis-switch-info">',
+            '<span class="msb-vis-title">👁️ Виден в «Кто в системе»</span>',
+            '<span id="msb-vis-sub" class="msb-vis-sub">Видно всем бойцам</span>',
+            '</div>',
+            '<label class="msb-toggle-switch">',
+            '<input type="checkbox" id="msb-profile-vis-chk" checked onchange="toggleMyDirectoryVisibility(this.checked)">',
+            '<span class="msb-toggle-slider"></span>',
+            '</label>',
+            '</div>',
             '<button type="button" class="msb-themed-btn" style="margin-bottom:10px;" ',
             'onclick="openWorkNewWindow()">',
             '📊 Работа',
@@ -765,11 +775,33 @@ function openUserProfileModal() {
     if (clrBtn) clrBtn.style.display = isAdm ? 'block' : 'none';
 
 
+    var visKey = 'msb_dir_visible_' + chatUser.toLowerCase();
+    var isVisLocal = localStorage.getItem(visKey) !== '0';
+    var visChk = document.getElementById('msb-profile-vis-chk');
+    var visSub = document.getElementById('msb-vis-sub');
+    if (visChk) visChk.checked = isVisLocal;
+    if (visSub) visSub.textContent = isVisLocal ? 'Видно всем бойцам' : 'Скрыто из общего списка';
+
     document.getElementById('profile-modal-name').textContent = chatUser;
     var avBox = document.getElementById('profile-modal-avatar');
     renderAvatarElement(avBox, chatUser, getCachedUserAvatar(chatUser, ''));
     modal.style.display = 'flex';
 }
+
+function toggleMyDirectoryVisibility(isVisible) {
+    chatUser = getActiveChatIdentity();
+    if (!chatUser) return;
+    localStorage.setItem('msb_dir_visible_' + chatUser.toLowerCase(), isVisible ? '1' : '0');
+    var visSub = document.getElementById('msb-vis-sub');
+    if (visSub) visSub.textContent = isVisible ? 'Видно всем бойцам' : 'Скрыто из общего списка';
+    fetch('/api/user/visibility', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: chatUser, visible: Boolean(isVisible) })
+    }).catch(function() {});
+}
+window.toggleMyDirectoryVisibility = toggleMyDirectoryVisibility;
+
 
 
 function openWorkNewWindow() {
@@ -1628,7 +1660,222 @@ function getFriendActivityScore(f) {
 
 
 
+function setupSidebarSearchAndDotsMenu() {
+    var sContainer = document.querySelector('#app-sidebar .search-container');
+    if (!sContainer || sContainer.getAttribute('data-dots-upgraded') === '1') return;
+
+    var fInput = document.getElementById('new-friend-name');
+    if (!fInput) return;
+
+    sContainer.setAttribute('data-dots-upgraded', '1');
+    sContainer.style.position = 'relative';
+
+    sContainer.querySelectorAll('.create-group-btn').forEach(function(b) {
+        b.style.display = 'none';
+    });
+
+    var sRow = fInput.closest('.search-row') || sContainer;
+    sRow.innerHTML = '';
+    sRow.className = 'search-row msb-friend-add-bar';
+
+    var capsule = document.createElement('div');
+    capsule.className = 'msb-friend-input-capsule';
+
+    fInput.placeholder = 'Добавить позывной для дружбы...';
+    fInput.className = 'msb-friend-capsule-input';
+
+    var insidePlusBtn = document.createElement('button');
+    insidePlusBtn.type = 'button';
+    insidePlusBtn.className = 'msb-friend-inside-plus';
+    insidePlusBtn.textContent = '+';
+    insidePlusBtn.title = 'Отправить заявку в друзья';
+    insidePlusBtn.onclick = function(e) {
+        e.stopPropagation();
+        sendFriendRequest();
+    };
+
+    capsule.appendChild(fInput);
+    capsule.appendChild(insidePlusBtn);
+
+    var dotsBtn = document.createElement('button');
+    dotsBtn.type = 'button';
+    dotsBtn.id = 'msb-sidebar-dots-btn';
+    dotsBtn.className = 'msb-sidebar-dots-btn';
+    dotsBtn.innerHTML = '⋮';
+    dotsBtn.title = 'Меню: Конференция, Группа, Кто в системе';
+    dotsBtn.onclick = function(e) {
+        e.stopPropagation();
+        var menu = document.getElementById('msb-sidebar-dots-menu');
+        if (menu) menu.classList.toggle('open');
+    };
+
+    sRow.appendChild(capsule);
+    sRow.appendChild(dotsBtn);
+
+    var menu = document.createElement('div');
+    menu.id = 'msb-sidebar-dots-menu';
+    menu.className = 'msb-sidebar-dots-menu';
+    menu.innerHTML = [
+        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openCreateGroupModal(\'conference\')">',
+        '  <span>👥</span><span>Создать конференцию</span>',
+        '</div>',
+        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openCreateGroupModal(\'group\')">',
+        '  <span>🛡️</span><span>Создать группу</span>',
+        '</div>',
+        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openSystemDirectoryModal()">',
+        '  <span>🌐</span><span>Кто в системе</span>',
+        '</div>'
+    ].join('');
+    sContainer.appendChild(menu);
+
+    document.addEventListener('click', function(ev) {
+        if (menu.classList.contains('open') && !menu.contains(ev.target) && ev.target !== dotsBtn) {
+            menu.classList.remove('open');
+        }
+    });
+}
+function closeSidebarDotsMenu() {
+    var menu = document.getElementById('msb-sidebar-dots-menu');
+    if (menu) menu.classList.remove('open');
+}
+
+function openSystemDirectoryModal() {
+    chatUser = getActiveChatIdentity();
+    if (!chatUser) return;
+    var modal = document.getElementById('msb-system-directory-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'msb-system-directory-modal';
+        modal.className = 'modal-overlay';
+        modal.style.zIndex = '236000';
+        modal.innerHTML = [
+            '<div class="modal-box msb-themed-card" style="max-width:440px;">',
+            '  <h3 class="msb-themed-title">',
+            '    <span>🌐 Кто в системе МСБ-55115</span>',
+            '    <button type="button" class="modal-close" onclick="document.getElementById(\'msb-system-directory-modal\').style.display=\'none\'">&times;</button>',
+            '  </h3>',
+            '  <input type="text" id="msb-sys-dir-search" class="search-input" placeholder="🔍 Поиск по позывному или роте..." style="margin-bottom:10px; width:100%;" oninput="filterSystemDirectoryList()">',
+            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:55vh;"></div>',
+            '</div>'
+        ].join('');
+        modal.onclick = function(e) {
+            if (e.target === modal) modal.style.display = 'none';
+        };
+        document.body.appendChild(modal);
+    }
+
+    var listEl = document.getElementById('msb-sys-dir-list');
+    var searchInp = document.getElementById('msb-sys-dir-search');
+    if (searchInp) searchInp.value = '';
+    listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
+    modal.style.display = 'flex';
+
+    fetch('/api/users/directory?user=' + encodeURIComponent(chatUser) + '&t=' + Date.now(), { cache: 'no-store' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            window._msbLastSystemUsers = (data && Array.isArray(data.users)) ? data.users : [];
+            renderSystemDirectoryItems(window._msbLastSystemUsers);
+        })
+        .catch(function() {
+            listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
+        });
+}
+
+function filterSystemDirectoryList() {
+    var q = String((document.getElementById('msb-sys-dir-search') || {}).value || '').trim().toLowerCase();
+    var all = Array.isArray(window._msbLastSystemUsers) ? window._msbLastSystemUsers : [];
+    if (!q) return renderSystemDirectoryItems(all);
+    var filtered = all.filter(function(u) {
+        return String(u.username || '').toLowerCase().indexOf(q) !== -1 ||
+               String(u.unit || '').toLowerCase().indexOf(q) !== -1;
+    });
+    renderSystemDirectoryItems(filtered);
+}
+
+function renderSystemDirectoryItems(usersArr) {
+    var listEl = document.getElementById('msb-sys-dir-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    var meLow = String(chatUser || '').trim().toLowerCase();
+    var myFriendKeys = new Set(
+        (Array.isArray(friendsList) ? friendsList : [])
+            .filter(function(f) { return f && !f.isGroup; })
+            .map(function(f) { return String(f.name || '').trim().toLowerCase(); })
+    );
+
+    var sorted = usersArr.slice().sort(function(a, b) {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return Number(b.lastSeenTs || 0) - Number(a.lastSeenTs || 0);
+    });
+
+    if (sorted.length === 0) {
+        listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Никого не найдено</div>';
+        return;
+    }
+
+    sorted.forEach(function(u) {
+        var uLow = String(u.username || '').trim().toLowerCase();
+        var isMe = (uLow === meLow);
+        var isFriend = myFriendKeys.has(uLow);
+        var safeName = String(u.username || '').replace(/'/g, "\\'");
+        var unitBadge = u.unit ? (' <span class="friend-unit-pill">' + escapeEdgeHtml(u.unit) + '</span>') : '';
+        var statusTxt = u.online ? '<span style="color:#4ade80;font-weight:700;">🟢 в сети</span>' : '<span style="color:#94a3b8;">⚫ не в сети</span>';
+
+        var actionBtn = '';
+        if (isMe) {
+            actionBtn = '<span style="font-size:12px;color:#facc15;font-weight:800;">Это вы</span>';
+        } else if (isFriend) {
+            actionBtn = '<button type="button" class="msb-dir-act-btn chat" onclick="document.getElementById(\'msb-system-directory-modal\').style.display=\'none\'; openMessengerWindow(\'' + safeName + '\')">💬 Чат</button>';
+        } else {
+            actionBtn = '<button type="button" class="msb-dir-act-btn add" onclick="sendFriendRequestDirect(\'' + safeName + '\', this)">➕ Друзья</button>';
+        }
+
+        var row = document.createElement('div');
+        row.className = 'modal-item';
+        row.style.cursor = 'default';
+        row.innerHTML =
+            '<div style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;">' +
+                '<div style="font-weight:700;font-size:15px;color:#f8fafc;">' + escapeEdgeHtml(u.username) + unitBadge + '</div>' +
+                '<div style="font-size:12px;">' + statusTxt + '</div>' +
+            '</div>' +
+            actionBtn;
+        listEl.appendChild(row);
+    });
+}
+
+function sendFriendRequestDirect(targetName, btnEl) {
+    chatUser = getActiveChatIdentity();
+    if (!chatUser || !targetName) return;
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = '⏳...';
+    }
+    fetch('/api/friends/request/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: chatUser, to: targetName })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+        if (d && d.success) {
+            if (btnEl) btnEl.textContent = '✅ Отправлено';
+            loadFriendsAndRequests(true);
+        } else {
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = '➕ Друзья'; }
+            alert('❌ ' + (d && d.message ? d.message : 'Ошибка'));
+        }
+    }).catch(function() {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = '➕ Друзья'; }
+    });
+}
+
+window.closeSidebarDotsMenu = closeSidebarDotsMenu;
+window.openSystemDirectoryModal = openSystemDirectoryModal;
+window.filterSystemDirectoryList = filterSystemDirectoryList;
+window.sendFriendRequestDirect = sendFriendRequestDirect;
+
 function ensureContactsDirectoryBanner() {
+    setupSidebarSearchAndDotsMenu();
     var box = document.getElementById('friends-box');
     if (!box || !box.parentElement) return;
     if (document.getElementById('msb-contacts-directory-title')) return;
