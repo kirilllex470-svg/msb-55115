@@ -724,7 +724,8 @@ function openUserProfileModal() {
             'onclick="closeUserProfileModal(); openPinSetupModal();">',
             '🔐 Создать ПИН-код',
             '</button>',
-            '<div class="msb-vis-switch-row" style="margin-bottom:10px;">',
+            '<div id="msb-admin-apk-status" style="display:none; font-size:12px; color:#facc15; font-weight:bold; margin-bottom:8px;"></div>',
+            '<div class="msb-vis-switch-row" style="margin-top:6px; margin-bottom:10px;">',
             '<div class="msb-vis-switch-info">',
             '<span class="msb-vis-title">👁️ Виден в «Кто в системе»</span>',
             '<span id="msb-vis-sub" class="msb-vis-sub">Видно всем бойцам</span>',
@@ -734,9 +735,8 @@ function openUserProfileModal() {
             '<span class="msb-toggle-slider"></span>',
             '</label>',
             '</div>',
-            '<button type="button" class="msb-themed-btn" style="margin-bottom:10px;" ',
-            'onclick="openWorkNewWindow()">',
-            '📊 Работа',
+            '<button type="button" class="viewer-btn" onclick="closeUserProfileModal()">',
+            'Закрыть',
             '</button>',
             '<button type="button" id="msb-profile-dl-apk-btn" class="msb-themed-btn-alt" style="margin-bottom:10px;" ',
             'onclick="downloadMsbApkDirect()">',
@@ -1716,14 +1716,11 @@ function setupSidebarSearchAndDotsMenu() {
     menu.id = 'msb-sidebar-dots-menu';
     menu.className = 'msb-sidebar-dots-menu';
     menu.innerHTML = [
-        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openCreateGroupModal(\'conference\')">',
+        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openCreateGroupModal()">',
         '  <span>👥</span><span>Создать конференцию</span>',
         '</div>',
-        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openCreateGroupModal(\'group\')">',
-        '  <span>🛡️</span><span>Создать группу</span>',
-        '</div>',
         '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openSystemDirectoryModal()">',
-        '  <span>🌐</span><span>Кто в системе</span>',
+        '  <span>🪐</span><span>Кто в системе</span>',
         '</div>'
     ].join('');
     sContainer.appendChild(menu);
@@ -1734,11 +1731,30 @@ function setupSidebarSearchAndDotsMenu() {
         }
     });
 }
+
 function closeSidebarDotsMenu() {
     var menu = document.getElementById('msb-sidebar-dots-menu');
     if (menu) menu.classList.remove('open');
 }
 
+function closeSystemDirectoryModal() {
+    var m = document.getElementById('msb-system-directory-modal');
+    if (m) m.style.display = 'none';
+}
+
+function revealSystemDirectoryList() {
+    var spaceView = document.getElementById('msb-space-stage-view');
+    var listView = document.getElementById('msb-space-list-view');
+    if (spaceView) spaceView.style.display = 'none';
+    if (listView) listView.style.display = 'flex';
+}
+
+function backToSpacePlanetsView() {
+    var spaceView = document.getElementById('msb-space-stage-view');
+    var listView = document.getElementById('msb-space-list-view');
+    if (listView) listView.style.display = 'none';
+    if (spaceView) spaceView.style.display = 'flex';
+}
 function openSystemDirectoryModal() {
     chatUser = getActiveChatIdentity();
     if (!chatUser) return;
@@ -1746,28 +1762,51 @@ function openSystemDirectoryModal() {
     if (!modal) {
         modal = document.createElement('div');
         modal.id = 'msb-system-directory-modal';
-        modal.className = 'modal-overlay';
-        modal.style.zIndex = '236000';
+        modal.className = 'msb-space-overlay';
+
+        var starsHtml = '';
+        for (var i = 0; i < 24; i++) {
+            var leftPct = (i * 19 + 7) % 98;
+            var delaySec = ((i * 0.37) % 4).toFixed(2);
+            var durSec = (2.2 + (i % 5) * 0.55).toFixed(2);
+            var sizePx = (i % 3 === 0) ? 3 : 2;
+            starsHtml += '<span class="msb-falling-star" style="left:' + leftPct + '%; width:' + sizePx + 'px; height:' + (sizePx * 14) + 'px; animation-delay:-' + delaySec + 's; animation-duration:' + durSec + 's;"></span>';
+        }
+
         modal.innerHTML = [
-            '<div class="modal-box msb-themed-card" style="max-width:440px;">',
-            '  <h3 class="msb-themed-title">',
-            '    <span>🌐 Кто в системе МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="document.getElementById(\'msb-system-directory-modal\').style.display=\'none\'">&times;</button>',
+            '<div class="msb-space-stars-layer">' + starsHtml + '</div>',
+            '<button type="button" class="msb-space-close-btn" onclick="closeSystemDirectoryModal()">✖ Закрыть</button>',
+            '<div id="msb-space-stage-view" class="msb-space-stage">',
+            '  <div class="msb-space-hint">✨ Нажмите на планету, чтобы открыть справочник системы</div>',
+            '  <div class="msb-planets-cosmos-box">',
+            '    <div class="msb-planet-orbit-item planet-left"><div class="msb-cartoon-planet p-small-orange"><span class="planet-crater c1"></span><span class="planet-crater c2"></span></div></div>',
+            '    <div class="msb-planet-orbit-item planet-right"><div class="msb-cartoon-planet p-small-violet"><span class="planet-ring"></span></div></div>',
+            '    <div class="msb-planet-main-wrap" onclick="revealSystemDirectoryList()">',
+            '      <div class="msb-cartoon-planet p-main-msb"><span class="planet-atmosphere"></span><span class="planet-continent cont1"></span><span class="planet-continent cont2"></span><span class="planet-continent cont3"></span><span class="planet-shine"></span></div>',
+            '      <div class="msb-planet-label">МСБ-55115</div>',
+            '    </div>',
+            '  </div>',
+            '</div>',
+            '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
+            '  <h3 class="msb-themed-title" style="gap:8px;">',
+            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
+            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
+            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
             '  </h3>',
-            '  <input type="text" id="msb-sys-dir-search" class="search-input" placeholder="🔍 Поиск по позывному или роте..." style="margin-bottom:10px; width:100%;" oninput="filterSystemDirectoryList()">',
-            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:55vh;"></div>',
+            '  <div class="msb-sys-search-wrap">',
+            '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
+            '  </div>',
+            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
             '</div>'
         ].join('');
-        modal.onclick = function(e) {
-            if (e.target === modal) modal.style.display = 'none';
-        };
         document.body.appendChild(modal);
     }
 
+    backToSpacePlanetsView();
     var listEl = document.getElementById('msb-sys-dir-list');
     var searchInp = document.getElementById('msb-sys-dir-search');
     if (searchInp) searchInp.value = '';
-    listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
+    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
     modal.style.display = 'flex';
 
     fetch('/api/users/directory?user=' + encodeURIComponent(chatUser) + '&t=' + Date.now(), { cache: 'no-store' })
@@ -1777,9 +1816,14 @@ function openSystemDirectoryModal() {
             renderSystemDirectoryItems(window._msbLastSystemUsers);
         })
         .catch(function() {
-            listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
+            if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
         });
 }
+
+window.closeSystemDirectoryModal = closeSystemDirectoryModal;
+window.revealSystemDirectoryList = revealSystemDirectoryList;
+window.backToSpacePlanetsView = backToSpacePlanetsView;
+
 
 function filterSystemDirectoryList() {
     var q = String((document.getElementById('msb-sys-dir-search') || {}).value || '').trim().toLowerCase();

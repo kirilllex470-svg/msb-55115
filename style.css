@@ -4360,4 +4360,285 @@ body.theme-cosmic .msb-sidebar-dots-btn   { border-color: rgba(168, 85, 247, 0.6
 .msb-toggle-switch input:checked + .msb-toggle-slider:before {
     transform: translateX(20px);
 }
+/* === 3D КОСМОС «КТО В СИСТЕМЕ» С ПАДАЮЩИМИ ЗВЁЗДАМИ И 3 МУЛЬТЯШНЫМИ ПЛАНЕТАМИ === */
+.msb-space-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 236000;
+    background:
+        radial-gradient(circle at 25% 20%, rgba(88, 28, 135, 0.45) 0%, transparent 50%),
+        radial-gradient(circle at 80% 75%, rgba(14, 116, 144, 0.38) 0%, transparent 55%),
+        radial-gradient(ellipse at bottom, #0b1128 0%, #02040a 100%);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.msb-space-stars-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+@keyframes msbStarFall {
+    0% {
+        transform: translate3d(0, -120px, 0) rotate(18deg);
+        opacity: 0;
+    }
+    15% { opacity: 0.95; }
+    85% { opacity: 0.85; }
+    100% {
+        transform: translate3d(-140px, 110vh, 0) rotate(18deg);
+        opacity: 0;
+    }
+}
+
+.msb-falling-star {
+    position: absolute;
+    top: -60px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #bae6fd 70%, #ffffff 100%);
+    box-shadow: 0 0 8px #38bdf8;
+    animation: msbStarFall 3s linear infinite;
+}
+
+.msb-space-close-btn {
+    position: absolute;
+    top: max(14px, env(safe-area-inset-top));
+    right: 14px;
+    z-index: 20;
+    padding: 8px 14px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1.5px solid rgba(56, 189, 248, 0.55);
+    color: #f8fafc;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.msb-space-stage {
+    position: relative;
+    z-index: 10;
+    width: 100%;
+    max-width: 460px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+}
+
+.msb-space-hint {
+    font-size: 13px;
+    font-weight: 700;
+    color: #bae6fd;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    padding: 7px 14px;
+    border-radius: 999px;
+    text-align: center;
+}
+
+.msb-planets-cosmos-box {
+    position: relative;
+    width: 320px;
+    height: 300px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    perspective: 900px;
+}
+
+@keyframes msbPlanetSpin3D {
+    0%   { transform: rotate(0deg) scale(1); }
+    50%  { transform: rotate(180deg) scale(1.04); }
+    100% { transform: rotate(360deg) scale(1); }
+}
+
+@keyframes msbPlanetFloatBob {
+    0%, 100% { transform: translateY(0px); }
+    50%      { transform: translateY(-10px); }
+}
+
+/* 2 малые мультяшные планеты на фоне */
+.msb-planet-orbit-item {
+    position: absolute;
+    animation: msbPlanetFloatBob 3.6s ease-in-out infinite;
+}
+.msb-planet-orbit-item.planet-left {
+    top: 12px;
+    left: 10px;
+    animation-delay: -0.8s;
+}
+.msb-planet-orbit-item.planet-right {
+    bottom: 26px;
+    right: 8px;
+    animation-delay: -1.9s;
+}
+
+.msb-cartoon-planet {
+    position: relative;
+    border-radius: 50%;
+    transform-style: preserve-3d;
+}
+
+.p-small-orange {
+    width: 58px;
+    height: 58px;
+    background: radial-gradient(circle at 30% 30%, #fde047 0%, #f97316 55%, #7c2d12 100%);
+    box-shadow: inset -10px -10px 18px rgba(0, 0, 0, 0.65), 0 0 22px rgba(249, 115, 22, 0.55);
+    animation: msbPlanetSpin3D 16s linear infinite;
+}
+.p-small-orange .planet-crater {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(124, 45, 18, 0.45);
+    box-shadow: inset 1px 1px 3px rgba(0, 0, 0, 0.5);
+}
+.p-small-orange .c1 { width: 12px; height: 12px; top: 14px; left: 16px; }
+.p-small-orange .c2 { width: 9px; height: 9px; bottom: 15px; right: 14px; }
+
+.p-small-violet {
+    width: 66px;
+    height: 66px;
+    background: radial-gradient(circle at 32% 28%, #f0abfc 0%, #9333ea 55%, #2e1065 100%);
+    box-shadow: inset -12px -12px 20px rgba(0, 0, 0, 0.7), 0 0 24px rgba(168, 85, 247, 0.6);
+    animation: msbPlanetSpin3D 20s linear infinite reverse;
+}
+.p-small-violet .planet-ring {
+    position: absolute;
+    top: 50%;
+    left: -16px;
+    width: 98px;
+    height: 22px;
+    border: 4px solid rgba(232, 121, 249, 0.75);
+    border-radius: 50%;
+    transform: translateY(-50%) rotate(-24deg);
+    box-shadow: 0 0 10px rgba(232, 121, 249, 0.6);
+}
+
+/* Главная центральная кликабельная 3D-планета МСБ-55115 */
+.msb-planet-main-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    cursor: pointer;
+    z-index: 5;
+    animation: msbPlanetFloatBob 3.2s ease-in-out infinite;
+    transition: transform 0.2s ease;
+}
+
+.msb-planet-main-wrap:hover {
+    transform: scale(1.06);
+}
+.msb-planet-main-wrap:active {
+    transform: scale(0.95);
+}
+
+.p-main-msb {
+    width: 156px;
+    height: 156px;
+    background: radial-gradient(circle at 32% 28%, #67e8f9 0%, #0284c7 48%, #1e3a8a 82%, #090d16 100%);
+    box-shadow:
+        inset -22px -22px 36px rgba(2, 6, 23, 0.88),
+        inset 10px 10px 24px rgba(186, 230, 253, 0.65),
+        0 0 42px rgba(56, 189, 248, 0.7),
+        0 0 80px rgba(34, 197, 94, 0.35);
+    overflow: hidden;
+    position: relative;
+}
+
+@keyframes msbContinentsDrift {
+    0%   { transform: translateX(-25px) rotate(0deg); }
+    50%  { transform: translateX(25px) rotate(8deg); }
+    100% { transform: translateX(-25px) rotate(0deg); }
+}
+
+.p-main-msb .planet-continent {
+    position: absolute;
+    background: linear-gradient(135deg, #4ade80, #15803d);
+    border-radius: 42% 58% 63% 37% / 45% 45% 55% 55%;
+    opacity: 0.88;
+    box-shadow: inset -3px -3px 6px rgba(5, 46, 22, 0.7);
+    animation: msbContinentsDrift 9s ease-in-out infinite;
+}
+.p-main-msb .cont1 { width: 64px; height: 42px; top: 26px; left: 22px; }
+.p-main-msb .cont2 { width: 54px; height: 38px; bottom: 30px; right: 24px; animation-delay: -3s; }
+.p-main-msb .cont3 { width: 38px; height: 24px; top: 72px; left: 68px; animation-delay: -6s; }
+
+.p-main-msb .planet-shine {
+    position: absolute;
+    top: 14px;
+    left: 22px;
+    width: 44px;
+    height: 22px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.45);
+    transform: rotate(-32deg);
+    filter: blur(2px);
+}
+
+.msb-planet-label {
+    padding: 7px 22px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(14, 116, 144, 0.85), rgba(15, 23, 42, 0.95));
+    border: 2px solid #38bdf8;
+    color: #ffffff;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    text-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.75), 0 0 18px rgba(56, 189, 248, 0.5);
+}
+
+/* === ОКНО СПИСКА БОЙЦОВ И ИСПРАВЛЕННОЕ ПОЛЕ ПОИСКА БЕЗ ВЫЛЕЗАНИЯ === */
+.msb-space-list-card {
+    position: relative;
+    z-index: 15;
+    width: 100% !important;
+    max-width: 440px !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+}
+
+.msb-space-back-planet-btn {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    font-size: 18px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.msb-sys-search-wrap {
+    width: 100%;
+    margin-bottom: 10px;
+    box-sizing: border-box;
+}
+
+.msb-sys-search-input {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 42px !important;
+    padding: 0 14px !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    border-radius: 12px !important;
+    background: rgba(15, 23, 42, 0.88) !important;
+    border: 1.5px solid var(--t-main, #38bdf8) !important;
+    color: #ffffff !important;
+    font-size: 14.5px !important;
+    outline: none !important;
+}
 
