@@ -605,13 +605,14 @@ function ensureCleanMessengerTopbar() {
     topbar.className = 'msb-clean-topbar';
     topbar.innerHTML = [
         '<button type="button" id="msb-top-back-btn" class="msb-unified-back-btn" onclick="handleUnifiedMessengerBack()">',
-        '<span class="back-arrow-icon">‹</span><span>Назад</span>',
+        '<span class="back-arrow-icon">‹</span><span>‹</span>',
         '</button>',
         '<button type="button" id="msb-top-update-btn" class="msb-top-update-btn" style="display:none;" onclick="applyPendingInterfaceUpdate()" title="Обновите интерфейс МСБ-55115">',
         '<span class="msb-upd-triangle">⚠️</span>',
         '<span id="msb-top-update-count" class="msb-upd-badge">1</span>',
         '</button>',
-        '<div class="msb-profile-pill" onclick="openUserProfileModal()" style="cursor:pointer;">',
+        '<div id="msb-top-partner-bar" class="msb-top-partner-bar" style="display:none;"></div>',
+        '<div id="msb-my-profile-pill" class="msb-profile-pill" onclick="openUserProfileModal()" style="cursor:pointer;">',
         '<div id="my-avatar" class="avatar msb-top-avatar">МС</div>',
         '<div class="msb-profile-meta">',
         '<span id="msg-my-name" class="msb-profile-callsign">Боец</span>',
@@ -621,8 +622,10 @@ function ensureCleanMessengerTopbar() {
     ].join('');
 
     modal.insertBefore(topbar, modal.firstChild);
+    mountChatHeaderIntoTopbar();
     if (typeof window.syncTopUpdateBadgeUI === 'function') window.syncTopUpdateBadgeUI();
     updateTopBackButtonVisibility();
+
 
 }
 
@@ -861,18 +864,52 @@ async function adminUploadApkForAll(inputEl) {
 window.adminUploadApkForAll = adminUploadApkForAll;
 
 
-function updateTopBackButtonVisibility() {
+function mountChatHeaderIntoTopbar() {
+    var partnerBar = document.getElementById('msb-top-partner-bar');
+    var origHeader = document.querySelector('#messenger-modal .chat-header');
+    if (!partnerBar || !origHeader) return;
 
+    var pAv = document.getElementById('partner-avatar');
+    var uInfo = origHeader.querySelector('.user-info');
+    if (pAv && pAv.parentElement !== partnerBar) {
+        partnerBar.appendChild(pAv);
+    }
+    if (uInfo && uInfo.parentElement !== partnerBar) {
+        partnerBar.appendChild(uInfo);
+    }
+    origHeader.style.display = 'none';
+}
+
+function updateTopBackButtonVisibility() {
     var topbar = document.getElementById('msb-unified-topbar');
     var backBtn = document.getElementById('msb-top-back-btn');
+    var myProfilePill = document.getElementById('msb-my-profile-pill');
+    var partnerBar = document.getElementById('msb-top-partner-bar');
     var sb = document.getElementById('app-sidebar');
-    if (!backBtn || !sb) return;
-    var isChatOpenOnMobile = (window.innerWidth <= 768) && sb.classList.contains('hidden');
-    backBtn.style.display = isChatOpenOnMobile ? 'inline-flex' : 'none';
-    if (topbar) {
-        topbar.classList.toggle('has-back-btn', isChatOpenOnMobile);
+    if (!topbar) return;
+
+    mountChatHeaderIntoTopbar();
+
+    var isMobile = window.innerWidth <= 768;
+    var isChatActive = Boolean(currentRoomId) && (!isMobile || (sb && sb.classList.contains('hidden')));
+
+    // Стрелка возврата показывается наверху слева, когда открыт чат
+    if (backBtn) {
+        backBtn.style.display = isChatActive ? 'inline-flex' : 'none';
     }
+    // В чате скрываем профиль бойца и показываем собеседника + аудио/видео/очистку.
+    // В списке друзей (где добавление в друзья) оставляем только профиль бойца!
+    if (myProfilePill) {
+        myProfilePill.style.display = isChatActive ? 'none' : 'flex';
+    }
+    if (partnerBar) {
+        partnerBar.style.display = isChatActive ? 'flex' : 'none';
+    }
+
+    topbar.classList.toggle('has-back-btn', isChatActive);
+    topbar.classList.toggle('in-active-chat', isChatActive);
 }
+
 
 function handleUnifiedMessengerBack() {
     if (typeof resetChatArea === 'function') {
@@ -1729,7 +1766,10 @@ function resetChatArea() {
     if (mDiv) {
         mDiv.innerHTML = '<div class="chat-placeholder">Выберите контакт или конференцию слева.</div>';
     }
+    ensureChatClearTrashBtn();
+    updateTopBackButtonVisibility();
 }
+
 function selectChat(itemObj) {
     chatUser = getActiveChatIdentity();
     if (msgFetchAbortCtrl) {
@@ -4301,13 +4341,14 @@ window.openSharedContactChat = openSharedContactChat;
 })();
 
 function ensureChatClearTrashBtn() {
-    var header = document.querySelector('#messenger-modal .chat-header');
-    if (!header) return;
-    header.style.position = 'relative';
+    mountChatHeaderIntoTopbar();
+    var targetContainer = document.getElementById('msb-top-partner-bar') || document.querySelector('#messenger-modal .chat-header');
+    if (!targetContainer) return;
+    targetContainer.style.position = 'relative';
 
-    // Скрываем старые разрозненные кнопки звонков в шапке
-    var oldCalls = header.querySelector('.chat-header-calls');
+    var oldCalls = document.querySelector('#messenger-modal .chat-header-calls');
     if (oldCalls) oldCalls.style.display = 'none';
+
 
     var hub = document.getElementById('msb-chat-actions-hub');
     if (!hub) {
@@ -4371,12 +4412,16 @@ function ensureChatClearTrashBtn() {
         });
     }
 
+    if (hub.parentElement !== targetContainer) {
+        targetContainer.appendChild(hub);
+    }
     var menuRef = document.getElementById('msb-chat-hub-menu');
     var btnRef = document.getElementById('msb-chat-hub-btn');
     if (menuRef) menuRef.classList.remove('open');
     if (btnRef) btnRef.classList.remove('active');
     hub.style.display = currentRoomId ? 'flex' : 'none';
 }
+
 
 
 function clearCurrentRoomHistoryForever() {

@@ -3649,4 +3649,94 @@ html body.theme-sunset #messenger-modal #messages {
     justify-content: center;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
 }
+/* === ВЕРХНЯЯ ШАПКА: ПРОФИЛЬ В СПИСКЕ ДРУЗЕЙ / СОБЕСЕДНИК И ЗВОНКИ В ЧАТЕ === */
+#messenger-modal .chat-header {
+    display: none !important;
+}
+
+.msb-clean-topbar {
+    min-height: 54px;
+    padding: 6px 10px !important;
+    gap: 8px !important;
+    overflow: visible !important;
+    z-index: 95 !important;
+}
+
+/* Компактная аккуратная кнопка возврата слева */
+.msb-clean-topbar.in-active-chat .msb-unified-back-btn {
+    padding: 0 12px !important;
+    height: 38px !important;
+    min-width: 38px;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.msb-clean-topbar.in-active-chat .msb-unified-back-btn span:last-child {
+    display: none;
+}
+
+/* Плашка собеседника (аватар + позывной + в сети + аудио/видео/корзина) */
+.msb-top-partner-bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 8px 4px 6px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(34, 197, 94, 0.42);
+    box-sizing: border-box;
+    overflow: visible !important;
+}
+
+body.theme-rocket .msb-top-partner-bar { border-color: rgba(249, 115, 22, 0.5); }
+body.theme-cosmic .msb-top-partner-bar { border-color: rgba(168, 85, 247, 0.52); }
+body.theme-neon .msb-top-partner-bar   { border-color: rgba(236, 72, 153, 0.55); }
+body.theme-ocean .msb-top-partner-bar  { border-color: rgba(6, 182, 212, 0.55); }
+body.theme-sunset .msb-top-partner-bar { border-color: rgba(245, 158, 11, 0.55); }
+
+.msb-top-partner-bar #partner-avatar {
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 50% !important;
+    flex-shrink: 0;
+}
+
+.msb-top-partner-bar .user-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: 0 !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.msb-top-partner-bar .partner-title {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+}
+
+.msb-top-partner-bar .partner-status {
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    margin-top: 1px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Чтобы в чате треугольник обновления не растягивал отступы */
+.msb-clean-topbar.in-active-chat .msb-top-update-btn {
+    margin: 0 !important;
+    padding: 0 8px !important;
+    height: 36px !important;
+}
+/* Гарантируем, что выпадающие вниз значки (аудио/видео/корзина) поверх бегущей строки */
+#msb-unified-topbar .msb-chat-actions-hub {
+    z-index: 200 !important;
+}
+#msb-unified-topbar .msb-chat-hub-menu {
+    z-index: 250 !important;
+}
 
