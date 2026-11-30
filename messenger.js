@@ -1747,6 +1747,19 @@ function backToSpacePlanetsView() {
     if (listView) listView.style.display = 'none';
     if (spaceView) spaceView.style.display = 'flex';
 }
+var emptyPlanetToastTimer = null;
+function showEmptySectorPlanetToast(sectorTitle) {
+    var box = document.getElementById('msb-empty-planet-toast');
+    if (!box) return;
+    box.innerHTML = '🪐 <b>' + escapeEdgeHtml(sectorTitle) + '</b><br>Здесь нет бригады и бойцов';
+    box.classList.add('show');
+    if (emptyPlanetToastTimer) clearTimeout(emptyPlanetToastTimer);
+    emptyPlanetToastTimer = setTimeout(function() {
+        box.classList.remove('show');
+    }, 3200);
+}
+window.showEmptySectorPlanetToast = showEmptySectorPlanetToast;
+
 function openSystemDirectoryModal() {
     chatUser = getActiveChatIdentity();
     if (!chatUser) return;
@@ -1757,29 +1770,77 @@ function openSystemDirectoryModal() {
         modal.className = 'msb-space-overlay';
 
         var starsHtml = '';
-        for (var i = 0; i < 24; i++) {
+        for (var i = 0; i < 28; i++) {
             var leftPct = (i * 19 + 7) % 98;
             var delaySec = ((i * 0.37) % 4).toFixed(2);
-            var durSec = (2.2 + (i % 5) * 0.55).toFixed(2);
-            var sizePx = (i % 3 === 0) ? 3 : 2;
-            starsHtml += '<span class="msb-falling-star" style="left:' + leftPct + '%; width:' + sizePx + 'px; height:' + (sizePx * 14) + 'px; animation-delay:-' + delaySec + 's; animation-duration:' + durSec + 's;"></span>';
+            var durSec = (2.4 + (i % 5) * 0.55).toFixed(2);
+            var sizePx = (i % 3 === 0) ? 2.5 : 1.5;
+            starsHtml += '<span class="msb-falling-star" style="left:' + leftPct + '%; width:' + sizePx + 'px; height:' + (sizePx * 18) + 'px; animation-delay:-' + delaySec + 's; animation-duration:' + durSec + 's;"></span>';
         }
 
         modal.innerHTML = [
             '<div class="msb-space-stars-layer">' + starsHtml + '</div>',
             '<button type="button" class="msb-space-close-btn" onclick="closeSystemDirectoryModal()">✖ Закрыть</button>',
             '<div id="msb-space-stage-view" class="msb-space-stage">',
-            '  <div class="msb-space-hint">✨ Нажмите на планету, чтобы открыть справочник системы</div>',
+            '  <div class="msb-space-hint">Выберите планету сектора</div>',
             '  <div class="msb-planets-cosmos-box">',
-            '    <div class="msb-planet-orbit-item planet-left"><div class="msb-cartoon-planet p-small-orange"><span class="planet-crater c1"></span><span class="planet-crater c2"></span></div></div>',
-            '    <div class="msb-planet-orbit-item planet-right"><div class="msb-cartoon-planet p-small-violet"><span class="planet-ring"></span></div></div>',
+            '    <div class="msb-planet-orbit-item planet-left" onclick="showEmptySectorPlanetToast(\'Сектор Марс-1\')">',
+            '      <div class="msb-real-planet real-mars"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
+            '      <span class="msb-subplanet-tag">Сектор А</span>',
+            '    </div>',
+            '    <div class="msb-planet-orbit-item planet-right" onclick="showEmptySectorPlanetToast(\'Сектор Сатурн-2\')">',
+            '      <div class="msb-real-saturn-wrap">',
+            '        <div class="msb-real-planet real-saturn"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
+            '        <div class="msb-saturn-rings"></div>',
+            '      </div>',
+            '      <span class="msb-subplanet-tag">Сектор Б</span>',
+            '    </div>',
             '    <div class="msb-planet-main-wrap" onclick="revealSystemDirectoryList()">',
-            '      <div class="msb-cartoon-planet p-main-msb"><span class="planet-atmosphere"></span><span class="planet-continent cont1"></span><span class="planet-continent cont2"></span><span class="planet-continent cont3"></span><span class="planet-shine"></span></div>',
+            '      <div class="msb-real-planet real-earth-msb">',
+            '        <span class="real-earth-surface"></span>',
+            '        <span class="real-earth-clouds"></span>',
+            '        <span class="real-earth-atmosphere"></span>',
+            '        <span class="real-planet-shadow"></span>',
+            '      </div>',
             '      <div class="msb-planet-label">МСБ-55115</div>',
             '    </div>',
             '  </div>',
+            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast">Здесь нет бригады и бойцов</div>',
             '</div>',
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
+            '  <h3 class="msb-themed-title" style="gap:8px;">',
+            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
+            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
+            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
+            '  </h3>',
+            '  <div class="msb-sys-search-wrap">',
+            '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
+            '  </div>',
+            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
+            '</div>'
+        ].join('');
+        document.body.appendChild(modal);
+    }
+
+    backToSpacePlanetsView();
+    var toastEl = document.getElementById('msb-empty-planet-toast');
+    if (toastEl) toastEl.classList.remove('show');
+    var listEl = document.getElementById('msb-sys-dir-list');
+    var searchInp = document.getElementById('msb-sys-dir-search');
+    if (searchInp) searchInp.value = '';
+    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
+    modal.style.display = 'flex';
+
+    fetch('/api/users/directory?user=' + encodeURIComponent(chatUser) + '&t=' + Date.now(), { cache: 'no-store' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            window._msbLastSystemUsers = (data && Array.isArray(data.users)) ? data.users : [];
+            renderSystemDirectoryItems(window._msbLastSystemUsers);
+        })
+        .catch(function() {
+            if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
+        });
+}
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
             '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',

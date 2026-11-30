@@ -4692,4 +4692,215 @@ body.theme-sunset .msb-friend-inside-plus {
     box-shadow: 0 2px 10px rgba(245, 158, 11, 0.48) !important;
 }
 body.theme-sunset .msb-toggle-switch input:checked + .msb-toggle-slider { background-color: #f59e0b !important; }
+/* === РЕАЛИСТИЧНЫЕ 3D ПЛАНЕТЫ В КОСМОСЕ (ЗЕМЛЯ МСБ-55115, МАРС И САТУРН) === */
+.msb-planets-cosmos-box {
+    position: relative;
+    width: 340px;
+    height: 330px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.msb-planet-orbit-item {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    z-index: 6;
+    animation: msbPlanetFloatBob 4.2s ease-in-out infinite;
+    transition: transform 0.2s ease;
+}
+.msb-planet-orbit-item:hover { transform: scale(1.08); }
+.msb-planet-orbit-item:active { transform: scale(0.94); }
+
+.msb-planet-orbit-item.planet-left {
+    top: 8px;
+    left: 6px;
+    animation-delay: -0.9s;
+}
+.msb-planet-orbit-item.planet-right {
+    bottom: 22px;
+    right: 4px;
+    animation-delay: -2.1s;
+}
+
+.msb-subplanet-tag {
+    font-size: 11px;
+    font-weight: 700;
+    color: #cbd5e1;
+    background: rgba(9, 13, 22, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+/* Базовая реалистичная сфера с объёмной тенью терминатора */
+.msb-real-planet {
+    position: relative;
+    border-radius: 50%;
+    overflow: hidden;
+    transform: translateZ(0);
+}
+
+.real-planet-shadow {
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle at 28% 26%,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(255, 255, 255, 0.0) 42%,
+        rgba(2, 6, 23, 0.72) 74%,
+        rgba(0, 0, 0, 0.96) 100%
+    );
+    pointer-events: none;
+    z-index: 4;
+}
+
+@keyframes msbSurfaceRotate {
+    0%   { transform: translateX(0%); }
+    100% { transform: translateX(-50%); }
+}
+
+/* 1. Планета Марс (слева) */
+.real-mars {
+    width: 64px;
+    height: 64px;
+    background: #8c2d19;
+    box-shadow: 0 0 22px rgba(234, 88, 12, 0.42), inset 2px 2px 6px rgba(254, 215, 170, 0.45);
+}
+.real-mars .real-planet-tex {
+    position: absolute;
+    top: 0; left: 0;
+    width: 200%; height: 100%;
+    background:
+        radial-gradient(circle at 18% 35%, #c2410c 0%, transparent 28%),
+        radial-gradient(circle at 42% 65%, #431407 0%, transparent 32%),
+        radial-gradient(circle at 68% 35%, #c2410c 0%, transparent 28%),
+        radial-gradient(circle at 88% 60%, #7c2d12 0%, transparent 30%),
+        linear-gradient(180deg, #fdba74 0%, #9a3412 50%, #450a0a 100%);
+    animation: msbSurfaceRotate 18s linear infinite;
+}
+
+/* 2. Планета Сатурн с объёмными кольцами (справа) */
+.msb-real-saturn-wrap {
+    position: relative;
+    width: 96px;
+    height: 68px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.real-saturn {
+    width: 58px;
+    height: 58px;
+    background: #a16207;
+    box-shadow: 0 0 24px rgba(234, 179, 8, 0.35), inset 2px 2px 6px rgba(254, 240, 138, 0.45);
+    z-index: 2;
+}
+.real-saturn .real-planet-tex {
+    position: absolute;
+    top: 0; left: 0;
+    width: 200%; height: 100%;
+    background: repeating-linear-gradient(
+        -12deg,
+        #fde68a 0px,
+        #d97706 7px,
+        #92400e 13px,
+        #f59e0b 19px,
+        #78350f 25px
+    );
+    animation: msbSurfaceRotate 22s linear infinite;
+}
+.msb-saturn-rings {
+    position: absolute;
+    width: 96px;
+    height: 24px;
+    border-radius: 50%;
+    border: 5px solid rgba(253, 230, 138, 0.65);
+    box-shadow:
+        0 0 0 2px rgba(180, 83, 9, 0.45),
+        inset 0 0 0 2px rgba(120, 53, 15, 0.6);
+    transform: rotate(-22deg);
+    z-index: 3;
+    pointer-events: none;
+}
+
+/* 3. Главная планета МСБ-55115 (реалистичная Земля с материками, облаками и голубой атмосферой) */
+.real-earth-msb {
+    width: 168px;
+    height: 168px;
+    background: #0369a1;
+    box-shadow:
+        0 0 38px rgba(56, 189, 248, 0.62),
+        0 0 75px rgba(14, 165, 233, 0.28),
+        inset 0 0 18px rgba(186, 230, 253, 0.85);
+}
+
+.real-earth-surface {
+    position: absolute;
+    top: 0; left: 0;
+    width: 200%; height: 100%;
+    background:
+        radial-gradient(ellipse 36px 26px at 16% 36%, #15803d 0%, #166534 65%, transparent 72%),
+        radial-gradient(ellipse 28px 38px at 26% 62%, #16a34a 0%, #14532d 68%, transparent 74%),
+        radial-gradient(ellipse 42px 24px at 42% 30%, #22c55e 0%, #15803d 65%, transparent 72%),
+        radial-gradient(ellipse 36px 26px at 66% 36%, #15803d 0%, #166534 65%, transparent 72%),
+        radial-gradient(ellipse 28px 38px at 76% 62%, #16a34a 0%, #14532d 68%, transparent 74%),
+        radial-gradient(ellipse 42px 24px at 92% 30%, #22c55e 0%, #15803d 65%, transparent 72%),
+        radial-gradient(circle at 35% 30%, #0ea5e9 0%, #0369a1 55%, #0c4a6e 100%);
+    animation: msbSurfaceRotate 24s linear infinite;
+    z-index: 1;
+}
+
+.real-earth-clouds {
+    position: absolute;
+    top: 0; left: 0;
+    width: 200%; height: 100%;
+    background:
+        radial-gradient(ellipse 48px 11px at 20% 25%, rgba(255, 255, 255, 0.55) 0%, transparent 75%),
+        radial-gradient(ellipse 56px 13px at 38% 55%, rgba(255, 255, 255, 0.45) 0%, transparent 75%),
+        radial-gradient(ellipse 42px 10px at 14% 72%, rgba(255, 255, 255, 0.4) 0%, transparent 75%),
+        radial-gradient(ellipse 48px 11px at 70% 25%, rgba(255, 255, 255, 0.55) 0%, transparent 75%),
+        radial-gradient(ellipse 56px 13px at 88% 55%, rgba(255, 255, 255, 0.45) 0%, transparent 75%),
+        radial-gradient(ellipse 42px 10px at 64% 72%, rgba(255, 255, 255, 0.4) 0%, transparent 75%);
+    animation: msbSurfaceRotate 16s linear infinite;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.real-earth-atmosphere {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: inset 4px 4px 14px rgba(186, 230, 253, 0.85), inset -3px -3px 12px rgba(56, 189, 248, 0.4);
+    z-index: 3;
+    pointer-events: none;
+}
+
+/* Всплывающая табличка при нажатии на 2 пустые планеты */
+.msb-empty-planet-toast {
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1.5px solid #facc15;
+    color: #fef08a;
+    font-size: 13.5px;
+    text-align: center;
+    line-height: 1.35;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
+    opacity: 0;
+    transform: translateY(6px);
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.msb-empty-planet-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+}
 
