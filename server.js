@@ -1981,6 +1981,7 @@ function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup
     const uInfo = !isGroup ? (usersDB[cleanKey] || {}) : {};
     const isOnline = isGroup ? true : isUserOnlineNow(cleanKey);
     const avStr = uInfo.avatar || '';
+    const rawSeenMs = !isGroup ? Number(lastSeenDB[cleanKey] || 0) : 0;
     return {
         id: isGroup ? roomId : undefined,
         name: name,
@@ -1993,6 +1994,7 @@ function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup
         unread: unreadCount,
         isGroup: isGroup,
         online: isOnline,
+        lastSeenTs: rawSeenMs,
         lastSeen: !isGroup ? getUserLastSeenStr(cleanKey) : ''
     };
 }

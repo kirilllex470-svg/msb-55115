@@ -1616,14 +1616,12 @@ function getFriendActivityScore(f) {
     var dtSeen = f.lastSeen ? parseMsbRuDateTime(f.lastSeen) : null;
     var seenTs = (dtSeen && !isNaN(dtSeen.getTime())) ? dtSeen.getTime() : 0;
 
-    // Учитываем только входящие сообщения ОТ собеседника, ваши сообщения ему не поднимают его вверх
-    var incomingTs = Number(f.lastIncomingTs || 0);
-    var partnerActivityTs = Math.max(seenTs, incomingTs);
-
-    if (isOnline) return 30000000000000 + partnerActivityTs;
-    if (f.isGroup) return 20000000000000 + incomingTs;
-    return partnerActivityTs;
+    // Сортируем строго по тому, когда человек реально был в сети (lastSeen), а не по старым сообщениям
+    if (isOnline) return 30000000000000 + Date.now();
+    if (f.isGroup) return 20000000000000 + Number(f.lastIncomingTs || 0);
+    return seenTs;
 }
+
 
 
 function renderFriends() {
@@ -1725,8 +1723,9 @@ function renderFriends() {
         } else if (isOnline) {
             timeHTML = '<span class="friend-time-label is-online-now">в сети</span>';
         } else {
-            var rawSeen = String(friend.lastSeen || '').trim();
-            var dtSeen = rawSeen ? parseMsbRuDateTime(rawSeen) : null;
+            var dtSeen = (Number(friend.lastSeenTs || 0) > 0)
+                ? new Date(Number(friend.lastSeenTs))
+                : (friend.lastSeen ? parseMsbRuDateTime(friend.lastSeen) : null);
             var partnerSeenLabel = '';
             if (dtSeen && !isNaN(dtSeen.getTime())) {
                 var nowD = new Date();
