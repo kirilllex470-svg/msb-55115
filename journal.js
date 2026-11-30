@@ -38,7 +38,7 @@ const USERS_CONFIG = Array.of(
     { name: "АДМИНИСТРАТИРОВАНИЕ", pass: "5555", color: "#ef4444" }
 );
 
-const ADMIN_NAME = "АДМИН";
+const ADMIN_NAME = "АДМИНИСТРАТИРОВАНИЕ";
 
 const COLUMNS_CONFIG = Array.of(
     { label: "ГРУППА", options: Array.of("1", "2", "3", "4", "5") },
