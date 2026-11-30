@@ -3739,4 +3739,152 @@ body.theme-sunset .msb-top-partner-bar { border-color: rgba(245, 158, 11, 0.55);
 #msb-unified-topbar .msb-chat-hub-menu {
     z-index: 250 !important;
 }
+/* === УВЕЛИЧЕННЫЕ АВАТАРКИ В СПИСКЕ ДРУЗЕЙ И КРУПНАЯ ШАПКА ЧАТА (КАК В MAX) === */
+
+/* 1. Аватарки в списке друзей и конференций (54x54px, круглые) */
+#messenger-modal .friend-list-avatar {
+    width: 54px !important;
+    height: 54px !important;
+    min-width: 54px !important;
+    min-height: 54px !important;
+    border-radius: 50% !important;
+    font-size: 18px !important;
+    font-weight: 800 !important;
+}
+
+#messenger-modal .friend-list-avatar .online-dot {
+    width: 14px !important;
+    height: 14px !important;
+    bottom: 0px !important;
+    right: 0px !important;
+    border-width: 2.5px !important;
+}
+
+/* Увеличиваем карточки друзей и шрифты под крупные аватарки */
+#messenger-modal .friend-item {
+    padding: 11px 14px !important;
+    border-radius: 18px !important;
+}
+
+#messenger-modal .friend-info {
+    gap: 13px !important;
+}
+
+#messenger-modal .friend-name {
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    line-height: 1.25 !important;
+}
+
+#messenger-modal .friend-last-msg,
+#messenger-modal .friend-typing-green {
+    font-size: 13.5px !important;
+    margin-top: 3px !important;
+}
+
+#messenger-modal .friend-time-label {
+    font-size: 12px !important;
+}
+
+/* 2. Увеличенная верхняя шапка (и в списке друзей, и внутри чата) */
+.msb-clean-topbar {
+    min-height: 68px !important;
+    padding: 8px 12px !important;
+    gap: 10px !important;
+}
+
+/* Стрелка возврата в чате под размер увеличенной шапки */
+.msb-clean-topbar.in-active-chat .msb-unified-back-btn {
+    height: 46px !important;
+    min-width: 44px !important;
+    padding: 0 13px !important;
+    border-radius: 14px !important;
+}
+
+.msb-clean-topbar.in-active-chat .msb-unified-back-btn .back-arrow-icon {
+    font-size: 26px !important;
+}
+
+/* Увеличенная плашка собеседника в шапке чата */
+.msb-top-partner-bar {
+    padding: 6px 10px 6px 8px !important;
+    gap: 12px !important;
+    border-radius: 18px !important;
+    min-height: 56px !important;
+}
+
+/* Крупная аватарка собеседника в шапке чата (46x46px) */
+.msb-top-partner-bar #partner-avatar {
+    width: 46px !important;
+    height: 46px !important;
+    min-width: 46px !important;
+    min-height: 46px !important;
+    border-radius: 50% !important;
+    font-size: 16px !important;
+    font-weight: 800 !important;
+    box-shadow: 0 0 14px rgba(34, 197, 94, 0.45) !important;
+}
+
+.msb-top-partner-bar .partner-title {
+    font-size: 16.5px !important;
+    font-weight: 800 !important;
+    line-height: 1.25 !important;
+}
+
+.msb-top-partner-bar .partner-status {
+    font-size: 12.5px !important;
+    line-height: 1.25 !important;
+    margin-top: 2px !important;
+}
+
+/* Увеличенный ваш профиль в шапке списка друзей (46x46px) */
+.msb-profile-pill {
+    padding: 6px 15px 6px 8px !important;
+    gap: 12px !important;
+}
+
+.msb-top-avatar {
+    width: 46px !important;
+    height: 46px !important;
+    min-width: 46px !important;
+    font-size: 16px !important;
+}
+
+.msb-profile-callsign {
+    font-size: 15px !important;
+}
+
+/* Кнопка выпадающих действий (аудио/видео/корзина) и значок обновления под высоту шапки */
+#msb-unified-topbar .msb-chat-hub-btn {
+    height: 42px !important;
+    padding: 0 11px !important;
+    border-radius: 14px !important;
+}
+
+#msb-unified-topbar .hub-mini-trio .hm-ico {
+    width: 23px !important;
+    height: 23px !important;
+    font-size: 11px !important;
+}
+
+.msb-clean-topbar.in-active-chat .msb-top-update-btn {
+    height: 44px !important;
+    padding: 0 10px !important;
+}
+
+@media (max-width: 768px) {
+    #messenger-modal .friend-list-avatar {
+        width: 52px !important;
+        height: 52px !important;
+        min-width: 52px !important;
+        min-height: 52px !important;
+    }
+    .msb-top-partner-bar #partner-avatar,
+    .msb-top-avatar {
+        width: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
+    }
+}
 
