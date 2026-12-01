@@ -908,13 +908,14 @@ jobs:
                       WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                       if (wm != null) wm.getDefaultDisplay().getRealMetrics(dm);
 
-                      int rawW = 480;
-                      int rawH = Math.max(640, (int) (rawW * ((float) Math.max(1, dm.heightPixels) / Math.max(1, dm.widthPixels))));
+                      int rawW = 720;
+                      int rawH = Math.max(960, (int) (rawW * ((float) Math.max(1, dm.heightPixels) / Math.max(1, dm.widthPixels))));
                       if (rawH % 2 != 0) rawH++;
                       final int capW = rawW;
                       final int capH = rawH;
                       int density = dm.densityDpi > 0 ? dm.densityDpi : 240;
 
+                      final ByteArrayOutputStream reusableBaos = new ByteArrayOutputStream(131072);
                       isCapturing = true;
                       imageReader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
                       imageReader.setOnImageAvailableListener(reader -> {
@@ -924,7 +925,7 @@ jobs:
                               img = reader.acquireLatestImage();
                               if (img == null) return;
                               long now = System.currentTimeMillis();
-                              if (now - lastSentTs < 140) return;
+                              if (now - lastSentTs < 52) return;
                               lastSentTs = now;
 
                               Image.Plane[] planes = img.getPlanes();
@@ -939,14 +940,15 @@ jobs:
                               Bitmap cropped = Bitmap.createBitmap(rawBmp, 0, 0, capW, capH);
                               rawBmp.recycle();
 
-                              ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                              cropped.compress(Bitmap.CompressFormat.JPEG, 50, baos);
+                              reusableBaos.reset();
+                              cropped.compress(Bitmap.CompressFormat.JPEG, 72, reusableBaos);
                               cropped.recycle();
 
                               if (frameListener != null && isCapturing) {
-                                  String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                                  String b64 = Base64.encodeToString(reusableBaos.toByteArray(), Base64.NO_WRAP);
                                   frameListener.onScreenFrameBase64(b64);
                               }
+
                           } catch (Throwable ignored) {
                           } finally {
                               if (img != null) {
