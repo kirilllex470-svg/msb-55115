@@ -2834,9 +2834,7 @@ var tgRecLockedOrPaused = false;
 
 function showInlineComposerRecordUI(show) {
     var capsule = document.getElementById('tg-capsule-wrap');
-    var tInput = document.getElementById('text-input');
-    var smileBtn = document.getElementById('tg-smile-btn');
-    var plusBtn = document.getElementById('tg-inside-plus-btn');
+    var inputContainer = document.querySelector('#messenger-modal .input-container');
     var sendBtn = document.getElementById('send-btn');
     if (!capsule) return;
 
@@ -2850,41 +2848,47 @@ function showInlineComposerRecordUI(show) {
                 '<span id="tg-rec-live-dot" class="voice-rec-dot"></span>' +
                 '<span id="voice-rec-clock" class="voice-rec-clock">0:00</span>' +
             '</div>' +
-            '<button type="button" id="tg-rec-center-cancel" class="tg-rec-center-cancel">Отмена</button>' +
-            '<div class="tg-rec-right-btns">' +
-                '<button type="button" id="tg-inline-pause-btn" class="tg-inline-ctrl-btn pause" title="Пауза">⏸</button>' +
-                '<button type="button" id="tg-inline-stop-send-btn" class="tg-inline-ctrl-btn send" title="Остановить и отправить">➤</button>' +
-            '</div>';
-        capsule.appendChild(inlineRec);
+            '<button type="button" id="tg-rec-center-cancel" class="tg-rec-center-cancel">✖</button>';
+        capsule.insertBefore(inlineRec, sendBtn || null);
 
         document.getElementById('tg-rec-center-cancel').onclick = function(e) {
             e.preventDefault();
             e.stopPropagation();
             cancelActiveMediaRecording();
         };
-        document.getElementById('tg-inline-pause-btn').onclick = function(e) {
+    }
+
+    var pauseDock = document.getElementById('tg-above-send-dock');
+    if (!pauseDock && inputContainer) {
+        inputContainer.style.position = 'relative';
+        pauseDock = document.createElement('div');
+        pauseDock.id = 'tg-above-send-dock';
+        pauseDock.className = 'tg-above-send-dock';
+        pauseDock.innerHTML =
+            '<button type="button" id="tg-above-pause-btn" class="tg-above-pause-btn">⏸</button>';
+        inputContainer.appendChild(pauseDock);
+
+        document.getElementById('tg-above-pause-btn').onclick = function(e) {
             e.preventDefault();
             e.stopPropagation();
             toggleActiveRecordingPause();
         };
-        document.getElementById('tg-inline-stop-send-btn').onclick = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            finishAndSendActiveRecording();
-        };
     }
 
+    capsule.classList.toggle('is-recording-now', Boolean(show));
     inlineRec.style.display = show ? 'flex' : 'none';
-    if (tInput) tInput.style.display = show ? 'none' : 'block';
-    if (smileBtn) smileBtn.style.display = show ? 'none' : 'flex';
-    if (plusBtn) plusBtn.style.display = show ? 'none' : (msbToolbarExpanded ? 'none' : 'flex');
-    if (sendBtn) sendBtn.style.display = show ? 'none' : 'flex';
+    if (pauseDock) {
+        pauseDock.style.display = show ? 'flex' : 'none';
+    }
 
-    if (!show) {
+    if (show) {
+        var tInput = document.getElementById('text-input');
+        if (tInput) tInput.blur();
+    } else {
         tgRecLockedOrPaused = false;
         voiceRecPaused = false;
         voiceRecAccMs = 0;
-        var pBtn = document.getElementById('tg-inline-pause-btn');
+        var pBtn = document.getElementById('tg-above-pause-btn');
         if (pBtn) {
             pBtn.textContent = '⏸';
             pBtn.classList.remove('is-paused');
@@ -2907,7 +2911,6 @@ function finishAndSendActiveRecording() {
     syncSendOrMicButton(true);
 }
 
-
 function showVoiceRecordBar(show) {
     showInlineComposerRecordUI(show);
 }
@@ -2926,7 +2929,7 @@ function cancelActiveMediaRecording() {
 }
 
 function toggleActiveRecordingPause() {
-    var pBtn = document.getElementById('tg-inline-pause-btn');
+    var pBtn = document.getElementById('tg-above-pause-btn');
     var dot = document.getElementById('tg-rec-live-dot');
     tgRecLockedOrPaused = true;
 
@@ -4573,28 +4576,28 @@ function syncSendOrMicButton(forceStopUi) {
     var isRecVideo = !forceStopUi && Boolean(videoRecorder && videoRecorder.state !== 'inactive');
     var isRecAny = isRecAudio || isRecVideo;
 
-
-    if (hasText) {
+    if (hasText && !isRecAny) {
         sendBtn.textContent = '➤';
-        sendBtn.title = 'Отправить';
         sendBtn.dataset.mode = 'send';
-        sendBtn.classList.remove('is-mic-mode', 'recording');
+        sendBtn.classList.remove('is-mic-mode', 'recording', 'ready-send-rec');
     } else {
         sendBtn.dataset.mode = tgRecordMediaMode;
         sendBtn.classList.add('is-mic-mode');
         sendBtn.classList.toggle('recording', isRecAny);
         if (isRecAny) {
-            sendBtn.textContent = tgRecLockedOrPaused ? '➤' : '🛑';
-            sendBtn.title = tgRecLockedOrPaused ? 'Отправить запись' : 'Отпустите для отправки';
-        } else if (tgRecordMediaMode === 'video') {
-            sendBtn.textContent = '🎥';
-            sendBtn.title = 'Нажмите для смены на голос / Зажмите для кружка';
+            sendBtn.textContent = '➤';
+            sendBtn.classList.add('ready-send-rec');
         } else {
-            sendBtn.textContent = '🎙️';
-            sendBtn.title = 'Нажмите для смены на кружок / Зажмите для голоса';
+            sendBtn.classList.remove('ready-send-rec');
+            if (tgRecordMediaMode === 'video') {
+                sendBtn.textContent = '🎥';
+            } else {
+                sendBtn.textContent = '🎙️';
+            }
         }
     }
 }
+
 
 function buildTelegramComposerLayout() {
     if (document.getElementById('tg-capsule-wrap')) return;
@@ -4711,7 +4714,7 @@ function buildTelegramComposerLayout() {
         capsule.appendChild(smileBtn);
         capsule.appendChild(textInput);
         capsule.appendChild(plusBtn);
-              if (sendBtn) {
+        if (sendBtn) {
             sendBtn.classList.add('tg-inside-send-btn');
             sendBtn.removeAttribute('onclick');
             sendBtn.onclick = null;
@@ -4721,6 +4724,13 @@ function buildTelegramComposerLayout() {
             var startTouchY = 0;
             var lastTouchEventTs = 0;
             window.__msbHoldFingerDown = false;
+
+            var isRecordingActiveNow = function() {
+                return Boolean(
+                    (audioRecorder && audioRecorder.state !== 'inactive') ||
+                    (videoRecorder && videoRecorder.state !== 'inactive')
+                );
+            };
 
             var triggerLockedMediaRecording = function() {
                 if (holdTimer) {
@@ -4732,7 +4742,7 @@ function buildTelegramComposerLayout() {
                 tgRecLockedOrPaused = true;
                 window.__msbHoldFingerDown = true;
                 sendBtn.style.transform = '';
-                if (navigator.vibrate) navigator.vibrate(30);
+                if (navigator.vibrate) navigator.vibrate(35);
 
                 if (tgRecordMediaMode === 'video') {
                     if (!videoRecorder || videoRecorder.state === 'inactive') toggleVideoRecord();
@@ -4742,6 +4752,7 @@ function buildTelegramComposerLayout() {
             };
 
             var handleGestureStart = function(clientY) {
+                if (isRecordingActiveNow()) return;
                 if (sendBtn.dataset.mode === 'send') return;
                 if (!currentRoomId) {
                     alert('Сначала выберите чат слева!');
@@ -4751,18 +4762,19 @@ function buildTelegramComposerLayout() {
                 window.__msbHoldFingerDown = true;
                 recStartedInGesture = false;
                 startTouchY = clientY || 0;
-                holdTimer = setTimeout(triggerLockedMediaRecording, 240);
+                holdTimer = setTimeout(triggerLockedMediaRecording, 450);
             };
 
             var handleGestureMove = function(clientY) {
-                if (!window.__msbHoldFingerDown || recStartedInGesture) return;
+                if (!window.__msbHoldFingerDown || recStartedInGesture || isRecordingActiveNow()) return;
                 var deltaUp = startTouchY - (clientY || 0);
-                if (deltaUp > 4) {
-                    var visualLift = Math.min(32, deltaUp);
+                if (deltaUp > 6) {
+                    var visualLift = Math.min(75, deltaUp);
                     sendBtn.style.transform = 'translateY(-' + visualLift + 'px) scale(1.12)';
+                } else {
+                    sendBtn.style.transform = '';
                 }
-                // Потянули иконку наверх на 22px -> мгновенно пошла запись!
-                if (deltaUp >= 22) {
+                if (deltaUp >= 75) {
                     triggerLockedMediaRecording();
                 }
             };
@@ -4773,8 +4785,7 @@ function buildTelegramComposerLayout() {
                     clearTimeout(holdTimer);
                     holdTimer = null;
                 }
-                if (!recStartedInGesture && sendBtn.dataset.mode !== 'send') {
-                    // Был короткий тап без потягивания вверх -> меняем иконку 🎙️ ⇄ 🎥
+                if (!recStartedInGesture && sendBtn.dataset.mode !== 'send' && !isRecordingActiveNow()) {
                     window.__msbHoldFingerDown = false;
                     tgRecordMediaMode = (tgRecordMediaMode === 'audio') ? 'video' : 'audio';
                     if (navigator.vibrate) navigator.vibrate(15);
@@ -4784,6 +4795,12 @@ function buildTelegramComposerLayout() {
 
             sendBtn.addEventListener('touchstart', function(e) {
                 lastTouchEventTs = Date.now();
+                if (isRecordingActiveNow()) {
+                    if (e.cancelable) e.preventDefault();
+                    e.stopPropagation();
+                    finishAndSendActiveRecording();
+                    return;
+                }
                 if (sendBtn.dataset.mode === 'send') return;
                 if (e.cancelable) e.preventDefault();
                 e.stopPropagation();
@@ -4792,7 +4809,7 @@ function buildTelegramComposerLayout() {
             }, { passive: false });
 
             sendBtn.addEventListener('touchmove', function(e) {
-                if (sendBtn.dataset.mode === 'send') return;
+                if (sendBtn.dataset.mode === 'send' || isRecordingActiveNow()) return;
                 if (e.cancelable) e.preventDefault();
                 var t = e.touches && e.touches[0];
                 if (t) handleGestureMove(t.clientY);
@@ -4800,6 +4817,7 @@ function buildTelegramComposerLayout() {
 
             sendBtn.addEventListener('touchend', function(e) {
                 lastTouchEventTs = Date.now();
+                if (isRecordingActiveNow()) return;
                 if (sendBtn.dataset.mode === 'send') {
                     if (e.cancelable) e.preventDefault();
                     sendMessage();
@@ -4811,6 +4829,12 @@ function buildTelegramComposerLayout() {
 
             sendBtn.addEventListener('mousedown', function(e) {
                 if (Date.now() - lastTouchEventTs < 600) return;
+                if (isRecordingActiveNow()) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    finishAndSendActiveRecording();
+                    return;
+                }
                 if (sendBtn.dataset.mode === 'send') return;
                 e.preventDefault();
                 handleGestureStart(e.clientY);
@@ -4818,19 +4842,24 @@ function buildTelegramComposerLayout() {
 
             window.addEventListener('mousemove', function(e) {
                 if (Date.now() - lastTouchEventTs < 600) return;
-                if (window.__msbHoldFingerDown && !recStartedInGesture) {
+                if (window.__msbHoldFingerDown && !recStartedInGesture && !isRecordingActiveNow()) {
                     handleGestureMove(e.clientY);
                 }
             });
 
             window.addEventListener('mouseup', function() {
                 if (Date.now() - lastTouchEventTs < 600) return;
-                if (window.__msbHoldFingerDown && !recStartedInGesture) {
+                if (window.__msbHoldFingerDown && !recStartedInGesture && !isRecordingActiveNow()) {
                     handleGestureEnd();
                 }
             });
 
             sendBtn.addEventListener('click', function(e) {
+                if (isRecordingActiveNow()) {
+                    e.preventDefault();
+                    finishAndSendActiveRecording();
+                    return;
+                }
                 if (sendBtn.dataset.mode === 'send') {
                     e.preventDefault();
                     sendMessage();
@@ -4843,6 +4872,7 @@ function buildTelegramComposerLayout() {
             capsule.appendChild(sendBtn);
             syncSendOrMicButton();
         }
+
         textInput.addEventListener('focus', function() {
             toggleTgEmojiDrawer(false);
         });
