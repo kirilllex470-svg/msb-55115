@@ -1087,6 +1087,20 @@ function enqueueChatPayload(payload) {
     flushOutboxQueue();
 }
 
+function updatePendingBubbleProgress(lid, pct) {
+    var safePct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    var item = msbOutboxQueue.find(function(x) { return x && x.lid === lid; });
+    if (item) item._progress = safePct;
+
+    var row = document.querySelector('.msb-pending-row[data-lid="' + lid + '"]');
+    if (!row) return;
+
+    var timeEl = row.querySelector('.msb-pending-status');
+    var barFill = row.querySelector('.msb-upload-prog-fill');
+    if (timeEl) timeEl.textContent = '⏳ Отправка... ' + safePct + '%';
+    if (barFill) barFill.style.width = safePct + '%';
+}
+
 function renderPendingBubbles() {
     var mDiv = getMessagesDiv();
     if (!mDiv || !currentRoomId) return;
@@ -1111,7 +1125,13 @@ function renderPendingBubbles() {
         var alreadyDelivered = mDiv.querySelector('.message-row[data-client-id="' + p.lid + '"]');
         if (alreadyDelivered) return;
 
+        var pct = typeof p._progress === 'number' ? p._progress : 0;
         var existing = mDiv.querySelector('.msb-pending-row[data-lid="' + p.lid + '"]');
+        if (existing) {
+            updatePendingBubbleProgress(p.lid, pct);
+            return;
+        }
+
         var contentDesc = '';
         if (p.type === 'audio') {
             contentDesc = '🎙️ <b>Голосовое сообщение</b> (передача...)';
@@ -1123,23 +1143,26 @@ function renderPendingBubbles() {
             contentDesc = escapeEdgeHtml(p.text || '');
         }
 
-        if (!existing) {
-            var row = document.createElement('div');
-            row.className = 'message-row my-msg msb-pending-row';
-            row.setAttribute('data-lid', p.lid);
-            var quoteHTML = (p.quoteId && p.quoteText)
-                ? ('<div class="msg-quote-block"><div class="msg-quote-author">' + escapeEdgeHtml(p.quoteSender || 'Система') + '</div>' + escapeEdgeHtml(p.quoteText) + '</div>')
-                : '';
-            row.innerHTML =
-                '<div class="swipe-container">' +
-                    '<div class="bubble" style="opacity:0.9; border:1px dashed #facc15 !important;">' +
-                        quoteHTML +
-                        '<div class="msg-text">' + contentDesc + '</div>' +
-                        '<div class="msg-time" style="color:#facc15; font-weight:bold;">⏳ Отправка...</div>' +
+        var row = document.createElement('div');
+        row.className = 'message-row my-msg msb-pending-row';
+        row.setAttribute('data-lid', p.lid);
+        var quoteHTML = (p.quoteId && p.quoteText)
+            ? ('<div class="msg-quote-block"><div class="msg-quote-author">' + escapeEdgeHtml(p.quoteSender || 'Система') + '</div>' + escapeEdgeHtml(p.quoteText) + '</div>')
+            : '';
+
+        row.innerHTML =
+            '<div class="swipe-container">' +
+                '<div class="bubble" style="opacity:0.95; border:1px dashed #facc15 !important;">' +
+                    quoteHTML +
+                    '<div class="msg-text">' + contentDesc + '</div>' +
+                    '<div class="msb-upload-prog-track">' +
+                        '<div class="msb-upload-prog-fill" style="width:' + pct + '%;"></div>' +
                     '</div>' +
-                '</div>';
-            mDiv.appendChild(row);
-            added = true;
+                    '<div class="msg-time msb-pending-status" style="color:#facc15; font-weight:bold;">⏳ Отправка... ' + pct + '%</div>' +
+                '</div>' +
+            '</div>';
+        mDiv.appendChild(row);
+        added = true;
         }
     });
 
@@ -1247,8 +1270,8 @@ function flushOutboxQueue() {
     if (!mediaItem) return;
 
     msbIsFlushing = true;
-    var mCtrl = new AbortController();
-    var mTimer = setTimeout(function() { mCtrl.abort(); }, 60000);
+    updatePendingBubbleProgress(mediaItem.lid, 1);
+
     var fd = new FormData();
     fd.append('clientMsgId', mediaItem.lid);
     fd.append('sender', mediaItem.sender);
@@ -1262,26 +1285,44 @@ function flushOutboxQueue() {
     }
     if (mediaItem.forwardedFrom) fd.append('forwardedFrom', mediaItem.forwardedFrom);
 
-    fetch('/api/send', { method: 'POST', body: fd, signal: mCtrl.signal })
-    .then(function(res) {
-        clearTimeout(mTimer);
-        if (!res.ok) throw new Error('Send error');
-        return res.json().catch(function() { return { ok: true }; });
-    })
-    .then(function(respData) {
-        msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== mediaItem.lid; });
-        var tempEl = document.querySelector('.msb-pending-row[data-lid="' + mediaItem.lid + '"]');
-        if (tempEl) tempEl.remove();
-        if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
-            window.handleIncomingChatWS({ type: 'chat_new_msg', room: mediaItem.room, msg: respData.msg });
+    var mXhr = new XMLHttpRequest();
+    mXhr.timeout = 120000;
+
+    mXhr.upload.onprogress = function(ev) {
+        if (ev.lengthComputable && ev.total > 0) {
+            var pct = Math.min(99, Math.max(1, Math.round((ev.loaded / ev.total) * 99)));
+            updatePendingBubbleProgress(mediaItem.lid, pct);
         }
+    };
+
+    mXhr.onload = function() {
+        if (mXhr.status >= 200 && mXhr.status < 300) {
+            updatePendingBubbleProgress(mediaItem.lid, 100);
+            var respData = { ok: true };
+            try { respData = JSON.parse(mXhr.responseText); } catch (e) {}
+
+            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== mediaItem.lid; });
+            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + mediaItem.lid + '"]');
+            if (tempEl) tempEl.remove();
+            if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
+                window.handleIncomingChatWS({ type: 'chat_new_msg', room: mediaItem.room, msg: respData.msg });
+            }
+            msbIsFlushing = false;
+            if (msbOutboxQueue.some(function(x) { return x && x.blob; })) setTimeout(flushOutboxQueue, 100);
+        } else {
+            msbIsFlushing = false;
+            updatePendingBubbleProgress(mediaItem.lid, 0);
+        }
+    };
+
+    mXhr.onerror = mXhr.ontimeout = mXhr.onabort = function() {
         msbIsFlushing = false;
-        if (msbOutboxQueue.some(function(x) { return x && x.blob; })) setTimeout(flushOutboxQueue, 100);
-    })
-    .catch(function() {
-        clearTimeout(mTimer);
-        msbIsFlushing = false;
-    });
+        updatePendingBubbleProgress(mediaItem.lid, 0);
+    };
+
+    var baseOrig = window.API_ORIGIN || location.origin;
+    mXhr.open('POST', baseOrig + '/api/send', true);
+    mXhr.send(fd);
 }
 
 
