@@ -2091,7 +2091,6 @@ function updateMsbPopulationBadge(countNum) {
             '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
             '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
             '</div>',
-
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
@@ -2103,7 +2102,6 @@ function updateMsbPopulationBadge(countNum) {
             '  </div>',
             '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
             '</div>',
-
             '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
