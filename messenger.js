@@ -6098,12 +6098,14 @@ window.handleMsbStreamRoomWS = async function (msg) {
     document.getElementById('msb-sroom-active-title').textContent = '🎥 ' + msg.name;
     document.getElementById('msb-sroom-active-sub').textContent =
       (msg.visibility === 'all' ? '🌍 Видно всем' : '🔒 Закрытый доступ') + ' • Создатель: ' + msg.creator;
-    var isOwner = (String(msg.creator || '').trim().toLowerCase() === meLow) || meLow === 'муравей';
+    var isOwner = (String(msg.creator || '').trim().toLowerCase() === meLow);
+    document.getElementById('msb-sroom-share-btn').style.display = isOwner ? 'inline-block' : 'none';
     document.getElementById('msb-sroom-close-all-btn').style.display = isOwner ? 'inline-block' : 'none';
     modal.style.display = 'flex';
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
     return;
   }
+
   if (msg.type === 'sroom_State') {
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
     return;

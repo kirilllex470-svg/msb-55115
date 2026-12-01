@@ -1981,13 +1981,15 @@ const server = http.createServer(function(req, res) {
        if (req.method === 'GET' && urlPath === '/api/stream-rooms/list') {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const reqUser = String(myUrl.searchParams.get('user') || '').trim().toLowerCase();
-        const isAdmin = (reqUser === 'муравей' || reqUser === 'админ');
         const visibleRooms = Object.values(msbStreamRooms).filter(function(r) {
-            if (!r) return false;
-            if (r.visibility === 'all' || isAdmin) return true;
+            if (!r || !reqUser) return false;
+            if (r.visibility === 'all') return true;
             if (String(r.creator || '').trim().toLowerCase() === reqUser) return true;
-            return Array.isArray(r.allowed) && r.allowed.includes(reqUser);
+            return Array.isArray(r.allowed) && r.allowed.some(function(u) {
+                return String(u || '').trim().toLowerCase() === reqUser;
+            });
         }).map(function(r) {
+
             return {
                 id: r.id,
                 name: r.name,
@@ -2700,9 +2702,12 @@ const msbStreamRooms = {};
 
 function canUserAccessStreamRoom(room, userKey) {
     if (!room || !userKey) return false;
-    if (room.visibility === 'all' || userKey === 'муравей' || userKey === 'админ') return true;
-    if (String(room.creator || '').trim().toLowerCase() === userKey) return true;
-    return Array.isArray(room.allowed) && room.allowed.includes(userKey);
+    const cleanKey = String(userKey).trim().toLowerCase();
+    if (room.visibility === 'all') return true;
+    if (String(room.creator || '').trim().toLowerCase() === cleanKey) return true;
+    return Array.isArray(room.allowed) && room.allowed.some(function(u) {
+        return String(u || '').trim().toLowerCase() === cleanKey;
+    });
 }
 
 function broadcastToStreamRoom(roomId, payloadObj, excludeWs) {
