@@ -1163,7 +1163,6 @@ function renderPendingBubbles() {
             '</div>';
         mDiv.appendChild(row);
         added = true;
-        }
     });
 
     if (added) {
