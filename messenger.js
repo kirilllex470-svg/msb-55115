@@ -5705,19 +5705,22 @@ function msbEnsureStreamStyles() {
     '.real-stream-crimson { width: 68px; height: 68px; background: #881337; box-shadow: 0 0 24px rgba(244,63,94,0.7), inset 0 0 12px rgba(254,205,211,0.8); }',
     '.real-stream-crimson .real-planet-tex { position: absolute; inset: 0; width: 200%; background: radial-gradient(circle at 30% 30%, #fb7185, #e11d48 55%, #4c0519); animation: msbSurfaceRotate 14s linear infinite; }',
     '.msb-stream-planet-label { padding: 3px 10px; border-radius: 999px; background: rgba(136,19,55,0.92); border: 1.5px solid #fb7185; color: #ffe4e6; font-size: 11px; font-weight: 800; }',
-    '#msb-sroom-active-modal { padding: 0 !important; width: 100vw !important; height: 100dvh !important; }',
-    '.msb-sroom-box { width: 100vw !important; height: 100dvh !important; max-width: none !important; max-height: none !important; background: #000 !important; border: none !important; border-radius: 0 !important; padding: 8px !important; color: #f8fafc; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; }',
-    '.msb-sroom-video-wrap { position: relative !important; flex: 1 1 auto !important; width: 100% !important; height: 100% !important; min-height: 75dvh !important; background: #000 !important; border-radius: 10px; overflow: hidden !important; display: flex !important; align-items: center; justify-content: center; }',
-    '#msb-sroom-player, .msb-sroom-video { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; background: #000 !important; object-fit: contain !important; display: block !important; }',
-    '.msb-sroom-fs-btn { position: absolute; right: 12px; bottom: 14px; z-index: 30; padding: 10px 15px; border-radius: 12px; background: rgba(15,23,42,0.88); border: 1.5px solid #38bdf8; color: #fff; font-size: 14px; font-weight: 800; cursor: pointer; }',
-    '.msb-sroom-video-wrap.is-full { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important; min-height: 100dvh !important; z-index: 299999 !important; border-radius: 0 !important; }',
-    '.msb-sroom-video-wrap.is-full #msb-sroom-player { object-fit: fill !important; }',
+    '#msb-sroom-active-modal { padding: 0 !important; width: 100vw !important; height: 100dvh !important; overflow: hidden !important; }',
+    '.msb-sroom-box { width: 100vw !important; height: 100dvh !important; max-width: none !important; max-height: none !important; background: #000 !important; border: none !important; border-radius: 0 !important; padding: 6px !important; color: #f8fafc; display: flex !important; flex-direction: column !important; gap: 4px !important; box-sizing: border-box !important; }',
+    '.msb-sroom-video-wrap { position: relative !important; flex: 1 1 auto !important; width: 100% !important; height: 100% !important; min-height: 82dvh !important; background: #000 !important; border-radius: 8px; overflow: hidden !important; display: block !important; }',
+    '#msb-sroom-player, .msb-sroom-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; min-width: 100% !important; min-height: 100% !important; max-width: none !important; max-height: none !important; background: #000 !important; object-fit: fill !important; display: block !important; }',
+    '.msb-sroom-fs-btn { position: absolute; right: 12px; bottom: 12px; z-index: 30; padding: 9px 14px; border-radius: 12px; background: rgba(15,23,42,0.88); border: 1.5px solid #38bdf8; color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; }',
+    '.msb-sroom-video-wrap.is-full { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100dvh !important; min-height: 100dvh !important; z-index: 299999 !important; border-radius: 0 !important; }',
+    '.msb-sroom-video-wrap.is-full #msb-sroom-player { width: 100vw !important; height: 100dvh !important; object-fit: fill !important; }',
+    '@media (orientation: landscape) {',
+    '  .msb-sroom-box { padding: 2px 4px !important; gap: 2px !important; }',
+    '  .msb-sroom-video-wrap { min-height: 88dvh !important; }',
+    '  #msb-sroom-active-sub, #msb-sroom-status-bar, #msb-sroom-viewers-bar { display: none !important; }',
+    '}',
     '.msb-sroom-list-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: rgba(15,23,42,0.8); border: 1px solid rgba(56,189,248,0.3); }'
   ].join('\n');
   document.head.appendChild(st);
 }
-
-
 
 function sendMsbStreamWS(payload) {
   if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
