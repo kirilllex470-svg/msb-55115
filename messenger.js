@@ -1022,10 +1022,14 @@ function updateTopBackButtonVisibility() {
     if (partnerBar) {
         partnerBar.style.display = isChatActive ? 'flex' : 'none';
     }
+    if (sb) {
+        sb.classList.toggle('owner-av-hidden', isChatActive);
+    }
 
     topbar.classList.toggle('has-back-btn', isChatActive);
     topbar.classList.toggle('in-active-chat', isChatActive);
 }
+
 
 
 function handleUnifiedMessengerBack() {
@@ -2039,7 +2043,6 @@ function updateMsbPopulationBadge(countNum) {
     var num = Number(countNum);
     if (!isFinite(num) || num </canvas>',
             '<button type="button" class="msb-space-close-btn" onclick="handleSpaceTopCloseBtn()">✖ Закрыть</button>',
-
             '<div id="msb-space-stage-view" class="msb-space-stage">',
             '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
             '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
