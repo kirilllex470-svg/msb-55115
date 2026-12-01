@@ -2132,67 +2132,6 @@ function updateMsbPopulationBadge(countNum) {
     refreshMsbPopulationCounter();
 }
 
-            '    <div id="msb-cosmos-spaceship" class="msb-cosmos-spaceship" style="opacity:0;">',
-            '      <span class="msb-ship-body">🚀</span>',
-            '      <span class="msb-ship-flame"></span>',
-            '    </div>',
-            '  </div>',
-            '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
-            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
-            '</div>',
-
-            '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
-            '  </h3>',
-            '  <div class="msb-sys-search-wrap">',
-            '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
-            '  </div>',
-            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
-            '</div>',
-
-            '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
-            '  </h3>',
-            '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
-            '  <div class="msb-matrix-credits-viewport matrix-transparent-box" onclick="toggleMatrixCreditsPause()">',
-            '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
-            '  </div>',
-            '</div>'
-        ].join('');
-
-        document.body.appendChild(modal);
-    }
-
-    backToSpacePlanetsView();
-    var toastEl = document.getElementById('msb-empty-planet-toast');
-    if (toastEl) {
-        toastEl.classList.remove('show');
-        toastEl.style.display = 'none';
-    }
-    var listEl = document.getElementById('msb-sys-dir-list');
-    var searchInp = document.getElementById('msb-sys-dir-search');
-    if (searchInp) searchInp.value = '';
-    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
-    modal.style.display = 'flex';
-
-    fetch('/api/users/directory?user=' + encodeURIComponent(chatUser) + '&t=' + Date.now(), { cache: 'no-store' })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            window._msbLastSystemUsers = (data && Array.isArray(data.users)) ? data.users : [];
-            renderSystemDirectoryItems(window._msbLastSystemUsers);
-        })
-        .catch(function() {
-            if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
-        });
-}
-
-
 window.closeSystemDirectoryModal = closeSystemDirectoryModal;
 window.revealSystemDirectoryList = revealSystemDirectoryList;
 window.backToSpacePlanetsView = backToSpacePlanetsView;
