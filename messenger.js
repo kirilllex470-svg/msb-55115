@@ -5684,7 +5684,7 @@ function clearCurrentRoomHistoryForever() {
 
 window.ensureChatClearTrashBtn = ensureChatClearTrashBtn;
 window.clearCurrentRoomHistoryForever = clearCurrentRoomHistoryForever;
-/* === ИНТЕГРАЦИЯ ПЛАНЕТЫ «СТРИМ» И ВИДЕОКОНФЕРЕНЦИЙ МСБ-55115 (v2 + APK) === */
+/* === ИНТЕГРАЦИЯ ПЛАНЕТЫ «СТРИМ» И ВИДЕОКОНФЕРЕНЦИЙ МСБ-55115 (v3) === */
 var msbStreamHub = {
   rooms: [],
   currentRoom: null,
@@ -5700,25 +5700,38 @@ function msbEnsureStreamStyles() {
   if (old) old.remove();
   var st = document.createElement('style');
   st.id = 'msb-sroom-injected-css';
-  st.textContent = [
-    '.planet-stream-msb { top: 44%; right: -6px; animation: msbPlanetFloatBob 4s ease-in-out infinite; }',
-    '.real-stream-crimson { width: 68px; height: 68px; background: #881337; box-shadow: 0 0 24px rgba(244,63,94,0.7), inset 0 0 12px rgba(254,205,211,0.8); }',
-    '.real-stream-crimson .real-planet-tex { position: absolute; inset: 0; width: 200%; background: radial-gradient(circle at 30% 30%, #fb7185, #e11d48 55%, #4c0519); animation: msbSurfaceRotate 14s linear infinite; }',
-    '.msb-stream-planet-label { padding: 3px 10px; border-radius: 999px; background: rgba(136,19,55,0.92); border: 1.5px solid #fb7185; color: #ffe4e6; font-size: 11px; font-weight: 800; }',
-    '#msb-sroom-active-modal { padding: 0 !important; width: 100vw !important; height: 100dvh !important; overflow: hidden !important; }',
-    '.msb-sroom-box { width: 100vw !important; height: 100dvh !important; max-width: none !important; max-height: none !important; background: #000 !important; border: none !important; border-radius: 0 !important; padding: 6px !important; color: #f8fafc; display: flex !important; flex-direction: column !important; gap: 4px !important; box-sizing: border-box !important; }',
-    '.msb-sroom-video-wrap { position: relative !important; flex: 1 1 auto !important; width: 100% !important; height: 100% !important; min-height: 82dvh !important; background: #000 !important; border-radius: 8px; overflow: hidden !important; display: block !important; }',
-    '#msb-sroom-player, .msb-sroom-video { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; min-width: 100% !important; min-height: 100% !important; max-width: none !important; max-height: none !important; background: #000 !important; object-fit: fill !important; display: block !important; }',
-    '.msb-sroom-fs-btn { position: absolute; right: 12px; bottom: 12px; z-index: 30; padding: 9px 14px; border-radius: 12px; background: rgba(15,23,42,0.88); border: 1.5px solid #38bdf8; color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; }',
-    '.msb-sroom-video-wrap.is-full { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100dvh !important; min-height: 100dvh !important; z-index: 299999 !important; border-radius: 0 !important; }',
-    '.msb-sroom-video-wrap.is-full #msb-sroom-player { width: 100vw !important; height: 100dvh !important; object-fit: fill !important; }',
-    '@media (orientation: landscape) {',
-    '  .msb-sroom-box { padding: 2px 4px !important; gap: 2px !important; }',
-    '  .msb-sroom-video-wrap { min-height: 88dvh !important; }',
-    '  #msb-sroom-active-sub, #msb-sroom-status-bar, #msb-sroom-viewers-bar { display: none !important; }',
-    '}',
-    '.msb-sroom-list-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: rgba(15,23,42,0.8); border: 1px solid rgba(56,189,248,0.3); }'
-  ].join('\n');
+  st.textContent =
+    '.planet-stream-msb { top: 44%; right: -6px;' +
+    '  animation: msbPlanetFloatBob 4s ease-in-out infinite; }\n' +
+    '.real-stream-crimson { width: 68px; height: 68px; background: #881337;' +
+    '  box-shadow: 0 0 24px rgba(244,63,94,0.7), inset 0 0 12px rgba(254,205,211,0.8); }\n' +
+    '.real-stream-crimson .real-planet-tex { position: absolute; inset: 0; width: 200%;' +
+    '  background: radial-gradient(circle at 30% 30%, #fb7185, #e11d48 55%, #4c0519);' +
+    '  animation: msbSurfaceRotate 14s linear infinite; }\n' +
+    '.msb-stream-planet-label { padding: 3px 10px; border-radius: 999px;' +
+    '  background: rgba(136,19,55,0.92); border: 1.5px solid #fb7185;' +
+    '  color: #ffe4e6; font-size: 11px; font-weight: 800; }\n' +
+    '#msb-sroom-active-modal { padding: 0 !important; margin: 0 !important; }\n' +
+    '.msb-sroom-box { width: 100%; height: 100%; background: #090d16; color: #f8fafc;' +
+    '  display: flex; flex-direction: column; padding: 8px; gap: 6px; box-sizing: border-box; }\n' +
+    '.msb-sroom-video-wrap { position: relative; flex: 1 1 auto; width: 100%;' +
+    '  min-height: 76vh; background: #000; border-radius: 10px; overflow: hidden; }\n' +
+    '#msb-sroom-player { position: absolute; inset: 0; width: 100% !important;' +
+    '  height: 100% !important; max-width: none !important; max-height: none !important;' +
+    '  object-fit: cover !important; background: #000; }\n' +
+    '.msb-sroom-fs-btn { position: absolute; right: 12px; bottom: 12px; z-index: 30;' +
+    '  padding: 9px 14px; border-radius: 12px; background: rgba(15,23,42,0.88);' +
+    '  border: 1.5px solid #38bdf8; color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; }\n' +
+    '.msb-sroom-video-wrap.is-full { position: fixed !important; inset: 0 !important;' +
+    '  width: 100vw !important; height: 100vh !important; z-index: 299999 !important; border-radius: 0 !important; }\n' +
+    '.msb-sroom-list-item { display: flex; justify-content: space-between; align-items: center;' +
+    '  gap: 10px; padding: 12px; border-radius: 12px; background: rgba(15,23,42,0.8);' +
+    '  border: 1px solid rgba(56,189,248,0.3); }\n' +
+    '@media (orientation: landscape) {\n' +
+    '  .msb-sroom-box { padding: 2px 6px !important; gap: 2px !important; }\n' +
+    '  .msb-sroom-video-wrap { min-height: 85vh !important; }\n' +
+    '  #msb-sroom-active-sub, #msb-sroom-status-bar, #msb-sroom-viewers-bar { display: none !important; }\n' +
+    '}';
   document.head.appendChild(st);
 }
 
@@ -5727,7 +5740,6 @@ function sendMsbStreamWS(payload) {
     try { ws.send(JSON.stringify(payload)); } catch (e) {}
   }
 }
-
 window.openCreateStreamRoomModal = function () {
   msbEnsureStreamStyles();
   var drop = document.getElementById('msb-plus-dropdown');
@@ -5740,30 +5752,29 @@ window.openCreateStreamRoomModal = function () {
     m.id = 'msb-sroom-create-modal';
     m.className = 'custom-modal-overlay';
     m.style.zIndex = '238000';
-    m.innerHTML = [
-      '<div class="login-box msb-themed-card" style="max-width:410px; text-align:left;">',
-      '  <h3 class="msb-themed-title" style="text-align:center;">🎥 Создать видеоконференцию</h3>',
-      '  <label style="font-size:12px; color:#94a3b8;">Название комнаты:</label>',
-      '  <input type="text" id="msb-sroom-name-inp" placeholder="Например: Оперативный стрим">',
-      '  <div style="margin: 10px 0;">',
-      '    <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">Доступ к комнате и планете «Стрим»:</div>',
-      '    <label style="display:flex; align-items:center; gap:8px; margin-bottom:8px; cursor:pointer; font-size:14px;">',
-      '      <input type="radio" name="msbSroomVis" value="all" checked style="width:auto; margin:0;">',
-      '      <span>🌍 Видно всем (участников перечислять не нужно)</span>',
-      '    </label>',
-      '    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:14px;">',
-      '      <input type="radio" name="msbSroomVis" value="private" style="width:auto; margin:0;">',
-      '      <span>🔒 Не видно никому (только указанным участникам)</span>',
-      '    </label>',
-      '  </div>',
-      '  <div id="msb-sroom-members-box" style="display:none;">',
-      '    <label style="font-size:12px; color:#94a3b8;">Участники (позывные через запятую):</label>',
-      '    <input type="text" id="msb-sroom-members-inp" placeholder="Позывной1, Позывной2">',
-      '  </div>',
-      '  <button type="button" class="msb-themed-btn" onclick="submitCreateStreamRoom()">🚀 Создать и войти</button>',
-      '  <button type="button" class="viewer-btn" onclick="document.getElementById(\'msb-sroom-create-modal\').style.display=\'none\'">Отмена</button>',
-      '</div>'
-    ].join('');
+    m.innerHTML =
+      '<div class="login-box msb-themed-card" style="max-width:410px; text-align:left;">' +
+      '  <h3 class="msb-themed-title" style="text-align:center;">🎥 Создать видеоконференцию</h3>' +
+      '  <label style="font-size:12px; color:#94a3b8;">Название комнаты:</label>' +
+      '  <input type="text" id="msb-sroom-name-inp" placeholder="Например: Оперативный стрим">' +
+      '  <div style="margin: 10px 0;">' +
+      '    <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">Доступ к комнате и планете «Стрим»:</div>' +
+      '    <label style="display:flex; align-items:center; gap:8px; margin-bottom:8px; cursor:pointer; font-size:14px;">' +
+      '      <input type="radio" name="msbSroomVis" value="all" checked style="width:auto; margin:0;">' +
+      '      <span>🌍 Видно всем (участников перечислять не нужно)</span>' +
+      '    </label>' +
+      '    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:14px;">' +
+      '      <input type="radio" name="msbSroomVis" value="private" style="width:auto; margin:0;">' +
+      '      <span>🔒 Не видно никому (только указанным участникам)</span>' +
+      '    </label>' +
+      '  </div>' +
+      '  <div id="msb-sroom-members-box" style="display:none;">' +
+      '    <label style="font-size:12px; color:#94a3b8;">Участники (позывные через запятую):</label>' +
+      '    <input type="text" id="msb-sroom-members-inp" placeholder="Позывной1, Позывной2">' +
+      '  </div>' +
+      '  <button type="button" class="msb-themed-btn" onclick="submitCreateStreamRoom()">🚀 Создать и войти</button>' +
+      '  <button type="button" class="viewer-btn" onclick="document.getElementById(\'msb-sroom-create-modal\').style.display=\'none\'">Отмена</button>' +
+      '</div>';
     document.body.appendChild(m);
     m.querySelectorAll('input[name="msbSroomVis"]').forEach(function (r) {
       r.addEventListener('change', function (e) {
@@ -5775,7 +5786,7 @@ window.openCreateStreamRoomModal = function () {
   document.getElementById('msb-sroom-members-inp').value = '';
   m.style.display = 'flex';
 };
-/* === ОКНО 2: СОЗДАНИЕ КОМНАТЫ, ПЛАНЕТА «СТРИМ» И ОКНО ЭФИРА === */
+
 window.submitCreateStreamRoom = function () {
   var me = getActiveChatIdentity();
   if (!me) return alert('Сначала войдите под своим позывным!');
@@ -5807,7 +5818,6 @@ window.submitCreateStreamRoom = function () {
     })
     .catch(function () { alert('❌ Ошибка связи с сервером'); });
 };
-
 window.landOnStreamPlanet = function () {
   msbEnsureStreamStyles();
   var me = getActiveChatIdentity();
@@ -5819,14 +5829,13 @@ window.landOnStreamPlanet = function () {
     m.id = 'msb-sroom-planet-modal';
     m.className = 'custom-modal-overlay';
     m.style.zIndex = '237500';
-    m.innerHTML = [
-      '<div class="modal-box msb-themed-card" style="max-width:440px;">',
-      '  <h3 class="msb-themed-title"><span>🎥 Планета «Стрим»</span>',
-      '  <button type="button" class="modal-close" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'">&times;</button></h3>',
-      '  <div id="msb-sroom-planet-list" class="modal-list" style="max-height:55vh;"></div>',
-      '  <button type="button" class="msb-themed-btn" style="margin-top:12px;" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'; openCreateStreamRoomModal();">➕ Создать свой стрим</button>',
-      '</div>'
-    ].join('');
+    m.innerHTML =
+      '<div class="modal-box msb-themed-card" style="max-width:440px;">' +
+      '  <h3 class="msb-themed-title"><span>🎥 Планета «Стрим»</span>' +
+      '  <button type="button" class="modal-close" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'">&times;</button></h3>' +
+      '  <div id="msb-sroom-planet-list" class="modal-list" style="max-height:55vh;"></div>' +
+      '  <button type="button" class="msb-themed-btn" style="margin-top:12px;" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'; openCreateStreamRoomModal();">➕ Создать свой стрим</button>' +
+      '</div>';
     document.body.appendChild(m);
   }
   m.style.display = 'flex';
@@ -5863,7 +5872,7 @@ function refreshStreamPlanetRoomsList() {
       });
     });
 }
-/* === ОКНО 3: ИНТЕРФЕЙС КОМНАТЫ И ЗАХВАТ ЭКРАНА (БРАУЗЕР + ANDROID APK) === */
+
 function ensureMsbStreamRoomModal() {
   var m = document.getElementById('msb-sroom-active-modal');
   if (m) return m;
@@ -5871,32 +5880,29 @@ function ensureMsbStreamRoomModal() {
   m.id = 'msb-sroom-active-modal';
   m.className = 'custom-modal-overlay';
   m.style.zIndex = '239000';
-  m.style.padding = '0';
-  m.innerHTML = [
-    '<div class="msb-sroom-box">',
-    '  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; flex-shrink:0;">',
-    '    <div style="min-width:0; flex:1;">',
-    '      <h3 id="msb-sroom-active-title" style="margin:0; color:#38bdf8; font-size:16px;">🎥 Стрим</h3>',
-    '      <div id="msb-sroom-active-sub" style="font-size:11px; color:#94a3b8;"></div>',
-    '    </div>',
-    '    <div style="display:flex; gap:6px; flex-wrap:wrap;">',
-    '      <button type="button" id="msb-sroom-share-btn" class="msb-dir-act-btn add" onclick="toggleStreamRoomScreenShare()">🖥 Экран</button>',
-    '      <button type="button" id="msb-sroom-close-all-btn" class="msb-work-close-btn" style="display:none; background:#b91c1c;" onclick="deleteMsbStreamRoom()">🗑 Закрыть</button>',
-    '      <button type="button" class="msb-work-close-btn" onclick="leaveMsbStreamRoom()">Выйти</button>',
-    '    </div>',
-    '  </div>',
-    '  <div id="msb-sroom-video-wrap" class="msb-sroom-video-wrap">',
-    '    <video id="msb-sroom-player" class="msb-sroom-video" autoplay playsinline></video>',
-    '    <button type="button" id="msb-sroom-fs-btn" class="msb-sroom-fs-btn" onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>',
-    '  </div>',
-    '  <div id="msb-sroom-status-bar" style="font-size:12px; color:#facc15; font-weight:700; flex-shrink:0;">Ожидание трансляции экрана...</div>',
-    '  <div id="msb-sroom-viewers-bar" style="font-size:11px; color:#cbd5e1; flex-shrink:0;"></div>',
-    '</div>'
-  ].join('');
+  m.innerHTML =
+    '<div class="msb-sroom-box">' +
+    '  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; flex-shrink:0;">' +
+    '    <div style="min-width:0; flex:1;">' +
+    '      <h3 id="msb-sroom-active-title" style="margin:0; color:#38bdf8; font-size:16px;">🎥 Стрим</h3>' +
+    '      <div id="msb-sroom-active-sub" style="font-size:11px; color:#94a3b8;"></div>' +
+    '    </div>' +
+    '    <div style="display:flex; gap:6px; flex-wrap:wrap;">' +
+    '      <button type="button" id="msb-sroom-share-btn" class="msb-dir-act-btn add" onclick="toggleStreamRoomScreenShare()">🖥 Транслировать экран</button>' +
+    '      <button type="button" id="msb-sroom-close-all-btn" class="msb-work-close-btn" style="display:none; background:#b91c1c;" onclick="deleteMsbStreamRoom()">🗑 Закрыть</button>' +
+    '      <button type="button" class="msb-work-close-btn" onclick="leaveMsbStreamRoom()">Выйти</button>' +
+    '    </div>' +
+    '  </div>' +
+    '  <div id="msb-sroom-video-wrap" class="msb-sroom-video-wrap">' +
+    '    <video id="msb-sroom-player" autoplay playsinline></video>' +
+    '    <button type="button" id="msb-sroom-fs-btn" class="msb-sroom-fs-btn" onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>' +
+    '  </div>' +
+    '  <div id="msb-sroom-status-bar" style="font-size:12px; color:#facc15; font-weight:700; flex-shrink:0;">Ожидание трансляции экрана...</div>' +
+    '  <div id="msb-sroom-viewers-bar" style="font-size:11px; color:#cbd5e1; flex-shrink:0;"></div>' +
+    '</div>';
   document.body.appendChild(m);
   return m;
 }
-
 window.toggleMsbStreamFullscreen = function () {
   var wrap = document.getElementById('msb-sroom-video-wrap');
   var btn = document.getElementById('msb-sroom-fs-btn');
@@ -5909,7 +5915,6 @@ window.toggleMsbStreamFullscreen = function () {
     else if (!goFull && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
   } catch (e) {}
 };
-
 
 window.joinMsbStreamRoom = function (roomId) {
   var me = getActiveChatIdentity();
@@ -5959,7 +5964,7 @@ function updateStreamRoomViewersUI(participants, broadcaster) {
   }
   if (stBar && !msbStreamHub.isBroadcaster) {
     stBar.textContent = broadcaster
-      ? ('🔴 Транслирует экран: ' + broadcaster + ' (включите звук на плеере при необходимости)')
+      ? ('🔴 Транслирует экран: ' + broadcaster)
       : 'Ожидание начала трансляции экрана...';
   }
 }
@@ -5973,7 +5978,6 @@ window.toggleStreamRoomScreenShare = async function () {
   var me = getActiveChatIdentity();
   var stBar = document.getElementById('msb-sroom-status-bar');
 
-  // Если запущено в Android APK с нативным мостом MediaProjection
   if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
     stBar.textContent = '⏳ Запрос разрешения на запись экрана Android...';
     window.MsbNative.startScreenShare();
@@ -5990,7 +5994,6 @@ window.toggleStreamRoomScreenShare = async function () {
     stBar.textContent = 'Трансляция экрана отменена или не разрешена устройством.';
   }
 };
-
 function activateLocalBroadcastStream(stream, me) {
   var player = document.getElementById('msb-sroom-player');
   var stBar = document.getElementById('msb-sroom-status-bar');
@@ -6001,16 +6004,16 @@ function activateLocalBroadcastStream(stream, me) {
   player.muted = true;
 
   var hasAudio = stream.getAudioTracks().length > 0;
-  btn.textContent = '⏹ Остановить экран';
+  btn.textContent = '⏹ Остановить';
   stBar.textContent = hasAudio
     ? '🟢 Вы транслируете экран со звуком всем участникам комнаты!'
-    : '🟡 Вы транслируете экран БЕЗ звука (отметьте «Поделиться звуком системы/вкладки»).';
+    : '🟡 Вы транслируете экран БЕЗ звука (отметьте «Поделиться звуком»).';
 
   sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
   var vTrack = stream.getVideoTracks()[0];
   if (vTrack) vTrack.addEventListener('ended', function () { stopStreamRoomScreenShare(true); });
 }
-/* === ОКНО 4: WEBRTC СОЕДИНЕНИЕ, ОЧЕРЕДЬ ICE И ОБРАБОТЧИК WS / ANDROID APK === */
+
 function stopStreamRoomScreenShare(notifyServer) {
   var me = getActiveChatIdentity();
   if (msbStreamHub.nativeCaptureActive && window.MsbNative && typeof window.MsbNative.stopScreenShare === 'function') {
@@ -6160,11 +6163,10 @@ window.handleMsbStreamRoomWS = async function (msg) {
     }
   }
 };
-// Колбэк из Android APK: собираем нативный видеопоток экрана + звук и отдаём в WebRTC
+
 var msbNativeCanvas = null;
 var msbNativeCtx = null;
 var msbNativeImg = null;
-var msbNativeKeepAlive = null;
 
 window.onNativeScreenFrame = function (b64Jpeg) {
   if (!msbNativeCanvas || !msbNativeCtx || !msbNativeImg) return;
@@ -6194,7 +6196,6 @@ window.onNativeScreenShareReady = async function (granted) {
     msbNativeCtx = msbNativeCanvas.getContext('2d');
     msbNativeImg = new Image();
   }
-  // Стартовый кадр, чтобы поток видео запустился мгновенно без ожидания первого кадра
   msbNativeCtx.fillStyle = '#0f172a';
   msbNativeCtx.fillRect(0, 0, msbNativeCanvas.width, msbNativeCanvas.height);
 
