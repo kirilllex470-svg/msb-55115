@@ -2031,18 +2031,58 @@ function openSystemDirectoryModal() {
         modal.innerHTML = [
             '<canvas id="msb-matrix-canvas" class="msb-space-matrix-bg-canvas"></canvas>',
             '<button type="button" class="msb-space-close-btn" onclick="handleSpaceTopCloseBtn()">✖ Закрыть</button>',
-...
+
+            '<div id="msb-space-stage-view" class="msb-space-stage">',
+            '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
+            '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
+            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Неизведанная планета\'); })">',
+            '      <div class="msb-real-planet real-mars">',
+            '        <span class="real-planet-tex"></span>',
+            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
+            '        <span class="real-planet-shadow"></span>',
+            '      </div>',
+            '    </div>',
+            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Дальняя планета\'); })">',
+            '      <div class="msb-real-planet real-saturn">',
+            '        <span class="real-planet-tex"></span>',
+            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
+            '        <span class="real-planet-shadow"></span>',
+            '      </div>',
+            '    </div>',
+            '    <div class="msb-planet-orbit-item planet-info-msb" onclick="flyShipToPlanetAndOpen(this, revealSpaceInfoPlanetView)">',
+            '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
+            '      <span class="msb-info-planet-label">Информация МСБ-55115</span>',
+            '    </div>',
+            '    <div class="msb-planet-orbit-item planet-work-user" onclick="flyShipToPlanetAndOpen(this, landOnWorkPlanet)">',
+            '      <div class="msb-real-planet real-work-gold">',
+            '        <span class="real-planet-tex"></span>',
+            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
+            '        <span class="real-planet-shadow"></span>',
+            '      </div>',
+            '      <span class="msb-work-planet-label">Работа</span>',
+            '    </div>',
+            '    <div class="msb-planet-main-wrap" onclick="flyShipToPlanetAndOpen(this, revealSystemDirectoryList)">',
+            '      <div class="msb-real-planet real-earth-msb">',
+            '        <span class="real-earth-surface"></span>',
+            '        <span class="real-earth-clouds"></span>',
+            '        <span class="real-earth-atmosphere"></span>',
+            '        <span class="real-planet-shadow"></span>',
+            '      </div>',
+            '      <div class="msb-planet-label">МСБ-55115</div>',
+            '    </div>',
+            '    <div id="msb-cosmos-spaceship" class="msb-cosmos-spaceship" style="opacity:0;">',
+            '      <span class="msb-ship-body">🚀</span>',
+            '      <span class="msb-ship-flame"></span>',
+            '    </div>',
+            '  </div>',
+            '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
+            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
+            '</div>',
+
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
             '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
-            '  </h3>',
-...
-            '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
             '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
             '  </h3>',
             '  <div class="msb-sys-search-wrap">',
@@ -2055,7 +2095,7 @@ function openSystemDirectoryModal() {
             '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
             '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
+            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
             '  </h3>',
             '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
             '  <div class="msb-matrix-credits-viewport matrix-transparent-box" onclick="toggleMatrixCreditsPause()">',
@@ -2066,7 +2106,6 @@ function openSystemDirectoryModal() {
 
         document.body.appendChild(modal);
     }
-
 
     backToSpacePlanetsView();
     var toastEl = document.getElementById('msb-empty-planet-toast');
@@ -2090,6 +2129,7 @@ function openSystemDirectoryModal() {
             if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#ef4444;padding:16px;">Ошибка загрузки списка</div>';
         });
 }
+
 
 window.closeSystemDirectoryModal = closeSystemDirectoryModal;
 window.revealSystemDirectoryList = revealSystemDirectoryList;
