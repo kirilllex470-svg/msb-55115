@@ -956,10 +956,11 @@ jobs:
                       }, bgHandler);
 
                       virtualDisplay = mediaProjection.createVirtualDisplay(
-                          "MsbScreen", w, h, density,
+                          "MsbScreen", capW, capH, density,
                           DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                           imageReader.getSurface(), null, bgHandler
                       );
+
                   } catch (Throwable t) {
                       stopProjection();
                   }
