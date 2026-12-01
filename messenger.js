@@ -2875,10 +2875,38 @@ function showInlineComposerRecordUI(show) {
         };
     }
 
+    var camDock = document.getElementById('tg-above-cam-dock');
+    if (!camDock && inputContainer) {
+        inputContainer.style.position = 'relative';
+        camDock = document.createElement('div');
+        camDock.id = 'tg-above-cam-dock';
+        camDock.className = 'tg-above-cam-dock';
+        camDock.innerHTML =
+            '<button type="button" id="tg-above-cam-btn" class="tg-above-cam-btn">🔄</button>';
+        inputContainer.appendChild(camDock);
+
+        document.getElementById('tg-above-cam-btn').onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            switchRoundCameraLive();
+        };
+    }
+
+    var isVideoModeNow = Boolean(
+        show && (
+            (videoRecorder && videoRecorder.state !== 'inactive') ||
+            (document.getElementById('msb-round-stage') &&
+             document.getElementById('msb-round-stage').style.display === 'block')
+        )
+    );
+
     capsule.classList.toggle('is-recording-now', Boolean(show));
     inlineRec.style.display = show ? 'flex' : 'none';
     if (pauseDock) {
         pauseDock.style.display = show ? 'flex' : 'none';
+    }
+    if (camDock) {
+        camDock.style.display = isVideoModeNow ? 'flex' : 'none';
     }
 
     if (show) {
@@ -3233,7 +3261,10 @@ async function openCameraByFacing(facing) {
 async function switchRoundCameraLive() {
     if (!videoRecorder || videoRecorder.state === 'inactive') return;
     var flip = document.getElementById('msb-round-cam-flip');
+    var leftFlip = document.getElementById('tg-above-cam-btn');
     if (flip) flip.disabled = true;
+    if (leftFlip) leftFlip.disabled = true;
+
 
     var next = (roundCamFacing === 'user') ? 'environment' : 'user';
     var prev = document.getElementById('video-preview');
@@ -3263,8 +3294,10 @@ async function switchRoundCameraLive() {
         } catch (e) {}
     } finally {
         if (flip) flip.disabled = false;
+        if (leftFlip) leftFlip.disabled = false;
     }
 }
+
 
 function cleanupRoundRecordingUI() {
     if (roundRecRaf) {

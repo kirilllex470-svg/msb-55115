@@ -6066,3 +6066,44 @@ body.theme-sunset .tg-inside-send-btn.ready-send-rec {
 .tg-above-pause-btn:active {
     transform: scale(0.9) !important;
 }
+.tg-above-pause-btn:active {
+    transform: scale(0.9) !important;
+}
+
+/* Плавающий значок переключения камеры СЛЕВА над строкой (симметрично паузе) */
+.tg-above-cam-dock {
+    display: none;
+    position: absolute !important;
+    left: 12px !important;
+    bottom: calc(100% + 8px) !important;
+    flex-direction: column;
+    align-items: center;
+    z-index: 160 !important;
+    animation: alertPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tg-above-cam-btn {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    border-radius: 50% !important;
+    background: linear-gradient(135deg, #0284c7, #1e3a8a) !important;
+    border: 2px solid #7dd3fc !important;
+    color: #ffffff !important;
+    font-size: 18px !important;
+    font-weight: 900 !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.75), 0 0 14px rgba(2, 132, 199, 0.6) !important;
+    transition: transform 0.2s ease, filter 0.15s ease;
+}
+
+.tg-above-cam-btn:active {
+    transform: scale(0.9) rotate(180deg) !important;
+}
+
+.tg-above-cam-btn:disabled {
+    opacity: 0.6;
+}
