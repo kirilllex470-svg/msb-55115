@@ -6135,15 +6135,18 @@ window.handleMsbStreamRoomWS = async function (msg) {
 var msbNativeCanvas = null;
 var msbNativeCtx = null;
 var msbNativeImg = null;
+var msbNativeKeepAlive = null;
 
 window.onNativeScreenFrame = function (b64Jpeg) {
   if (!msbNativeCanvas || !msbNativeCtx || !msbNativeImg) return;
   msbNativeImg.onload = function () {
-    if (msbNativeCanvas.width !== msbNativeImg.naturalWidth || msbNativeCanvas.height !== msbNativeImg.naturalHeight) {
-      msbNativeCanvas.width = msbNativeImg.naturalWidth || 540;
-      msbNativeCanvas.height = msbNativeImg.naturalHeight || 960;
+    var nw = msbNativeImg.naturalWidth || 480;
+    var nh = msbNativeImg.naturalHeight || 854;
+    if (msbNativeCanvas.width !== nw || msbNativeCanvas.height !== nh) {
+      msbNativeCanvas.width = nw;
+      msbNativeCanvas.height = nh;
     }
-    msbNativeCtx.drawImage(msbNativeImg, 0, 0);
+    msbNativeCtx.drawImage(msbNativeImg, 0, 0, nw, nh);
   };
   msbNativeImg.src = 'data:image/jpeg;base64,' + b64Jpeg;
 };
@@ -6157,12 +6160,16 @@ window.onNativeScreenShareReady = async function (granted) {
   msbStreamHub.nativeCaptureActive = true;
   if (!msbNativeCanvas) {
     msbNativeCanvas = document.createElement('canvas');
-    msbNativeCanvas.width = 540;
-    msbNativeCanvas.height = 960;
+    msbNativeCanvas.width = 480;
+    msbNativeCanvas.height = 854;
     msbNativeCtx = msbNativeCanvas.getContext('2d');
     msbNativeImg = new Image();
   }
-  var combined = msbNativeCanvas.captureStream(15);
+  // Стартовый кадр, чтобы поток видео запустился мгновенно без ожидания первого кадра
+  msbNativeCtx.fillStyle = '#0f172a';
+  msbNativeCtx.fillRect(0, 0, msbNativeCanvas.width, msbNativeCanvas.height);
+
+  var combined = msbNativeCanvas.captureStream(12);
   try {
     var mic = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -6175,4 +6182,3 @@ window.onNativeScreenShareReady = async function (granted) {
 };
 
 msbEnsureStreamStyles();
-
