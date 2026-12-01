@@ -6119,34 +6119,27 @@ window.handleMsbStreamRoomWS = async function (msg) {
   }
   if (msg.type === 'sroom_viewer_ready' && msbStreamHub.isBroadcaster && msbStreamHub.localScreenStream && msg.viewer) {
     var pcOut = createStreamRoomPeer(msg.viewer);
-    msbStreamHub.localScreenStream.getTracks().forEach(function (t) { pcOut.addTrack(t, msbStreamHub.localScreenStream); });
+    msbStreamHub.localScreenStream.getTracks().forEach(function (t) {
+      if (t.kind === 'video' && 'contentHint' in t) {
+        t.contentHint = 'detail'; // Приоритет чёткости текста и мелких деталей
+      }
+      var sender = pcOut.addTrack(t, msbStreamHub.localScreenStream);
+      if (t.kind === 'video' && sender && sender.getParameters) {
+        try {
+          var params = sender.getParameters();
+          if (!params.encodings) params.encodings = [{}];
+          params.encodings[0].maxBitrate = 2500000; // 2.5 Мбит/с для высокой чёткости
+          params.encodings[0].maxFramerate = 24;
+          sender.setParameters(params).catch(function () {});
+        } catch (e) {}
+      }
+    });
     var offer = await pcOut.createOffer();
     await pcOut.setLocalDescription(offer);
     sendMsbStreamWS({ type: 'sroom_webrtc_sig', roomId: msg.roomId, user: me, to: msg.viewer, sdp: pcOut.localDescription });
     return;
   }
-  if (msg.type === 'sroom_broadcast_stopped') {
-    if (!msbStreamHub.isBroadcaster) {
-      var player = document.getElementById('msb-sroom-player');
-      if (player) player.srcObject = null;
-      var stBar = document.getElementById('msb-sroom-status-bar');
-      if (stBar) stBar.textContent = 'Трансляция экрана завершена.';
-    }
-    return;
-  }
-  if (msg.type === 'sroom_webrtc_sig' && msg.from) {
-    var sKey = String(msg.from).trim().toLowerCase();
-    if (msg.sdp && msg.sdp.type === 'viewer_hello' && msbStreamHub.isBroadcaster && msbStreamHub.localScreenStream) {
-      window.handleMsbStreamRoomWS({ type: 'sroom_viewer_ready', roomId: msg.roomId, viewer: msg.from });
-    } else if (msg.sdp && msg.sdp.type === 'offer') {
-      var pcIn = createStreamRoomPeer(msg.from);
-      await pcIn.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-      while (msbStreamHub.iceQueues[sKey] && msbStreamHub.iceQueues[sKey].length > 0) {
-        try { await pcIn.addIceCandidate(new RTCIceCandidate(msbStreamHub.iceQueues[sKey].shift())); } catch (e) {}
-      }
-      var ans = await pcIn.createAnswer();
-      await pcIn.setLocalDescription(ans);
-      sendMsbStreamWS({ type: 'sroom_webrtc_sig', roomId: msg.roomId, user: me, to: msg.from, sdp: pcIn.localDescription });
+
     } else if (msg.sdp && msg.sdp.type === 'answer' && msbStreamHub.peers[sKey]) {
       await msbStreamHub.peers[sKey].setRemoteDescription(new RTCSessionDescription(msg.sdp));
       while (msbStreamHub.iceQueues[sKey] && msbStreamHub.iceQueues[sKey].length > 0) {
@@ -6167,18 +6160,22 @@ window.handleMsbStreamRoomWS = async function (msg) {
 var msbNativeCanvas = null;
 var msbNativeCtx = null;
 var msbNativeImg = null;
+var msbNativeBusy = false;
 
 window.onNativeScreenFrame = function (b64Jpeg) {
-  if (!msbNativeCanvas || !msbNativeCtx || !msbNativeImg) return;
+  if (!msbNativeCanvas || !msbNativeCtx || !msbNativeImg || msbNativeBusy) return;
+  msbNativeBusy = true;
   msbNativeImg.onload = function () {
-    var nw = msbNativeImg.naturalWidth || 480;
-    var nh = msbNativeImg.naturalHeight || 854;
+    var nw = msbNativeImg.naturalWidth || 720;
+    var nh = msbNativeImg.naturalHeight || 1280;
     if (msbNativeCanvas.width !== nw || msbNativeCanvas.height !== nh) {
       msbNativeCanvas.width = nw;
       msbNativeCanvas.height = nh;
     }
     msbNativeCtx.drawImage(msbNativeImg, 0, 0, nw, nh);
+    msbNativeBusy = false;
   };
+  msbNativeImg.onerror = function () { msbNativeBusy = false; };
   msbNativeImg.src = 'data:image/jpeg;base64,' + b64Jpeg;
 };
 
@@ -6191,15 +6188,16 @@ window.onNativeScreenShareReady = async function (granted) {
   msbStreamHub.nativeCaptureActive = true;
   if (!msbNativeCanvas) {
     msbNativeCanvas = document.createElement('canvas');
-    msbNativeCanvas.width = 480;
-    msbNativeCanvas.height = 854;
+    msbNativeCanvas.width = 720;
+    msbNativeCanvas.height = 1280;
     msbNativeCtx = msbNativeCanvas.getContext('2d');
     msbNativeImg = new Image();
   }
   msbNativeCtx.fillStyle = '#0f172a';
   msbNativeCtx.fillRect(0, 0, msbNativeCanvas.width, msbNativeCanvas.height);
 
-  var combined = msbNativeCanvas.captureStream(12);
+  var combined = msbNativeCanvas.captureStream(20);
+
   try {
     var mic = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
