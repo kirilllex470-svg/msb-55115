@@ -4690,60 +4690,12 @@ function buildTelegramComposerLayout() {
             capsule.appendChild(sendBtn);
             syncSendOrMicButton();
         }
-                    return;
-                }
-                if (isHoldingRecord) {
-                    isHoldingRecord = false;
-                    if (tgRecordMediaMode === 'video') {
-                        if (videoRecorder && videoRecorder.state !== 'inactive') toggleVideoRecord();
-                    } else {
-                        if (audioRecorder && audioRecorder.state === 'recording') toggleVoiceRecord();
-                    }
-                }
-            };
-
-            sendBtn.addEventListener('pointerdown', function(e) {
-                if (sendBtn.dataset.mode === 'send') return;
-                e.preventDefault();
-                if (!currentRoomId) {
-                    alert('Сначала выберите чат слева!');
-                    return;
-                }
-                isHoldingRecord = false;
-                if (holdTimer) clearTimeout(holdTimer);
-                holdTimer = setTimeout(startHoldRecord, 220);
-            });
-
-            sendBtn.addEventListener('pointerup', function(e) {
-                if (sendBtn.dataset.mode === 'send') {
-                    e.preventDefault();
-                    sendMessage();
-                    return;
-                }
-                e.preventDefault();
-                finishHoldOrSwitch();
-            });
-
-            sendBtn.addEventListener('pointercancel', function() {
-                if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-                if (isHoldingRecord) finishHoldOrSwitch();
-            });
-
-            sendBtn.addEventListener('contextmenu', function(e) {
-                e.preventDefault();
-            });
-
-            capsule.appendChild(sendBtn);
-            syncSendOrMicButton();
-        }
-
 
         textInput.addEventListener('focus', function() {
             toggleTgEmojiDrawer(false);
         });
     }
 }
-
 
 function toggleTgEmojiDrawer(forceState) {
     buildTelegramComposerLayout();
