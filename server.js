@@ -573,7 +573,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v81';",
+    "const SHELL_CACHE = 'msb55115-shell-v83';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1007,9 +1007,11 @@ const server = http.createServer(function(req, res) {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
         const list = [];
+        let totalRegistered = 0;
         Object.keys(usersDB).forEach(function(k) {
             const u = usersDB[k];
             if (!u || u.approved === false) return;
+            totalRegistered++;
             if (u.visibleInDirectory === false && k !== reqUser) return;
             const avStr = u.avatar || '';
             list.push({
@@ -1021,8 +1023,13 @@ const server = http.createServer(function(req, res) {
                 avatarHash: avStr ? String(avStr.length) : ''
             });
         });
-        return sendJsonCompressed(req, res, 200, { ok: true, users: list }, 'no-store');
+        return sendJsonCompressed(req, res, 200, {
+            ok: true,
+            totalRegistered: totalRegistered,
+            users: list
+        }, 'no-store');
     }
+
 
     if (req.method === 'POST' && urlPath === '/api/user/visibility') {
         return readBodyJSON(req, function(err, data) {

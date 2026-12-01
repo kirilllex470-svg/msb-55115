@@ -5595,4 +5595,180 @@ body.theme-sunset .msb-toggle-switch input:checked + .msb-toggle-slider { backgr
         radial-gradient(circle at 34% 28%, #fde047 0%, #d97706 55%, #451a03 100%) !important;
     animation: msbSurfaceRotate 17s linear infinite !important;
 }
+/* === БОЛЬШАЯ КРУГЛАЯ АВАТАРКА ХОЗЯИНА СПРАВА ВВЕРХУ, ОБВОЛАКИВАЮЩАЯ ОСТРЫЕ ЛИНИИ === */
+.msb-clean-topbar {
+    position: relative !important;
+    min-height: 64px !important;
+    overflow: visible !important;
+    z-index: 95 !important;
+}
+
+.msb-owner-cutout-wrap {
+    position: relative;
+    margin-left: auto;
+    margin-right: 4px;
+    margin-bottom: -34px;
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    padding: 4px;
+    background: var(--bg, #06130c);
+    border-bottom: 2px solid var(--accent, #22c55e);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.72), 0 0 20px rgba(34, 197, 94, 0.38);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 120;
+    flex-shrink: 0;
+    transition: transform 0.2s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.msb-owner-cutout-wrap:active {
+    transform: scale(0.95);
+}
+
+.msb-owner-big-avatar {
+    width: 80px !important;
+    height: 80px !important;
+    min-width: 80px !important;
+    min-height: 80px !important;
+    border-radius: 50% !important;
+    font-size: 24px !important;
+    font-weight: 900 !important;
+    border: 2.5px solid var(--accent, #22c55e) !important;
+    box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* Подстройка цвета полукруглого выреза под все 6 тем */
+body.theme-military .msb-owner-cutout-wrap {
+    background: #05100a !important;
+    border-bottom-color: #22c55e !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.75), 0 4px 18px rgba(34, 197, 94, 0.4) !important;
+}
+body.theme-military .msb-owner-big-avatar { border-color: #4ade80 !important; }
+
+body.theme-rocket .msb-owner-cutout-wrap {
+    background: #100503 !important;
+    border-bottom-color: #f97316 !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), 0 4px 18px rgba(249, 115, 22, 0.42) !important;
+}
+body.theme-rocket .msb-owner-big-avatar { border-color: #fb923c !important; }
+
+body.theme-cosmic .msb-owner-cutout-wrap {
+    background: #070414 !important;
+    border-bottom-color: #a855f7 !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), 0 4px 18px rgba(168, 85, 247, 0.45) !important;
+}
+body.theme-cosmic .msb-owner-big-avatar { border-color: #c084fc !important; }
+
+body.theme-neon .msb-owner-cutout-wrap {
+    background: #090312 !important;
+    border-bottom-color: #ec4899 !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), 0 4px 18px rgba(236, 72, 153, 0.45) !important;
+}
+body.theme-neon .msb-owner-big-avatar { border-color: #f472b6 !important; }
+
+body.theme-ocean .msb-owner-cutout-wrap {
+    background: #020e1a !important;
+    border-bottom-color: #06b6d4 !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), 0 4px 18px rgba(6, 182, 212, 0.45) !important;
+}
+body.theme-ocean .msb-owner-big-avatar { border-color: #67e8f9 !important; }
+
+body.theme-sunset .msb-owner-cutout-wrap {
+    background: #120504 !important;
+    border-bottom-color: #f59e0b !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), 0 4px 18px rgba(245, 158, 11, 0.45) !important;
+}
+body.theme-sunset .msb-owner-big-avatar { border-color: #fcd34d !important; }
+
+/* Сдвигаем строку ввода позывного и меню левее, чтобы полукруг аватарки красиво обволакивал правый угол */
+#app-sidebar .search-container {
+    padding-right: 102px !important;
+}
+#app-sidebar .msb-sidebar-dots-menu {
+    right: 102px !important;
+}
+
+/* === ПЛАНЕТА «МОЙ ПРОФИЛЬ» === */
+.real-profile-sky {
+    width: 72px;
+    height: 72px;
+    background: #075985 !important;
+    box-shadow:
+        0 0 26px rgba(56, 189, 248, 0.65),
+        inset 3px 3px 11px rgba(224, 242, 254, 0.8) !important;
+    animation: msbPlanetGlobeSpin 19s linear infinite !important;
+}
+
+.real-profile-sky .real-planet-tex {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 200%;
+    height: 100%;
+    background:
+        radial-gradient(ellipse 36px 18px at 25% 32%, rgba(224, 242, 254, 0.45) 0%, transparent 74%),
+        radial-gradient(ellipse 36px 18px at 75% 32%, rgba(224, 242, 254, 0.45) 0%, transparent 74%),
+        radial-gradient(ellipse 40px 22px at 40% 66%, rgba(12, 74, 110, 0.55) 0%, transparent 76%),
+        radial-gradient(ellipse 40px 22px at 90% 66%, rgba(12, 74, 110, 0.55) 0%, transparent 76%),
+        radial-gradient(circle at 34% 28%, #7dd3fc 0%, #0284c7 55%, #082f49 100%) !important;
+    animation: msbSurfaceRotate 16s linear infinite !important;
+}
+
+.msb-profile-planet-label {
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(7, 89, 133, 0.92);
+    border: 1.5px solid #38bdf8;
+    color: #e0f2fe;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75), 0 0 10px rgba(56, 189, 248, 0.5);
+}
+
+/* === СЧЁТЧИК «НАС УЖЕ: N» ВНУТРИ ПЛАНЕТЫ МСБ-55115 === */
+.real-earth-msb {
+    animation: none !important;
+}
+
+.msb-planet-inside-stat {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 14px;
+    border-radius: 16px;
+    background: rgba(2, 12, 27, 0.68);
+    border: 1px solid rgba(186, 230, 253, 0.55);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.25);
+    pointer-events: none;
+    text-align: center;
+}
+
+.msb-stat-caption {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: #bae6fd;
+    text-transform: uppercase;
+    line-height: 1.1;
+}
+
+.msb-stat-number {
+    font-family: monospace;
+    font-size: 22px;
+    font-weight: 900;
+    color: #4ade80;
+    line-height: 1.15;
+    margin-top: 2px;
+    text-shadow: 0 0 10px rgba(74, 222, 128, 0.85);
+}
 

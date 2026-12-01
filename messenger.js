@@ -685,14 +685,11 @@ function ensureCleanMessengerTopbar() {
         '<span id="msb-top-update-count" class="msb-upd-badge">1</span>',
         '</button>',
         '<div id="msb-top-partner-bar" class="msb-top-partner-bar" style="display:none;"></div>',
-        '<div id="msb-my-profile-pill" class="msb-profile-pill" onclick="openUserProfileModal()" style="cursor:pointer;">',
-        '<div id="my-avatar" class="avatar msb-top-avatar">МС</div>',
-        '<div class="msb-profile-meta">',
-        '<span id="msg-my-name" class="msb-profile-callsign">Боец</span>',
-        '<span class="msb-avatar-edit-link">👤 Профиль</span>',
-        '</div>',
+        '<div id="msb-my-profile-pill" class="msb-owner-cutout-wrap" onclick="openAvatarInViewer(document.getElementById(\'my-avatar\'), chatUser)" title="Нажмите для увеличения фото">',
+        '<div id="my-avatar" class="avatar msb-owner-big-avatar">МС</div>',
         '</div>'
     ].join('');
+
 
     modal.insertBefore(topbar, modal.firstChild);
     mountChatHeaderIntoTopbar();
@@ -869,12 +866,28 @@ window.closeWorkNewWindow = closeWorkNewWindow;
 
 
 
+var msbOpenedProfileFromSpace = false;
+
 function closeUserProfileModal() {
     var m = document.getElementById('msb-user-profile-modal');
     if (m) m.style.display = 'none';
+    if (msbOpenedProfileFromSpace) {
+        msbOpenedProfileFromSpace = false;
+        openSystemDirectoryModal();
+    }
 }
+
+function landOnProfilePlanet() {
+    msbOpenedProfileFromSpace = true;
+    stopMatrixSymbolsRain();
+    var m = document.getElementById('msb-system-directory-modal');
+    if (m) m.style.display = 'none';
+    openUserProfileModal();
+}
+window.landOnProfilePlanet = landOnProfilePlanet;
 window.openUserProfileModal = openUserProfileModal;
 window.closeUserProfileModal = closeUserProfileModal;
+
 function adminClearAllChatsEverywhere() {
     if (!confirm('⚠️ ВНИМАНИЕ! Удалить ВСЕ сообщения во всех личных чатах и комнатах у ВСЕХ пользователей безвозвратно?')) return;
     if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
@@ -1619,6 +1632,9 @@ function loadFriendsAndRequests(lightweight) {
                 var avData = getCachedUserAvatar(reqUser, payload.avatarHash);
                 if (avData) renderAvatarElement(document.getElementById('my-avatar'), reqUser, avData);
             }
+            if (document.getElementById('msb-system-directory-modal')) {
+                refreshMsbPopulationCounter();
+            }
             updateTotalUnreadBadge();
         }).catch(function() { isFetchingFriends = false; });
 }
@@ -2019,33 +2035,24 @@ function showEmptySectorPlanetToast(sectorTitle) {
 }
 window.showEmptySectorPlanetToast = showEmptySectorPlanetToast;
 
-function openSystemDirectoryModal() {
-    chatUser = getActiveChatIdentity();
-    if (!chatUser) return;
-    var modal = document.getElementById('msb-system-directory-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'msb-system-directory-modal';
-        modal.className = 'msb-space-overlay';
-
-        modal.innerHTML = [
-            '<canvas id="msb-matrix-canvas" class="msb-space-matrix-bg-canvas"></canvas>',
+function updateMsbPopulationBadge(countNum) {
+    var num = Number(countNum);
+    if (!isFinite(num) || num </canvas>',
             '<button type="button" class="msb-space-close-btn" onclick="handleSpaceTopCloseBtn()">✖ Закрыть</button>',
 
             '<div id="msb-space-stage-view" class="msb-space-stage">',
             '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
             '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
-            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Неизведанная планета\'); })">',
-            '      <div class="msb-real-planet real-mars">',
+            '    <div class="msb-planet-orbit-item planet-left planet-profile-user" onclick="flyShipToPlanetAndOpen(this, landOnProfilePlanet)">',
+            '      <div class="msb-real-planet real-profile-sky">',
             '        <span class="real-planet-tex"></span>',
-            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
             '        <span class="real-planet-shadow"></span>',
             '      </div>',
+            '      <span class="msb-profile-planet-label">👤 Мой профиль</span>',
             '    </div>',
             '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Дальняя планета\'); })">',
             '      <div class="msb-real-planet real-saturn">',
             '        <span class="real-planet-tex"></span>',
-            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
             '        <span class="real-planet-shadow"></span>',
             '      </div>',
             '    </div>',
@@ -2056,7 +2063,6 @@ function openSystemDirectoryModal() {
             '    <div class="msb-planet-orbit-item planet-work-user" onclick="flyShipToPlanetAndOpen(this, landOnWorkPlanet)">',
             '      <div class="msb-real-planet real-work-gold">',
             '        <span class="real-planet-tex"></span>',
-            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
             '        <span class="real-planet-shadow"></span>',
             '      </div>',
             '      <span class="msb-work-planet-label">Работа</span>',
@@ -2067,9 +2073,65 @@ function openSystemDirectoryModal() {
             '        <span class="real-earth-clouds"></span>',
             '        <span class="real-earth-atmosphere"></span>',
             '        <span class="real-planet-shadow"></span>',
+            '        <div class="msb-planet-inside-stat">',
+            '          <span class="msb-stat-caption">Нас уже:</span>',
+            '          <span id="msb-planet-total-count" class="msb-stat-number">' + cachedCount + '</span>',
+            '        </div>',
             '      </div>',
             '      <div class="msb-planet-label">МСБ-55115</div>',
             '    </div>',
+            '    <div id="msb-cosmos-spaceship" class="msb-cosmos-spaceship" style="opacity:0;">',
+            '      <span class="msb-ship-body">🚀</span>',
+            '      <span class="msb-ship-flame"></span>',
+            '    </div>',
+            '  </div>',
+            '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
+            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
+            '</div>',
+
+            '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
+            '  <h3 class="msb-themed-title" style="gap:8px;">',
+            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
+            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
+            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
+            '  </h3>',
+            '  <div class="msb-sys-search-wrap">',
+            '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
+            '  </div>',
+            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
+            '</div>',
+
+            '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
+            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
+            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
+            '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
+            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
+            '  </h3>',
+            '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
+            '  <div class="msb-matrix-credits-viewport matrix-transparent-box" onclick="toggleMatrixCreditsPause()">',
+            '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
+            '  </div>',
+            '</div>'
+        ].join('');
+
+        document.body.appendChild(modal);
+    }
+
+    backToSpacePlanetsView();
+    var toastEl = document.getElementById('msb-empty-planet-toast');
+    if (toastEl) {
+        toastEl.classList.remove('show');
+        toastEl.style.display = 'none';
+    }
+    var listEl = document.getElementById('msb-sys-dir-list');
+    var searchInp = document.getElementById('msb-sys-dir-search');
+    if (searchInp) searchInp.value = '';
+    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
+    modal.style.display = 'flex';
+
+    refreshMsbPopulationCounter();
+}
+
             '    <div id="msb-cosmos-spaceship" class="msb-cosmos-spaceship" style="opacity:0;">',
             '      <span class="msb-ship-body">🚀</span>',
             '      <span class="msb-ship-flame"></span>',
