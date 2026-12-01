@@ -5797,4 +5797,31 @@ body.theme-sunset .msb-owner-big-avatar { border-color: #fcd34d !important; }
     border-color: #fca5a5 !important;
     animation: pulseLive 1s infinite !important;
 }
+/* === ВСТРОЕННЫЙ ТАЙМЕР СЕКУНД ПРИ УДЕРЖАНИИ ЗАПИСИ В СТРОКЕ ВВОДА === */
+.tg-inline-voice-timer {
+    display: none;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding: 0 10px;
+    min-width: 0;
+    user-select: none;
+}
+
+.tg-inline-rec-hint {
+    font-size: 13px;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#msb-round-stage.is-hold-mode .msb-round-controls-bar {
+    display: none !important;
+}
+
+#msb-voice-rec-bar {
+    display: none !important;
+}
 

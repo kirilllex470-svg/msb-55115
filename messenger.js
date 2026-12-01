@@ -2829,27 +2829,33 @@ function formatVoiceSec(sec) {
 }
 
 function showVoiceRecordBar(show) {
-    var inputContainer = document.querySelector('#messenger-modal .input-container');
-    if (!inputContainer) return;
-    var bar = document.getElementById('msb-voice-rec-bar');
-    if (!bar) {
-        bar = document.createElement('div');
-        bar.id = 'msb-voice-rec-bar';
-        bar.className = 'msb-voice-rec-bar';
-        bar.innerHTML = [
-            '<div class="voice-rec-left">',
-            '  <span class="voice-rec-dot"></span>',
-            '  <span id="voice-rec-clock" class="voice-rec-clock">0:00</span>',
-            '  <span class="voice-rec-label">Запись голоса...</span>',
-            '</div>',
-            '<div class="voice-rec-actions">',
-            '  <button type="button" class="voice-rec-cancel-btn" onclick="cancelVoiceRecord()">🗑️ Отмена</button>',
-            '  <button type="button" class="voice-rec-send-btn" onclick="toggleVoiceRecord()">➤ Отправить</button>',
-            '</div>'
-        ].join('');
-        inputContainer.insertBefore(bar, inputContainer.firstChild);
+    var capsule = document.getElementById('tg-capsule-wrap');
+    var tInput = document.getElementById('text-input');
+    var smileBtn = document.getElementById('tg-smile-btn');
+    var plusBtn = document.getElementById('tg-inside-plus-btn');
+    var sendBtn = document.getElementById('send-btn');
+    if (!capsule) return;
+
+    var inlineRec = document.getElementById('tg-inline-voice-timer');
+    if (!inlineRec) {
+        inlineRec = document.createElement('div');
+        inlineRec.id = 'tg-inline-voice-timer';
+        inlineRec.className = 'tg-inline-voice-timer';
+        inlineRec.innerHTML =
+            '<span class="voice-rec-dot"></span>' +
+            '<span id="voice-rec-clock" class="voice-rec-clock">0:00</span>' +
+            '<span class="tg-inline-rec-hint">Отпустите для отправки</span>';
+        if (sendBtn) {
+            capsule.insertBefore(inlineRec, sendBtn);
+        } else {
+            capsule.appendChild(inlineRec);
+        }
     }
-    bar.style.display = show ? 'flex' : 'none';
+
+    inlineRec.style.display = show ? 'flex' : 'none';
+    if (tInput) tInput.style.display = show ? 'none' : 'block';
+    if (smileBtn) smileBtn.style.display = show ? 'none' : 'flex';
+    if (plusBtn) plusBtn.style.display = show ? 'none' : (msbToolbarExpanded ? 'none' : 'flex');
 }
 
 function cancelVoiceRecord() {
@@ -3162,7 +3168,7 @@ function cleanupRoundRecordingUI() {
     var st = document.getElementById('msb-round-stage');
     if (st) {
         st.style.display = 'none';
-        st.classList.remove('mode-rec');
+        st.classList.remove('mode-rec', 'is-hold-mode');
     }
     if (videoStreamRef) {
         videoStreamRef.getTracks().forEach(function(t) { t.stop(); });
@@ -3206,7 +3212,7 @@ function toggleVideoRecord() {
         roundAudioStream = new MediaStream(stream.getAudioTracks());
 
         var st = ensureRoundVideoStage();
-        st.classList.add('mode-rec');
+        st.classList.add('mode-rec', 'is-hold-mode');
         st.style.display = 'block';
 
         var pp = document.getElementById('msb-round-pause-play');
@@ -4487,18 +4493,14 @@ function buildTelegramComposerLayout() {
         var fileInput = toolsRow.querySelector('input[type="file"]');
         toolsRow.innerHTML =
             '<div class="msb-wing msb-wing-left" id="msb-wing-left">' +
-                '<button type="button" id="video-btn" class="media-btn" onclick="toggleVideoRecord()" title="Видео-кружок">🎥</button>' +
                 '<button type="button" class="media-btn" onclick="document.getElementById(\'msb-radial-file-input\').click()" title="Прикрепить файл">📎</button>' +
-                '<button type="button" id="voice-btn" class="media-btn" onclick="toggleVoiceRecord()" title="Голосовое сообщение">🎙️</button>' +
+                '<button type="button" class="media-btn" onclick="openShareContactModal()" title="Поделиться контактом">👤</button>' +
             '</div>' +
             '<button type="button" id="msb-center-toggle-btn" class="media-btn msb-center-plus-btn" onclick="toggleMsbRadialToolbar(false)" title="Свернуть панель">✖</button>' +
             '<div class="msb-wing msb-wing-right" id="msb-wing-right">' +
-                '<button type="button" class="media-btn" onclick="openShareContactModal()" title="Поделиться контактом">👤</button>' +
                 '<button type="button" class="media-btn" onclick="openThemeSettingsModal()" title="Темы и Гифки">🎨</button>' +
                 '<button type="button" id="msb-plus-menu-btn" class="media-btn" onclick="event.stopPropagation(); toggleMsbPlusDropdown()" title="Разделы МСБ-55115">➕</button>' +
             '</div>';
-
-
 
         if (fileInput) {
             fileInput.id = 'msb-radial-file-input';
