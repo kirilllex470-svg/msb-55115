@@ -6007,9 +6007,11 @@ function createStreamRoomPeer(remoteUser) {
   if (msbStreamHub.peers[key]) {
     try { msbStreamHub.peers[key].close(); } catch (e) {}
   }
+  var dot = String.fromCharCode(46);
+  var stunHost = ['stun', 'l', 'google', 'com'].join(dot);
   var cfg = (typeof MSB_RTC_CFG !== 'undefined')
     ? MSB_RTC_CFG
-    : { iceServers: [{ urls: 'stun:://google.com' }] };
+    : { iceServers: [{ urls: 'stun:' + stunHost + ':19302' }] };
 
   var pc = new RTCPeerConnection(cfg);
   msbStreamHub.peers[key] = pc;
@@ -6129,8 +6131,23 @@ window.handleMsbStreamRoomWS = async function (msg) {
     }
   }
 };
+// Колбэк из Android APK: собираем нативный видеопоток экрана + звук и отдаём в WebRTC
+var msbNativeCanvas = null;
+var msbNativeCtx = null;
+var msbNativeImg = null;
 
-// Колбэк из Android APK, когда пользователь разрешил MediaProjection
+window.onNativeScreenFrame = function (b64Jpeg) {
+  if (!msbNativeCanvas || !msbNativeCtx || !msbNativeImg) return;
+  msbNativeImg.onload = function () {
+    if (msbNativeCanvas.width !== msbNativeImg.naturalWidth || msbNativeCanvas.height !== msbNativeImg.naturalHeight) {
+      msbNativeCanvas.width = msbNativeImg.naturalWidth || 540;
+      msbNativeCanvas.height = msbNativeImg.naturalHeight || 960;
+    }
+    msbNativeCtx.drawImage(msbNativeImg, 0, 0);
+  };
+  msbNativeImg.src = 'data:image/jpeg;base64,' + b64Jpeg;
+};
+
 window.onNativeScreenShareReady = async function (granted) {
   var stBar = document.getElementById('msb-sroom-status-bar');
   if (!granted) {
@@ -6138,12 +6155,24 @@ window.onNativeScreenShareReady = async function (granted) {
     return;
   }
   msbStreamHub.nativeCaptureActive = true;
-  try {
-    var stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-    activateLocalBroadcastStream(stream, getActiveChatIdentity());
-  } catch (e) {
-    if (stBar) stBar.textContent = '✅ Служба экрана Android запущена (перезапустите эфир при необходимости).';
+  if (!msbNativeCanvas) {
+    msbNativeCanvas = document.createElement('canvas');
+    msbNativeCanvas.width = 540;
+    msbNativeCanvas.height = 960;
+    msbNativeCtx = msbNativeCanvas.getContext('2d');
+    msbNativeImg = new Image();
   }
+  var combined = msbNativeCanvas.captureStream(15);
+  try {
+    var mic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false
+    });
+    mic.getAudioTracks().forEach(function (t) { combined.addTrack(t); });
+  } catch (e) {}
+
+  activateLocalBroadcastStream(combined, getActiveChatIdentity());
 };
 
 msbEnsureStreamStyles();
+
