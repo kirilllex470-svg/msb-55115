@@ -2040,9 +2040,45 @@ function showEmptySectorPlanetToast(sectorTitle) {
 window.showEmptySectorPlanetToast = showEmptySectorPlanetToast;
 
 function updateMsbPopulationBadge(countNum) {
-    var num = Number(countNum);
-    if (!isFinite(num) || num </canvas>',
+    var num = parseInt(countNum, 10);
+    if (isNaN(num)) return;
+    try { localStorage.setItem('msb_total_reg_count', String(num)); } catch (e) {}
+    var el = document.getElementById('msb-planet-total-count');
+    if (el) el.textContent = String(num);
+}
+
+function refreshMsbPopulationCounter() {
+    var u = getActiveChatIdentity() || '';
+    fetch('/api/users/directory?user=' + encodeURIComponent(u) + '&t=' + Date.now(), { cache: 'no-store' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (!data) return;
+            if (Array.isArray(data.users)) {
+                window._msbLastSystemUsers = data.users;
+                renderSystemDirectoryItems(data.users);
+            }
+            var total = (typeof data.totalRegistered === 'number')
+                ? data.totalRegistered
+                : (Array.isArray(data.users) ? data.users.length : 0);
+            updateMsbPopulationBadge(total);
+        })
+        .catch(function() {});
+}
+
+function openSystemDirectoryModal() {
+    chatUser = getActiveChatIdentity();
+    if (!chatUser) return;
+    var cachedCount = localStorage.getItem('msb_total_reg_count') || '…';
+    var modal = document.getElementById('msb-system-directory-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'msb-system-directory-modal';
+        modal.className = 'msb-space-overlay';
+
+        modal.innerHTML = [
+            '<canvas id="msb-matrix-canvas" class="msb-space-matrix-bg-canvas"></canvas>',
             '<button type="button" class="msb-space-close-btn" onclick="handleSpaceTopCloseBtn()">✖ Закрыть</button>',
+
             '<div id="msb-space-stage-view" class="msb-space-stage">',
             '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
             '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
@@ -2091,6 +2127,7 @@ function updateMsbPopulationBadge(countNum) {
             '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
             '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
             '</div>',
+
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
@@ -2102,6 +2139,7 @@ function updateMsbPopulationBadge(countNum) {
             '  </div>',
             '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
             '</div>',
+
             '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
