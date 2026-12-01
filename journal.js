@@ -1083,6 +1083,10 @@ function handleWsIncomingEvent(event) {
         return;
     }
 
+    if (msg.type && msg.type.indexOf('sroom_') === 0 && typeof window.handleMsbStreamRoomWS === 'function') {
+        window.handleMsbStreamRoomWS(msg);
+        return;
+    }
 
      if (msg.type === 'presence_update' && typeof window.handlePresenceUpdateWS === 'function') {
         window.handlePresenceUpdateWS(msg);

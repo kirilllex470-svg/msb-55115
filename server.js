@@ -1978,9 +1978,76 @@ const server = http.createServer(function(req, res) {
         });
     }
 
+       if (req.method === 'GET' && urlPath === '/api/stream-rooms/list') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const reqUser = String(myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        const isAdmin = (reqUser === 'муравей' || reqUser === 'админ');
+        const visibleRooms = Object.values(msbStreamRooms).filter(function(r) {
+            if (!r) return false;
+            if (r.visibility === 'all' || isAdmin) return true;
+            if (String(r.creator || '').trim().toLowerCase() === reqUser) return true;
+            return Array.isArray(r.allowed) && r.allowed.includes(reqUser);
+        }).map(function(r) {
+            return {
+                id: r.id,
+                name: r.name,
+                creator: r.creator,
+                visibility: r.visibility,
+                AllowedCount: Array.isArray(r.allowed) ? r.allowed.length : 0,
+                broadcaster: r.broadcaster || '',
+                onlineCount: r.viewers ? Object.keys(r.viewers).length : 0,
+                createdAt: r.createdAt
+            };
+        });
+        return sendJsonCompressed(req, res, 200, { ok: true, rooms: visibleRooms }, 'no-store');
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/stream-rooms/create') {
+        return readBodyJSON(req, function(err, data) {
+            if (err || !data || !data.creator || !data.name) {
+                return sendJsonCompressed(req, res, 400, { ok: false, message: 'Укажите название стрима' });
+            }
+            const creatorClean = String(data.creator).trim();
+            const creatorKey = creatorClean.toLowerCase();
+            const vis = (data.visibility === 'private') ? 'private' : 'all';
+            const allowedSet = new Set([creatorKey]);
+            if (vis === 'private' && Array.isArray(data.members)) {
+                data.members.forEach(function(m) {
+                    const mk = String(m || '').trim().toLowerCase();
+                    if (mk) allowedSet.add(mk);
+                });
+            }
+            const roomId = 'sroom_' + crypto.randomBytes(5).toString('hex');
+            msbStreamRooms[roomId] = {
+                id: roomId,
+                name: String(data.name).trim().slice(0, 80),
+                creator: creatorClean,
+                visibility: vis,
+                allowed: Array.from(allowedSet),
+                broadcaster: '',
+                viewers: {},
+                messages: [],
+                createdAt: getServerDateTime()
+            };
+            broadcastWS({ type: 'sroom_list_updated' });
+            return sendJsonCompressed(req, res, 200, { ok: true, room: msbStreamRooms[roomId] });
+        });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/stream-rooms/delete') {
+        return readBodyJSON(req, function(err, data) {
+            const r = data && data.roomId ? msbStreamRooms[data.roomId] : null;
+            const reqKey = String((data && data.user) || '').trim().toLowerCase();
+            if (r && (r.creator.toLowerCase() === reqKey || reqKey === 'муравей' || reqKey === 'админ')) {
+                delete msbStreamRooms[data.roomId];
+                broadcastWS({ type: 'sroom_closed', roomId: data.roomId });
+                broadcastWS({ type: 'sroom_list_updated' });
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
     fs.readFile(path.join(__dirname, 'index.html'), function(err, data) {
-
-
 
         if (err) {
 
@@ -2629,16 +2696,49 @@ function deleteRoomMediaFiles(roomKey) {
 }
 
 const pendingCalls = {};
+const msbStreamRooms = {};
 
+function canUserAccessStreamRoom(room, userKey) {
+    if (!room || !userKey) return false;
+    if (room.visibility === 'all' || userKey === 'муравей' || userKey === 'админ') return true;
+    if (String(room.creator || '').trim().toLowerCase() === userKey) return true;
+    return Array.isArray(room.allowed) && room.allowed.includes(userKey);
+}
+
+function broadcastToStreamRoom(roomId, payloadObj, excludeWs) {
+    const r = msbStreamRooms[roomId];
+    if (!r) return;
+    const raw = JSON.stringify(payloadObj);
+    wss.clients.forEach(function(cl) {
+        if (cl !== excludeWs && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === roomId) {
+            try { cl.send(raw); } catch (e) {}
+        }
+    });
+}
 
 wss.on('connection', function(ws) {
-
 
     ws.isAlive = true;
 
     ws.on('pong', function() { ws.isAlive = true; });
 
     ws.on('close', function() {
+        if (ws.activeStreamRoomId && msbStreamRooms[ws.activeStreamRoomId]) {
+            const sr = msbStreamRooms[ws.activeStreamRoomId];
+            const uLeft = ws.userIdentity || '';
+            if (uLeft && sr.viewers) delete sr.viewers[uLeft];
+            if (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft) {
+                sr.broadcaster = '';
+                broadcastToStreamRoom(sr.id, { type: 'sroom_broadcast_stopped', roomId: sr.id });
+            }
+            broadcastToStreamRoom(sr.id, {
+                type: 'sroom_State',
+                roomId: sr.id,
+                broadcaster: sr.broadcaster,
+                participants: Object.values(sr.viewers || {})
+            });
+            broadcastWS({ type: 'sroom_list_updated' });
+        }
         if (ws.userIdentity) {
             const key = ws.userIdentity;
             // Если звонящий потерял интернет во время набора — через 4 сек гасим вечный дозвон у получателя
@@ -2688,6 +2788,124 @@ wss.on('connection', function(ws) {
         try {
             const msg = JSON.parse(message.toString());
             ws.isAlive = true;
+
+            if (msg.type && msg.type.indexOf('sroom_') === 0) {
+                const r = msbStreamRooms[msg.roomId];
+                const uClean = String(msg.user || ws.userIdentity || '').trim();
+                const uKey = uClean.toLowerCase();
+                if (!r || !uKey) return;
+
+                if (!canUserAccessStreamRoom(r, uKey)) {
+                    try { ws.send(JSON.stringify({ type: 'sroom_denied', roomId: msg.roomId })); } catch (e) {}
+                    return;
+                }
+
+                ws.userIdentity = uKey;
+
+                if (msg.type === 'sroom_join') {
+                    ws.activeStreamRoomId = r.id;
+                    if (!r.viewers) r.viewers = {};
+                    r.viewers[uKey] = uClean;
+                    ws.send(JSON.stringify({
+                        type: 'sroom_joined',
+                        roomId: r.id,
+                        name: r.name,
+                        creator: r.creator,
+                        visibility: r.visibility,
+                        broadcaster: r.broadcaster || '',
+                        participants: Object.values(r.viewers),
+                        messages: r.messages || []
+                    }));
+                    broadcastToStreamRoom(r.id, {
+                        type: 'sroom_State',
+                        roomId: r.id,
+                        broadcaster: r.broadcaster || '',
+                        participants: Object.values(r.viewers)
+                    }, ws);
+                    if (r.broadcaster && r.broadcaster.toLowerCase() !== uKey) {
+                        const bKey = r.broadcaster.toLowerCase();
+                        wss.clients.forEach(function(cl) {
+                            if (cl.readyState === WebSocket.OPEN && cl.userIdentity === bKey && cl.activeStreamRoomId === r.id) {
+                                try { cl.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: uClean })); } catch (e) {}
+                            }
+                        });
+                    }
+                    broadcastWS({ type: 'sroom_list_updated' });
+                    return;
+                }
+
+                if (msg.type === 'sroom_leave') {
+                    ws.activeStreamRoomId = null;
+                    if (r.viewers) delete r.viewers[uKey];
+                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        r.broadcaster = '';
+                        broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
+                    }
+                    broadcastToStreamRoom(r.id, {
+                        type: 'sroom_State',
+                        roomId: r.id,
+                        broadcaster: r.broadcaster || '',
+                        participants: Object.values(r.viewers || {})
+                    });
+                    broadcastWS({ type: 'sroom_list_updated' });
+                    return;
+                }
+
+                if (msg.type === 'sroom_start_broadcast') {
+                    r.broadcaster = uClean;
+                    broadcastToStreamRoom(r.id, {
+                        type: 'sroom_broadcaster_started',
+                        roomId: r.id,
+                        broadcaster: uClean,
+                        participants: Object.values(r.viewers || {})
+                    });
+                    broadcastWS({ type: 'sroom_list_updated' });
+                    return;
+                }
+
+                if (msg.type === 'sroom_stop_broadcast') {
+                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        r.broadcaster = '';
+                        broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
+                        broadcastWS({ type: 'sroom_list_updated' });
+                    }
+                    return;
+                }
+
+                if (msg.type === 'sroom_webrtc_sig' && msg.to) {
+                    const targetLow = String(msg.to).trim().toLowerCase();
+                    const pkt = JSON.stringify({
+                        type: 'sroom_webrtc_sig',
+                        roomId: r.id,
+                        from: uClean,
+                        to: msg.to,
+                        sdp: msg.sdp || null,
+                        candidate: msg.candidate || null
+                    });
+                    wss.clients.forEach(function(cl) {
+                        if (cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
+                            try { cl.send(pkt); } catch (e) {}
+                        }
+                    });
+                    return;
+                }
+
+                if (msg.type === 'sroom_chat_send' && msg.text) {
+                    const chatMsg = {
+                        id: crypto.randomBytes(6).toString('hex'),
+                        sender: uClean,
+                        text: String(msg.text).trim().slice(0, 600),
+                        time: getServerDateTime().slice(-5)
+                    };
+                    if (!Array.isArray(r.messages)) r.messages = [];
+                    r.messages.push(chatMsg);
+                    if (r.messages.length > 100) r.messages.shift();
+                    broadcastToStreamRoom(r.id, { type: 'sroom_chat_msg', roomId: r.id, msg: chatMsg });
+                    return;
+                }
+                return;
+            }
+
 if (msg.type === 'ping') {
     let myKey = '';
     const rawWho = msg.callsign || (msg.user === 'АДМИН' ? 'муравей' : msg.user) || '';
