@@ -4600,7 +4600,6 @@ function buildTelegramComposerLayout() {
         capsule.appendChild(smileBtn);
         capsule.appendChild(textInput);
         capsule.appendChild(plusBtn);
-
         if (sendBtn) {
             sendBtn.classList.add('tg-inside-send-btn');
             sendBtn.removeAttribute('onclick');
@@ -4608,7 +4607,24 @@ function buildTelegramComposerLayout() {
 
             var holdTimer = null;
             var isHoldingRecord = false;
+            var releaseGuardTimer = null;
             window.__msbHoldFingerDown = false;
+
+            var forceStopActiveRecordings = function() {
+                isHoldingRecord = false;
+                if (releaseGuardTimer) {
+                    clearInterval(releaseGuardTimer);
+                    releaseGuardTimer = null;
+                }
+                if (audioRecorder && audioRecorder.state === 'recording') {
+                    toggleVoiceRecord();
+                }
+                if (videoRecorder && videoRecorder.state !== 'inactive') {
+                    toggleVideoRecord();
+                }
+                showVoiceRecordBar(false);
+                syncSendOrMicButton(true);
+            };
 
             var startHoldRecord = function() {
                 holdTimer = null;
@@ -4620,9 +4636,15 @@ function buildTelegramComposerLayout() {
                 } else {
                     if (!audioRecorder || audioRecorder.state !== 'recording') toggleVoiceRecord();
                 }
+                if (releaseGuardTimer) clearInterval(releaseGuardTimer);
+                releaseGuardTimer = setInterval(function() {
+                    if (!window.__msbHoldFingerDown) {
+                        forceStopActiveRecordings();
+                    }
+                }, 120);
             };
 
-            var finishHoldOrSwitch = function() {
+            var handleFingerUp = function() {
                 window.__msbHoldFingerDown = false;
                 if (holdTimer) {
                     clearTimeout(holdTimer);
@@ -4634,62 +4656,71 @@ function buildTelegramComposerLayout() {
                     }
                     return;
                 }
-                if (isHoldingRecord) {
-                    isHoldingRecord = false;
-                    if (audioRecorder && audioRecorder.state === 'recording') {
-                        toggleVoiceRecord();
-                    }
-                    if (videoRecorder && videoRecorder.state !== 'inactive') {
-                        toggleVideoRecord();
-                    }
-                    showVoiceRecordBar(false);
-                    syncSendOrMicButton(true);
+                if (isHoldingRecord ||
+                    (audioRecorder && audioRecorder.state === 'recording') ||
+                    (videoRecorder && videoRecorder.state !== 'inactive')) {
+                    forceStopActiveRecordings();
                 }
             };
 
-            sendBtn.addEventListener('pointerdown', function(e) {
+            var handleFingerDown = function(e) {
                 if (sendBtn.dataset.mode === 'send') return;
-                e.preventDefault();
+                if (e.cancelable) e.preventDefault();
                 if (!currentRoomId) {
                     alert('Сначала выберите чат слева!');
                     return;
                 }
-                try { sendBtn.setPointerCapture(e.pointerId); } catch (err) {}
+                if (window.__msbHoldFingerDown) return;
                 window.__msbHoldFingerDown = true;
                 isHoldingRecord = false;
                 if (holdTimer) clearTimeout(holdTimer);
                 holdTimer = setTimeout(startHoldRecord, 220);
+            };
+
+            sendBtn.addEventListener('touchstart', handleFingerDown, { passive: false });
+            sendBtn.addEventListener('mousedown', function(e) {
+                if ('ontouchstart' in window) return;
+                handleFingerDown(e);
             });
 
-            sendBtn.addEventListener('pointerup', function(e) {
+            sendBtn.addEventListener('touchend', function(e) {
                 if (sendBtn.dataset.mode === 'send') {
-                    e.preventDefault();
+                    if (e.cancelable) e.preventDefault();
                     sendMessage();
                     return;
                 }
-                e.preventDefault();
-                finishHoldOrSwitch();
-            });
+                if (e.cancelable) e.preventDefault();
+                handleFingerUp();
+            }, { passive: false });
 
-            window.addEventListener('pointerup', function() {
-                if (window.__msbHoldFingerDown || isHoldingRecord) {
-                    finishHoldOrSwitch();
+            sendBtn.addEventListener('click', function(e) {
+                if (sendBtn.dataset.mode === 'send') {
+                    e.preventDefault();
+                    sendMessage();
                 }
             });
 
             window.addEventListener('touchend', function() {
-                if (window.__msbHoldFingerDown || isHoldingRecord) {
-                    finishHoldOrSwitch();
-                }
+                if (window.__msbHoldFingerDown || isHoldingRecord) handleFingerUp();
             }, { passive: true });
 
-            sendBtn.addEventListener('contextmenu', function(e) {
-                e.preventDefault();
+            window.addEventListener('mouseup', function() {
+                if (window.__msbHoldFingerDown || isHoldingRecord) handleFingerUp();
             });
+
+            document.addEventListener('visibilitychange', function() {
+                if (document.hidden && (window.__msbHoldFingerDown || isHoldingRecord)) {
+                    handleFingerUp();
+                }
+            });
+
+            sendBtn.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+            sendBtn.addEventListener('selectstart', function(e) { e.preventDefault(); });
 
             capsule.appendChild(sendBtn);
             syncSendOrMicButton();
         }
+
 
         textInput.addEventListener('focus', function() {
             toggleTgEmojiDrawer(false);
