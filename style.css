@@ -5824,4 +5824,7 @@ body.theme-sunset .msb-owner-big-avatar { border-color: #fcd34d !important; }
 #msb-voice-rec-bar {
     display: none !important;
 }
+.tg-inside-send-btn.is-mic-mode {
+    touch-action: none !important;
+}
 

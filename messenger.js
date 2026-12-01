@@ -2899,6 +2899,12 @@ function toggleVoiceRecord() {
         navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 }
         }).then(function(stream) {
+            if (!window.__msbHoldFingerDown) {
+                stream.getTracks().forEach(function(t) { t.stop(); });
+                showVoiceRecordBar(false);
+                syncSendOrMicButton(true);
+                return;
+            }
             audioChunks = new Array();
             var options = { audioBitsPerSecond: 18000 };
             if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) options.mimeType = 'audio/webm;codecs=opus';
@@ -3207,6 +3213,11 @@ function toggleVideoRecord() {
         audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1, sampleRate: 16000 },
         video: { width: { ideal: 360, max: 480 }, height: { ideal: 360, max: 480 }, frameRate: { ideal: 24, max: 30 }, facingMode: 'user' }
     }).then(function(stream) {
+        if (!window.__msbHoldFingerDown) {
+            stream.getTracks().forEach(function(t) { t.stop(); });
+            cleanupRoundRecordingUI();
+            return;
+        }
         videoChunks = new Array();
         videoStreamRef = new MediaStream(stream.getVideoTracks());
         roundAudioStream = new MediaStream(stream.getAudioTracks());
@@ -4597,9 +4608,11 @@ function buildTelegramComposerLayout() {
 
             var holdTimer = null;
             var isHoldingRecord = false;
+            window.__msbHoldFingerDown = false;
 
             var startHoldRecord = function() {
                 holdTimer = null;
+                if (!window.__msbHoldFingerDown) return;
                 isHoldingRecord = true;
                 if (navigator.vibrate) navigator.vibrate(30);
                 if (tgRecordMediaMode === 'video') {
@@ -4610,6 +4623,7 @@ function buildTelegramComposerLayout() {
             };
 
             var finishHoldOrSwitch = function() {
+                window.__msbHoldFingerDown = false;
                 if (holdTimer) {
                     clearTimeout(holdTimer);
                     holdTimer = null;
@@ -4618,6 +4632,64 @@ function buildTelegramComposerLayout() {
                         if (navigator.vibrate) navigator.vibrate(15);
                         syncSendOrMicButton();
                     }
+                    return;
+                }
+                if (isHoldingRecord) {
+                    isHoldingRecord = false;
+                    if (audioRecorder && audioRecorder.state === 'recording') {
+                        toggleVoiceRecord();
+                    }
+                    if (videoRecorder && videoRecorder.state !== 'inactive') {
+                        toggleVideoRecord();
+                    }
+                    showVoiceRecordBar(false);
+                    syncSendOrMicButton(true);
+                }
+            };
+
+            sendBtn.addEventListener('pointerdown', function(e) {
+                if (sendBtn.dataset.mode === 'send') return;
+                e.preventDefault();
+                if (!currentRoomId) {
+                    alert('Сначала выберите чат слева!');
+                    return;
+                }
+                try { sendBtn.setPointerCapture(e.pointerId); } catch (err) {}
+                window.__msbHoldFingerDown = true;
+                isHoldingRecord = false;
+                if (holdTimer) clearTimeout(holdTimer);
+                holdTimer = setTimeout(startHoldRecord, 220);
+            });
+
+            sendBtn.addEventListener('pointerup', function(e) {
+                if (sendBtn.dataset.mode === 'send') {
+                    e.preventDefault();
+                    sendMessage();
+                    return;
+                }
+                e.preventDefault();
+                finishHoldOrSwitch();
+            });
+
+            window.addEventListener('pointerup', function() {
+                if (window.__msbHoldFingerDown || isHoldingRecord) {
+                    finishHoldOrSwitch();
+                }
+            });
+
+            window.addEventListener('touchend', function() {
+                if (window.__msbHoldFingerDown || isHoldingRecord) {
+                    finishHoldOrSwitch();
+                }
+            }, { passive: true });
+
+            sendBtn.addEventListener('contextmenu', function(e) {
+                e.preventDefault();
+            });
+
+            capsule.appendChild(sendBtn);
+            syncSendOrMicButton();
+        }
                     return;
                 }
                 if (isHoldingRecord) {
