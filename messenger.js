@@ -720,9 +720,10 @@ function openUserProfileModal() {
             'style="width:76px;height:76px;border-radius:50%;margin:0 auto 10px;font-size:22px;" ',
             'onclick="openAvatarInViewer(this, chatUser)"></div>',
             '<div id="profile-modal-name" class="msb-themed-subname"></div>',
+            '<input type="file" id="my-avatar-input" accept="image/*" style="display:none;" onchange="uploadMyAvatar(this)">',
             '<button type="button" class="msb-themed-btn" style="margin-bottom:10px;" ',
-            'onclick="var inp=document.getElementById(\'my-avatar-input\'); if(inp) inp.click();">',
-            '📷 Поменять аватар',
+            'onclick="var inp=document.getElementById(\'my-avatar-input\'); if(inp){ inp.value=\'\'; inp.click(); }">',
+            '📷 Поменять аватарку/фото',
             '</button>',
             '<button type="button" id="msb-profile-dl-apk-btn" class="msb-themed-btn-alt" style="margin-bottom:10px;" ',
             'onclick="downloadMsbApkDirect()">',
@@ -851,9 +852,15 @@ function openWorkNewWindow() {
     workModal.style.display = 'flex';
 }
 
+var msbOpenedWorkFromSpace = false;
+
 function closeWorkNewWindow() {
     var workModal = document.getElementById('msb-work-window-modal');
     if (workModal) workModal.style.display = 'none';
+    if (msbOpenedWorkFromSpace) {
+        msbOpenedWorkFromSpace = false;
+        openSystemDirectoryModal();
+    }
 }
 
 
@@ -1407,20 +1414,24 @@ function uploadMyAvatar(inputEl) {
             ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 140, 140);
             var dataUrl = canvas.toDataURL('image/jpeg', 0.7);
             saveAvatarToLocalMem(chatUser, String(dataUrl.length), dataUrl);
+            renderAvatarElement(document.getElementById('my-avatar'), chatUser, dataUrl);
+            var profAv = document.getElementById('profile-modal-avatar');
+            if (profAv) renderAvatarElement(profAv, chatUser, dataUrl);
+            var legAv = document.getElementById('my-avatar-legacy');
+            if (legAv) renderAvatarElement(legAv, chatUser, dataUrl);
+
             fetch('/api/user/avatar', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ user: chatUser, avatar: dataUrl })
             }).then(function() {
-                renderAvatarElement(document.getElementById('my-avatar'), chatUser, dataUrl);
-                var legAv = document.getElementById('my-avatar-legacy');
-                if (legAv) renderAvatarElement(legAv, chatUser, dataUrl);
                 loadFriendsAndRequests(true);
-            });
+            }).catch(function() {});
         };
         img.src = e.target.result;
     };
     reader.readAsDataURL(file);
+    inputEl.value = '';
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -1775,8 +1786,8 @@ function flyShipToPlanetAndOpen(planetWrapEl, onLandedCallback) {
     var startX = stageRect.width * 0.5;
     var startY = stageRect.height - 14;
     var flightStartTs = performance.now();
-    var totalDurationMs = 9500;
-    var approachMs = 6600;
+    var totalDurationMs = 5000;
+    var approachMs = 3500;
 
     if (statusBanner) {
         statusBanner.textContent = '🚀 Курс задан! Подлёт к планете...';
@@ -1949,6 +1960,7 @@ function revealSpaceInfoPlanetView() {
 }
 
 function landOnWorkPlanet() {
+    msbOpenedWorkFromSpace = true;
     closeSystemDirectoryModal();
     if (typeof openWorkNewWindow === 'function') {
         openWorkNewWindow();
@@ -1956,6 +1968,15 @@ function landOnWorkPlanet() {
 }
 window.landOnWorkPlanet = landOnWorkPlanet;
 
+function handleSpaceTopCloseBtn() {
+    var spaceView = document.getElementById('msb-space-stage-view');
+    if (spaceView && spaceView.style.display === 'none') {
+        backToSpacePlanetsView();
+        return;
+    }
+    closeSystemDirectoryModal();
+}
+window.handleSpaceTopCloseBtn = handleSpaceTopCloseBtn;
 
 function backToSpacePlanetsView() {
     msbShipIsFlying = false;
@@ -2009,60 +2030,20 @@ function openSystemDirectoryModal() {
 
         modal.innerHTML = [
             '<canvas id="msb-matrix-canvas" class="msb-space-matrix-bg-canvas"></canvas>',
-            '<button type="button" class="msb-space-close-btn" onclick="closeSystemDirectoryModal()">✖ Закрыть</button>',
-
-            '<div id="msb-space-stage-view" class="msb-space-stage">',
-            '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
-            '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
-            '    <div class="msb-planet-orbit-item planet-left" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Неизведанная планета\'); })">',
-            '      <div class="msb-real-planet real-mars">',
-            '        <span class="real-planet-tex"></span>',
-            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '    </div>',
-            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Дальняя планета\'); })">',
-            '      <div class="msb-real-planet real-saturn">',
-            '        <span class="real-planet-tex"></span>',
-            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '    </div>',
-            '    <div class="msb-planet-orbit-item planet-info-msb" onclick="flyShipToPlanetAndOpen(this, revealSpaceInfoPlanetView)">',
-            '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
-            '      <span class="msb-info-planet-label">Информация МСБ-55115</span>',
-            '    </div>',
-            '    <div class="msb-planet-orbit-item planet-work-user" onclick="flyShipToPlanetAndOpen(this, landOnWorkPlanet)">',
-            '      <div class="msb-real-planet real-work-gold">',
-            '        <span class="real-planet-tex"></span>',
-            '        <span class="p-crater cr1"></span><span class="p-crater cr2"></span><span class="p-crater cr3"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '      <span class="msb-work-planet-label">Работа</span>',
-            '    </div>',
-            '    <div class="msb-planet-main-wrap" onclick="flyShipToPlanetAndOpen(this, revealSystemDirectoryList)">',
-            '      <div class="msb-real-planet real-earth-msb">',
-            '        <span class="real-earth-surface"></span>',
-            '        <span class="real-earth-clouds"></span>',
-            '        <span class="real-earth-atmosphere"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '      <div class="msb-planet-label">МСБ-55115</div>',
-            '    </div>',
-            '    <div id="msb-cosmos-spaceship" class="msb-cosmos-spaceship" style="opacity:0;">',
-            '      <span class="msb-ship-body">🚀</span>',
-            '      <span class="msb-ship-flame"></span>',
-            '    </div>',
-            '  </div>',
-            '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
-            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
-            '</div>',
-
+            '<button type="button" class="msb-space-close-btn" onclick="handleSpaceTopCloseBtn()">✖ Закрыть</button>',
+...
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
             '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="closeSystemDirectoryModal()">&times;</button>',
+            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
+            '  </h3>',
+...
+            '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
+            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
+            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
+            '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
+            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
             '  </h3>',
             '  <div class="msb-sys-search-wrap">',
             '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
