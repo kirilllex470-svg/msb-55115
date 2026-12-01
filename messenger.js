@@ -5704,12 +5704,16 @@ function msbEnsureStreamStyles() {
     '.real-stream-crimson { width: 68px; height: 68px; background: #881337; box-shadow: 0 0 24px rgba(244,63,94,0.7), inset 0 0 12px rgba(254,205,211,0.8); }',
     '.real-stream-crimson .real-planet-tex { position: absolute; inset: 0; width: 200%; background: radial-gradient(circle at 30% 30%, #fb7185, #e11d48 55%, #4c0519); animation: msbSurfaceRotate 14s linear infinite; }',
     '.msb-stream-planet-label { padding: 3px 10px; border-radius: 999px; background: rgba(136,19,55,0.92); border: 1.5px solid #fb7185; color: #ffe4e6; font-size: 11px; font-weight: 800; }',
-    '.msb-sroom-box { width: 94%; max-width: 820px; background: var(--panel, #1e293b); border: 2px solid var(--accent, #22c55e); border-radius: 18px; padding: 18px; color: #f8fafc; display: flex; flex-direction: column; gap: 12px; max-height: 92vh; overflow-y: auto; }',
-    '.msb-sroom-video { width: 100%; max-height: 54vh; background: #000; border-radius: 12px; border: 1px solid #334155; object-fit: contain; }',
+    '.msb-sroom-box { width: 100%; height: 100%; max-width: 100%; max-height: 100%; background: var(--bg, #090d16); border: none; border-radius: 0; padding: 10px; color: #f8fafc; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }',
+    '.msb-sroom-video-wrap { position: relative; flex: 1 1 auto; width: 100%; min-height: 62vh; background: #000; border-radius: 12px; border: 1px solid #334155; overflow: hidden; display: flex; align-items: center; justify-content: center; }',
+    '.msb-sroom-video { width: 100%; height: 100%; max-height: none; background: #000; object-fit: contain; display: block; }',
+    '.msb-sroom-fs-btn { position: absolute; right: 10px; bottom: 10px; z-index: 25; padding: 8px 13px; border-radius: 10px; background: rgba(15,23,42,0.85); border: 1.5px solid #38bdf8; color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; }',
+    '.msb-sroom-video-wrap.is-full { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important; z-index: 299000 !important; border-radius: 0 !important; border: none !important; }',
     '.msb-sroom-list-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: rgba(15,23,42,0.8); border: 1px solid rgba(56,189,248,0.3); }'
   ].join('\n');
   document.head.appendChild(st);
 }
+
 
 function sendMsbStreamWS(payload) {
   if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
@@ -5860,27 +5864,45 @@ function ensureMsbStreamRoomModal() {
   m.id = 'msb-sroom-active-modal';
   m.className = 'custom-modal-overlay';
   m.style.zIndex = '239000';
+  m.style.padding = '0';
   m.innerHTML = [
     '<div class="msb-sroom-box">',
-    '  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">',
-    '    <div>',
-    '      <h3 id="msb-sroom-active-title" style="margin:0; color:#38bdf8;">🎥 Стрим</h3>',
-    '      <div id="msb-sroom-active-sub" style="font-size:12px; color:#94a3b8;"></div>',
+    '  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; flex-shrink:0;">',
+    '    <div style="min-width:0; flex:1;">',
+    '      <h3 id="msb-sroom-active-title" style="margin:0; color:#38bdf8; font-size:16px;">🎥 Стрим</h3>',
+    '      <div id="msb-sroom-active-sub" style="font-size:11px; color:#94a3b8;"></div>',
     '    </div>',
-    '    <div style="display:flex; gap:8px; flex-wrap:wrap;">',
-    '      <button type="button" id="msb-sroom-share-btn" class="msb-dir-act-btn add" onclick="toggleStreamRoomScreenShare()">🖥 Транслировать экран</button>',
-    '      <button type="button" id="msb-sroom-close-all-btn" class="msb-work-close-btn" style="display:none; background:#b91c1c;" onclick="deleteMsbStreamRoom()">🗑 Закрыть эфир</button>',
+    '    <div style="display:flex; gap:6px; flex-wrap:wrap;">',
+    '      <button type="button" id="msb-sroom-share-btn" class="msb-dir-act-btn add" onclick="toggleStreamRoomScreenShare()">🖥 Экран</button>',
+    '      <button type="button" id="msb-sroom-close-all-btn" class="msb-work-close-btn" style="display:none; background:#b91c1c;" onclick="deleteMsbStreamRoom()">🗑 Закрыть</button>',
     '      <button type="button" class="msb-work-close-btn" onclick="leaveMsbStreamRoom()">Выйти</button>',
     '    </div>',
     '  </div>',
-    '  <video id="msb-sroom-player" class="msb-sroom-video" autoplay playsinline controls></video>',
-    '  <div id="msb-sroom-status-bar" style="font-size:13px; color:#facc15; font-weight:700;">Ожидание трансляции экрана...</div>',
-    '  <div id="msb-sroom-viewers-bar" style="font-size:12px; color:#cbd5e1;"></div>',
+    '  <div id="msb-sroom-video-wrap" class="msb-sroom-video-wrap">',
+    '    <video id="msb-sroom-player" class="msb-sroom-video" autoplay playsinline></video>',
+    '    <button type="button" id="msb-sroom-fs-btn" class="msb-sroom-fs-btn" onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>',
+    '  </div>',
+    '  <div id="msb-sroom-status-bar" style="font-size:12px; color:#facc15; font-weight:700; flex-shrink:0;">Ожидание трансляции экрана...</div>',
+    '  <div id="msb-sroom-viewers-bar" style="font-size:11px; color:#cbd5e1; flex-shrink:0;"></div>',
     '</div>'
   ].join('');
   document.body.appendChild(m);
   return m;
 }
+
+window.toggleMsbStreamFullscreen = function () {
+  var wrap = document.getElementById('msb-sroom-video-wrap');
+  var btn = document.getElementById('msb-sroom-fs-btn');
+  if (!wrap) return;
+  var goFull = !wrap.classList.contains('is-full');
+  wrap.classList.toggle('is-full', goFull);
+  if (btn) btn.textContent = goFull ? '✖ Свернуть' : '⛶ На весь экран';
+  try {
+    if (goFull && wrap.requestFullscreen) wrap.requestFullscreen().catch(function () {});
+    else if (!goFull && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+  } catch (e) {}
+};
+
 
 window.joinMsbStreamRoom = function (roomId) {
   var me = getActiveChatIdentity();
