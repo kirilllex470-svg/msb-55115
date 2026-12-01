@@ -2828,7 +2828,11 @@ function formatVoiceSec(sec) {
     return m + ':' + String(s).padStart(2, '0');
 }
 
-function showVoiceRecordBar(show) {
+var voiceRecPaused = false;
+var voiceRecAccMs = 0;
+var tgRecLockedOrPaused = false;
+
+function showInlineComposerRecordUI(show) {
     var capsule = document.getElementById('tg-capsule-wrap');
     var tInput = document.getElementById('text-input');
     var smileBtn = document.getElementById('tg-smile-btn');
@@ -2842,20 +2846,111 @@ function showVoiceRecordBar(show) {
         inlineRec.id = 'tg-inline-voice-timer';
         inlineRec.className = 'tg-inline-voice-timer';
         inlineRec.innerHTML =
-            '<span class="voice-rec-dot"></span>' +
-            '<span id="voice-rec-clock" class="voice-rec-clock">0:00</span>' +
-            '<span class="tg-inline-rec-hint">Отпустите для отправки</span>';
+            '<div class="tg-rec-left-time">' +
+                '<span id="tg-rec-live-dot" class="voice-rec-dot"></span>' +
+                '<span id="voice-rec-clock" class="voice-rec-clock">0:00</span>' +
+            '</div>' +
+            '<button type="button" id="tg-rec-center-cancel" class="tg-rec-center-cancel">Отмена</button>' +
+            '<span class="tg-rec-right-spacer"></span>';
         if (sendBtn) {
             capsule.insertBefore(inlineRec, sendBtn);
         } else {
             capsule.appendChild(inlineRec);
         }
+        document.getElementById('tg-rec-center-cancel').onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelActiveMediaRecording();
+        };
+    }
+
+    var floatDock = document.getElementById('tg-above-send-dock');
+    if (!floatDock && capsule.parentElement) {
+        capsule.parentElement.style.position = 'relative';
+        floatDock = document.createElement('div');
+        floatDock.id = 'tg-above-send-dock';
+        floatDock.className = 'tg-above-send-dock';
+        floatDock.innerHTML =
+            '<button type="button" id="tg-above-pause-btn" class="tg-above-pause-btn" title="Пауза / Продолжить">⏸</button>';
+        capsule.parentElement.appendChild(floatDock);
+
+        document.getElementById('tg-above-pause-btn').onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleActiveRecordingPause();
+        };
     }
 
     inlineRec.style.display = show ? 'flex' : 'none';
+    if (floatDock) floatDock.style.display = show ? 'flex' : 'none';
     if (tInput) tInput.style.display = show ? 'none' : 'block';
     if (smileBtn) smileBtn.style.display = show ? 'none' : 'flex';
     if (plusBtn) plusBtn.style.display = show ? 'none' : (msbToolbarExpanded ? 'none' : 'flex');
+
+    if (!show) {
+        tgRecLockedOrPaused = false;
+        voiceRecPaused = false;
+        voiceRecAccMs = 0;
+        var pBtn = document.getElementById('tg-above-pause-btn');
+        if (pBtn) {
+            pBtn.textContent = '⏸';
+            pBtn.classList.remove('is-paused');
+        }
+        var dot = document.getElementById('tg-rec-live-dot');
+        if (dot) dot.classList.remove('paused');
+    }
+}
+
+function showVoiceRecordBar(show) {
+    showInlineComposerRecordUI(show);
+}
+
+function cancelActiveMediaRecording() {
+    window.__msbHoldFingerDown = false;
+    tgRecLockedOrPaused = false;
+    if (audioRecorder && audioRecorder.state !== 'inactive') {
+        cancelVoiceRecord();
+    }
+    if (videoRecorder && videoRecorder.state !== 'inactive') {
+        discardRoundRecording();
+    }
+    showInlineComposerRecordUI(false);
+    syncSendOrMicButton(true);
+}
+
+function toggleActiveRecordingPause() {
+    var pBtn = document.getElementById('tg-above-pause-btn');
+    var dot = document.getElementById('tg-rec-live-dot');
+    tgRecLockedOrPaused = true;
+
+    if (audioRecorder && audioRecorder.state !== 'inactive') {
+        if (audioRecorder.state === 'recording') {
+            try { audioRecorder.pause(); } catch (e) {}
+            voiceRecAccMs += (Date.now() - voiceRecStartTs);
+            voiceRecPaused = true;
+            if (pBtn) { pBtn.textContent = '▶️'; pBtn.classList.add('is-paused'); }
+            if (dot) dot.classList.add('paused');
+        } else if (audioRecorder.state === 'paused') {
+            try { audioRecorder.resume(); } catch (e) {}
+            voiceRecStartTs = Date.now();
+            voiceRecPaused = false;
+            if (pBtn) { pBtn.textContent = '⏸'; pBtn.classList.remove('is-paused'); }
+            if (dot) dot.classList.remove('paused');
+        }
+        syncSendOrMicButton();
+        return;
+    }
+
+    if (videoRecorder && videoRecorder.state !== 'inactive') {
+        toggleRoundPausePlay();
+        var isVidPaused = roundRecPaused;
+        if (pBtn) {
+            pBtn.textContent = isVidPaused ? '▶️' : '⏸';
+            pBtn.classList.toggle('is-paused', isVidPaused);
+        }
+        if (dot) dot.classList.toggle('paused', isVidPaused);
+        syncSendOrMicButton();
+    }
 }
 
 function cancelVoiceRecord() {
@@ -2881,8 +2976,9 @@ function toggleVoiceRecord() {
     if (!currentRoomId) return alert('Сначала выберите чат слева!');
     var btn = document.getElementById('voice-btn');
 
-    if (audioRecorder && audioRecorder.state === 'recording') {
-        voiceRecDurationSec = Math.max(1, Math.round((Date.now() - voiceRecStartTs) / 1000));
+    if (audioRecorder && audioRecorder.state !== 'inactive') {
+        var totalRecMs = voiceRecAccMs + (voiceRecPaused ? 0 : (Date.now() - voiceRecStartTs));
+        voiceRecDurationSec = Math.max(1, Math.round(totalRecMs / 1000));
         if (voiceRecTimer) {
             clearInterval(voiceRecTimer);
             voiceRecTimer = null;
@@ -2941,6 +3037,8 @@ function toggleVoiceRecord() {
             };
 
             voiceRecStartTs = Date.now();
+            voiceRecAccMs = 0;
+            voiceRecPaused = false;
             voiceRecDurationSec = 0;
             showVoiceRecordBar(true);
             var clockEl = document.getElementById('voice-rec-clock');
@@ -2948,11 +3046,14 @@ function toggleVoiceRecord() {
 
             if (voiceRecTimer) clearInterval(voiceRecTimer);
             voiceRecTimer = setInterval(function() {
-                var sec = Math.floor((Date.now() - voiceRecStartTs) / 1000);
+                if (voiceRecPaused) return;
+                var curMs = voiceRecAccMs + (Date.now() - voiceRecStartTs);
+                var sec = Math.floor(curMs / 1000);
                 voiceRecDurationSec = sec;
                 var cEl = document.getElementById('voice-rec-clock');
                 if (cEl) cEl.textContent = formatVoiceSec(sec);
             }, 250);
+
 
             audioRecorder.start(400);
             if (btn) {
@@ -3225,6 +3326,7 @@ function toggleVideoRecord() {
         var st = ensureRoundVideoStage();
         st.classList.add('mode-rec', 'is-hold-mode');
         st.style.display = 'block';
+        showInlineComposerRecordUI(true);
 
         var pp = document.getElementById('msb-round-pause-play');
         if (pp) pp.textContent = '⏸';
@@ -3267,6 +3369,8 @@ function toggleVideoRecord() {
                 var totMs = roundRecAccMs + (Date.now() - roundRecSegTs);
                 var elap = totMs / 1000;
                 setRoundRingProgress(elap / MAX_ROUND_SEC, elap, true);
+                var inlineClock = document.getElementById('voice-rec-clock');
+                if (inlineClock) inlineClock.textContent = formatVoiceSec(Math.floor(elap));
                 if (elap >= MAX_ROUND_SEC && videoRecorder && videoRecorder.state !== 'inactive') {
                     toggleVideoRecord();
                     return;
@@ -4458,7 +4562,7 @@ function syncSendOrMicButton(forceStopUi) {
     if (!sendBtn || !tInput) return;
 
     var hasText = tInput.value.trim().length > 0;
-    var isRecAudio = !forceStopUi && Boolean(audioRecorder && audioRecorder.state === 'recording');
+    var isRecAudio = !forceStopUi && Boolean(audioRecorder && audioRecorder.state !== 'inactive');
     var isRecVideo = !forceStopUi && Boolean(videoRecorder && videoRecorder.state !== 'inactive');
     var isRecAny = isRecAudio || isRecVideo;
 
@@ -4473,8 +4577,8 @@ function syncSendOrMicButton(forceStopUi) {
         sendBtn.classList.add('is-mic-mode');
         sendBtn.classList.toggle('recording', isRecAny);
         if (isRecAny) {
-            sendBtn.textContent = '🛑';
-            sendBtn.title = 'Отпустите для отправки';
+            sendBtn.textContent = tgRecLockedOrPaused ? '➤' : '🛑';
+            sendBtn.title = tgRecLockedOrPaused ? 'Отправить запись' : 'Отпустите для отправки';
         } else if (tgRecordMediaMode === 'video') {
             sendBtn.textContent = '🎥';
             sendBtn.title = 'Нажмите для смены на голос / Зажмите для кружка';
@@ -4639,7 +4743,7 @@ function buildTelegramComposerLayout() {
                 }
                 if (releaseGuardTimer) clearInterval(releaseGuardTimer);
                 releaseGuardTimer = setInterval(function() {
-                    if (!window.__msbHoldFingerDown) {
+                    if (!window.__msbHoldFingerDown && !tgRecLockedOrPaused) {
                         forceStopActiveRecordings();
                     }
                 }, 90);
@@ -4657,17 +4761,27 @@ function buildTelegramComposerLayout() {
                     }
                     return;
                 }
+                if (tgRecLockedOrPaused) {
+                    isHoldingRecord = false;
+                    return;
+                }
                 if (isHoldingRecord ||
-                    (audioRecorder && audioRecorder.state === 'recording') ||
+                    (audioRecorder && audioRecorder.state !== 'inactive') ||
                     (videoRecorder && videoRecorder.state !== 'inactive')) {
                     forceStopActiveRecordings();
                 }
             };
 
+
             var handleFingerDown = function(e) {
                 if (sendBtn.dataset.mode === 'send') return;
                 if (e.cancelable) e.preventDefault();
                 e.stopPropagation();
+                if (tgRecLockedOrPaused) {
+                    forceStopActiveRecordings();
+                    return;
+                }
+
                 if (!currentRoomId) {
                     alert('Сначала выберите чат слева!');
                     return;
