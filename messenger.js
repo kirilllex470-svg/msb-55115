@@ -4608,6 +4608,7 @@ function buildTelegramComposerLayout() {
             var holdTimer = null;
             var isHoldingRecord = false;
             var releaseGuardTimer = null;
+            var lastTouchEventTs = 0;
             window.__msbHoldFingerDown = false;
 
             var forceStopActiveRecordings = function() {
@@ -4630,7 +4631,7 @@ function buildTelegramComposerLayout() {
                 holdTimer = null;
                 if (!window.__msbHoldFingerDown) return;
                 isHoldingRecord = true;
-                if (navigator.vibrate) navigator.vibrate(30);
+                if (navigator.vibrate) navigator.vibrate(25);
                 if (tgRecordMediaMode === 'video') {
                     if (!videoRecorder || videoRecorder.state === 'inactive') toggleVideoRecord();
                 } else {
@@ -4641,7 +4642,7 @@ function buildTelegramComposerLayout() {
                     if (!window.__msbHoldFingerDown) {
                         forceStopActiveRecordings();
                     }
-                }, 120);
+                }, 90);
             };
 
             var handleFingerUp = function() {
@@ -4666,24 +4667,30 @@ function buildTelegramComposerLayout() {
             var handleFingerDown = function(e) {
                 if (sendBtn.dataset.mode === 'send') return;
                 if (e.cancelable) e.preventDefault();
+                e.stopPropagation();
                 if (!currentRoomId) {
                     alert('Сначала выберите чат слева!');
                     return;
                 }
-                if (window.__msbHoldFingerDown) return;
+                // Сброс зависшего флага от предыдущего касания
+                if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
                 window.__msbHoldFingerDown = true;
                 isHoldingRecord = false;
-                if (holdTimer) clearTimeout(holdTimer);
-                holdTimer = setTimeout(startHoldRecord, 220);
+                holdTimer = setTimeout(startHoldRecord, 150);
             };
 
-            sendBtn.addEventListener('touchstart', handleFingerDown, { passive: false });
+            sendBtn.addEventListener('touchstart', function(e) {
+                lastTouchEventTs = Date.now();
+                handleFingerDown(e);
+            }, { passive: false });
+
             sendBtn.addEventListener('mousedown', function(e) {
-                if ('ontouchstart' in window) return;
+                if (Date.now() - lastTouchEventTs < 600) return;
                 handleFingerDown(e);
             });
 
             sendBtn.addEventListener('touchend', function(e) {
+                lastTouchEventTs = Date.now();
                 if (sendBtn.dataset.mode === 'send') {
                     if (e.cancelable) e.preventDefault();
                     sendMessage();
@@ -4699,6 +4706,7 @@ function buildTelegramComposerLayout() {
                     sendMessage();
                 }
             });
+
 
             window.addEventListener('touchend', function() {
                 if (window.__msbHoldFingerDown || isHoldingRecord) handleFingerUp();
