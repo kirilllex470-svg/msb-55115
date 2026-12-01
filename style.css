@@ -5926,4 +5926,95 @@ body.theme-sunset .msb-owner-big-avatar { border-color: #fcd34d !important; }
 #msb-round-stage .msb-round-time-pill {
     display: none !important;
 }
+/* === ПАНЕЛЬ ЗАПИСИ: ВРЕМЯ СЛЕВА, ОТМЕНА ПО ЦЕНТРУ, ПАУЗА И СТОП СПРАВА === */
+.tg-inline-voice-timer {
+    display: none;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    height: 38px !important;
+    padding: 0 2px 0 8px !important;
+    box-sizing: border-box !important;
+    user-select: none;
+}
+
+.tg-rec-left-time {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 6px;
+    min-width: 68px;
+    flex-shrink: 0;
+}
+
+.tg-rec-center-cancel {
+    background: rgba(239, 68, 68, 0.16) !important;
+    border: 1px solid rgba(248, 113, 113, 0.45) !important;
+    border-radius: 999px !important;
+    color: #fca5a5 !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    padding: 5px 14px !important;
+    cursor: pointer;
+    margin: 0 auto !important;
+    flex-shrink: 0;
+}
+
+.tg-rec-center-cancel:active {
+    transform: scale(0.93);
+    background: rgba(239, 68, 68, 0.35) !important;
+}
+
+.tg-rec-right-btns {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.tg-inline-ctrl-btn {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    border-radius: 50% !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.28) !important;
+    color: #ffffff !important;
+    font-size: 15px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.tg-inline-ctrl-btn.pause {
+    background: linear-gradient(135deg, #d97706, #92400e) !important;
+    border-color: #fcd34d !important;
+}
+
+.tg-inline-ctrl-btn.pause.is-paused {
+    background: linear-gradient(135deg, #0284c7, #1e3a8a) !important;
+    border-color: #7dd3fc !important;
+}
+
+.tg-inline-ctrl-btn.send {
+    background: linear-gradient(135deg, #16a34a, #0f5132) !important;
+    border-color: #4ade80 !important;
+}
+
+body.theme-rocket .tg-inline-ctrl-btn.send {
+    background: linear-gradient(135deg, #ea580c, #7c2d12) !important;
+    border-color: #fb923c !important;
+}
+
+body.theme-cosmic .tg-inline-ctrl-btn.send {
+    background: linear-gradient(135deg, #7c3aed, #312e81) !important;
+    border-color: #c084fc !important;
+}
+
+.tg-above-send-dock {
+    display: none !important;
+}
 
