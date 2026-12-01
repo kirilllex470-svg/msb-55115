@@ -1595,6 +1595,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         tInput.addEventListener('input', function() {
             if (!isImeComposing) syncTextareaHeight();
+            syncSendOrMicButton();
             if (!currentRoomId) return;
 
             var hasVal = tInput.value.trim().length > 0;
@@ -2797,6 +2798,7 @@ function sendMessage() {
     textInput.value = '';
     textInput.style.height = '36px';
     lastKnownScrollH = 36;
+    syncSendOrMicButton();
     if (stopTypingDebounce) clearTimeout(stopTypingDebounce);
 
 
@@ -2858,10 +2860,11 @@ function cancelVoiceRecord() {
     }
     showVoiceRecordBar(false);
     var btn = document.getElementById('voice-btn');
-    if (btn) {
-        btn.classList.remove('recording');
-        btn.textContent = '🎙️';
-    }
+        if (btn) {
+            btn.classList.remove('recording');
+            btn.textContent = '🎙️';
+        }
+        syncSendOrMicButton();
     if (audioRecorder && audioRecorder.state === 'recording') {
         try { audioRecorder.stop(); } catch (e) {}
     }
@@ -4424,6 +4427,28 @@ var TG_EMOJI_CATEGORIES = [
     }
 ];
 
+function syncSendOrMicButton() {
+    var sendBtn = document.getElementById('send-btn');
+    var tInput = document.getElementById('text-input');
+    if (!sendBtn || !tInput) return;
+
+    var hasText = tInput.value.trim().length > 0;
+    var isRecVoice = Boolean(audioRecorder && audioRecorder.state === 'recording');
+
+    if (hasText) {
+        sendBtn.textContent = '➤';
+        sendBtn.title = 'Отправить';
+        sendBtn.dataset.mode = 'send';
+        sendBtn.classList.remove('is-mic-mode', 'recording');
+    } else {
+        sendBtn.textContent = isRecVoice ? '🛑' : '🎙️';
+        sendBtn.title = isRecVoice ? 'Остановить и отправить голосовое' : 'Записать голосовое сообщение';
+        sendBtn.dataset.mode = 'mic';
+        sendBtn.classList.add('is-mic-mode');
+        sendBtn.classList.toggle('recording', isRecVoice);
+    }
+}
+
 function buildTelegramComposerLayout() {
     if (document.getElementById('tg-capsule-wrap')) return;
     var inputContainer = document.querySelector('#messenger-modal .input-container');
@@ -4544,10 +4569,17 @@ function buildTelegramComposerLayout() {
         capsule.appendChild(plusBtn);
 
         if (sendBtn) {
-            sendBtn.textContent = '➤';
-            sendBtn.title = 'Отправить';
             sendBtn.classList.add('tg-inside-send-btn');
+            sendBtn.onclick = function(e) {
+                e.preventDefault();
+                if (sendBtn.dataset.mode === 'mic') {
+                    toggleVoiceRecord();
+                } else {
+                    sendMessage();
+                }
+            };
             capsule.appendChild(sendBtn);
+            syncSendOrMicButton();
         }
 
         textInput.addEventListener('focus', function() {
