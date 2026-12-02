@@ -5715,27 +5715,33 @@ function msbEnsureStreamStyles() {
     '.msb-stream-planet-label { padding: 3px 10px; border-radius: 999px;' +
     '  background: rgba(136,19,55,0.92); border: 1.5px solid #fb7185;' +
     '  color: #ffe4e6; font-size: 11px; font-weight: 800; }\n' +
-    '#msb-sroom-active-modal { padding: 0 !important; margin: 0 !important; }\n' +
-    '.msb-sroom-box { width: 100%; height: 100%; background: #090d16; color: #f8fafc;' +
-    '  display: flex; flex-direction: column; padding: 8px; gap: 6px; box-sizing: border-box; }\n' +
-    '.msb-sroom-video-wrap { position: relative; flex: 1 1 auto; width: 100%;' +
-    '  min-height: 76vh; background: #000; border-radius: 10px; overflow: hidden; }\n' +
-    '#msb-sroom-player { position: absolute; inset: 0; width: 100% !important;' +
-    '  height: 100% !important; max-width: none !important; max-height: none !important;' +
-    '  object-fit: cover !important; background: #000; }\n' +
-    '.msb-sroom-fs-btn { position: absolute; right: 12px; bottom: 12px; z-index: 30;' +
-    '  padding: 9px 14px; border-radius: 12px; background: rgba(15,23,42,0.88);' +
-    '  border: 1.5px solid #38bdf8; color: #fff; font-size: 13px; font-weight: 800; cursor: pointer; }\n' +
+    '#msb-sroom-active-modal { padding: 0 !important; margin: 0 !important; width: 100vw !important; height: 100dvh !important; }\n' +
+    '.msb-sroom-box { width: 100%; height: 100%; background: #000; color: #f8fafc;' +
+    '  display: flex; flex-direction: column; padding: 6px; gap: 6px; box-sizing: border-box; overflow: hidden; }\n' +
+    '.msb-sroom-video-wrap { position: relative; flex: 1 1 0%; width: 100%; height: 100%;' +
+    '  min-height: 0; background: #000; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; }\n' +
+    '#msb-sroom-player, #msb-sroom-canvas-view { position: absolute; inset: 0; width: 100% !important;' +
+    '  height: 100% !important; max-width: 100% !important; max-height: 100% !important;' +
+    '  object-fit: contain !important; background: #000; }\n' +
+    '.msb-sroom-video-wrap.fit-fill #msb-sroom-player, .msb-sroom-video-wrap.fit-fill #msb-sroom-canvas-view {' +
+    '  object-fit: fill !important; }\n' +
+    '.msb-sroom-fs-btn { position: absolute; right: 10px; bottom: 10px; z-index: 30;' +
+    '  padding: 8px 12px; border-radius: 12px; background: rgba(15,23,42,0.82);' +
+    '  border: 1.5px solid #38bdf8; color: #fff; font-size: 12px; font-weight: 800; cursor: pointer; }\n' +
+    '.msb-sroom-fit-btn { position: absolute; left: 10px; bottom: 10px; z-index: 30;' +
+    '  padding: 8px 12px; border-radius: 12px; background: rgba(15,23,42,0.82);' +
+    '  border: 1.5px solid #22c55e; color: #fff; font-size: 12px; font-weight: 800; cursor: pointer; }\n' +
     '.msb-sroom-video-wrap.is-full { position: fixed !important; inset: 0 !important;' +
-    '  width: 100vw !important; height: 100vh !important; z-index: 299999 !important; border-radius: 0 !important; }\n' +
+    '  width: 100vw !important; height: 100dvh !important; z-index: 299999 !important; border-radius: 0 !important; }\n' +
     '.msb-sroom-list-item { display: flex; justify-content: space-between; align-items: center;' +
     '  gap: 10px; padding: 12px; border-radius: 12px; background: rgba(15,23,42,0.8);' +
     '  border: 1px solid rgba(56,189,248,0.3); }\n' +
-    '@media (orientation: landscape) {\n' +
-    '  .msb-sroom-box { padding: 2px 6px !important; gap: 2px !important; }\n' +
-    '  .msb-sroom-video-wrap { min-height: 85vh !important; }\n' +
-    '  #msb-sroom-active-sub, #msb-sroom-status-bar, #msb-sroom-viewers-bar { display: none !important; }\n' +
+    '@media (orientation: landscape) and (max-height: 600px) {\n' +
+    '  .msb-sroom-box { padding: 0 !important; gap: 0 !important; }\n' +
+    '  .msb-sroom-top-hdr, #msb-sroom-active-sub, #msb-sroom-status-bar, #msb-sroom-viewers-bar { display: none !important; }\n' +
+    '  .msb-sroom-video-wrap { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important; border-radius: 0 !important; z-index: 299990 !important; }\n' +
     '}';
+
   document.head.appendChild(st);
 }
 
@@ -5886,7 +5892,7 @@ function ensureMsbStreamRoomModal() {
   m.style.zIndex = '239000';
   m.innerHTML =
     '<div class="msb-sroom-box">' +
-    '  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; flex-shrink:0;">' +
+    '  <div class="msb-sroom-top-hdr" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; flex-shrink:0;">' +
     '    <div style="min-width:0; flex:1;">' +
     '      <h3 id="msb-sroom-active-title" style="margin:0; color:#38bdf8; font-size:16px;">🎥 Стрим</h3>' +
     '      <div id="msb-sroom-active-sub" style="font-size:11px; color:#94a3b8;"></div>' +
@@ -5898,8 +5904,9 @@ function ensureMsbStreamRoomModal() {
     '    </div>' +
     '  </div>' +
     '  <div id="msb-sroom-video-wrap" class="msb-sroom-video-wrap">' +
-    '    <video id="msb-sroom-player" autoplay playsinline style="display:none; object-fit:contain !important;"></video>' +
-    '    <img id="msb-sroom-canvas-view" alt="" style="display:none; position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; filter:contrast(1.06) saturate(1.04);" />' +
+    '    <video id="msb-sroom-player" autoplay playsinline style="display:none;"></video>' +
+    '    <img id="msb-sroom-canvas-view" alt="" style="display:none; filter:contrast(1.06) saturate(1.04);" />' +
+    '    <button type="button" id="msb-sroom-fit-btn" class="msb-sroom-fit-btn" onclick="toggleMsbStreamFitMode()">↔ Растянуть</button>' +
     '    <button type="button" id="msb-sroom-fs-btn" class="msb-sroom-fs-btn" onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>' +
     '  </div>' +
     '  <div id="msb-sroom-status-bar" style="font-size:12px; color:#facc15; font-weight:700; flex-shrink:0;">Ожидание трансляции экрана...</div>' +
@@ -5909,6 +5916,14 @@ function ensureMsbStreamRoomModal() {
   return m;
 }
 
+window.toggleMsbStreamFitMode = function () {
+  var wrap = document.getElementById('msb-sroom-video-wrap');
+  var btn = document.getElementById('msb-sroom-fit-btn');
+  if (!wrap) return;
+  var isFill = wrap.classList.toggle('fit-fill');
+  if (btn) btn.textContent = isFill ? '🖼 По пропорциям' : '↔ Растянуть';
+};
+
 window.toggleMsbStreamFullscreen = function () {
   var wrap = document.getElementById('msb-sroom-video-wrap');
   var btn = document.getElementById('msb-sroom-fs-btn');
@@ -5917,8 +5932,13 @@ window.toggleMsbStreamFullscreen = function () {
   wrap.classList.toggle('is-full', goFull);
   if (btn) btn.textContent = goFull ? '✖ Свернуть' : '⛶ На весь экран';
   try {
-    if (goFull && wrap.requestFullscreen) wrap.requestFullscreen().catch(function () {});
-    else if (!goFull && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+    if (goFull) {
+      if (wrap.requestFullscreen) wrap.requestFullscreen().catch(function () {});
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {});
+    } else {
+      if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+    }
   } catch (e) {}
 };
 
