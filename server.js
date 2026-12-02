@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v122 ';",
+    "const SHELL_CACHE = 'msb55115-shell-v125';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2837,8 +2837,8 @@ wss.on('connection', function(ws) {
                         participants: Object.values(r.viewers),
                         messages: r.messages || []
                     }));
-                    if (r.lastBinaryFrame && r.broadcaster) {
-                        try { ws.send(r.lastBinaryFrame, { binary: true }); } catch (e) {}
+                    if (r.lastFramePacket && r.broadcaster) {
+                        try { ws.send(r.lastFramePacket); } catch (e) {}
                     }
                     broadcastToStreamRoom(r.id, {
                         type: 'sroom_State',
@@ -2891,18 +2891,23 @@ wss.on('connection', function(ws) {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         r.broadcaster = '';
                         r.lastHeaderChunk = null;
-                        r.lastBinaryFrame = null;
+                        r.lastFramePacket = null;
                         broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
                         broadcastWS({ type: 'sroom_list_updated' });
                     }
                     return;
                 }
 
-                // Ретрансляция 1 потока ведущего сразу всем 20+ зрителям через сервер
                 if (msg.type === 'sroom_frame' || msg.type === 'sroom_audio') {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         const rawStr = (typeof message === 'string') ? message : message.toString();
-                        broadcastToStreamRoom(r.id, rawStr, ws, msg.type === 'sroom_frame');
+                        if (msg.type === 'sroom_frame') r.lastFramePacket = rawStr;
+                        wss.clients.forEach(function(cl) {
+                            if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
+                                if (cl.bufferedAmount > 1048576) return;
+                                try { cl.send(rawStr); } catch (e) {}
+                            }
+                        });
                     }
                     return;
                 }
