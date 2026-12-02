@@ -5716,14 +5716,24 @@ function msbEnsureStreamStyles() {
     '.msb-stream-planet-label { padding: 3px 10px; border-radius: 999px;',
     '  background: rgba(136,19,55,0.92); border: 1.5px solid #fb7185;',
     '  color: #ffe4e6; font-size: 11px; font-weight: 800; }',
-    '#msb-sroom-active-modal { position: fixed !important; inset: 0 !important;',
-    '  width: 100vw !important; height: 100dvh !important;',
-    '  padding: 0 !important; margin: 0 !important; background: #000 !important; }',
+    '#msb-sroom-create-modal, #msb-sroom-planet-modal {',
+    '  z-index: 265000 !important; overflow-y: auto !important;',
+    '  align-items: flex-start !important; padding: 16px 12px 40px !important; }',
+    '#msb-sroom-create-modal .login-box, #msb-sroom-planet-modal .modal-box {',
+    '  margin: auto !important; max-height: 88vh !important;',
+    '  overflow-y: auto !important; width: 100% !important; }',
+    '#msb-sroom-active-modal { position: fixed !important; top: 0 !important;',
+    '  left: 0 !important; right: 0 !important; bottom: 0 !important;',
+    '  width: 100% !important; height: 100% !important;',
+    '  z-index: 268000 !important; padding: 0 !important;',
+    '  margin: 0 !important; background: #000 !important; }',
     '.msb-sroom-box { width: 100%; height: 100%; background: #090d16;',
     '  color: #f8fafc; display: flex; flex-direction: column;',
-    '  padding: 6px; gap: 6px; box-sizing: border-box; overflow: hidden; }',
-    '.msb-sroom-video-wrap { position: relative; flex: 1 1 0%;',
-    '  width: 100%; height: 100%; min-height: 0; background: #000;',
+    '  padding: max(6px, env(safe-area-inset-top)) 6px ',
+    '           max(8px, env(safe-area-inset-bottom)) 6px;',
+    '  gap: 6px; box-sizing: border-box; overflow: hidden; }',
+    '.msb-sroom-video-wrap { position: relative; flex: 1 1 auto;',
+    '  width: 100%; min-height: 180px; background: #000;',
     '  border-radius: 10px; overflow: hidden; }',
     '#msb-sroom-player, #msb-sroom-canvas-view {',
     '  position: absolute !important; inset: 0 !important;',
@@ -5736,25 +5746,28 @@ function msbEnsureStreamStyles() {
     '  object-fit: cover !important; }',
     '.msb-sroom-video-wrap.zoom-apk-land #msb-sroom-canvas-view {',
     '  object-fit: contain !important; transform: scale(1.78) !important; }',
-    '.msb-sroom-ctrl-overlay { position: absolute; left: 10px; right: 10px;',
-    '  bottom: 10px; z-index: 35; display: flex;',
+    '.msb-sroom-ctrl-overlay { position: absolute; left: 12px; right: 12px;',
+    '  bottom: calc(16px + env(safe-area-inset-bottom, 0px));',
+    '  z-index: 50; display: flex; flex-wrap: wrap;',
     '  justify-content: space-between; gap: 8px; pointer-events: none; }',
-    '.msb-sroom-ov-btn { pointer-events: auto; padding: 8px 12px;',
-    '  border-radius: 10px; background: rgba(15,23,42,0.82);',
-    '  border: 1.5px solid #38bdf8; color: #fff;',
-    '  font-size: 12px; font-weight: 800; cursor: pointer; }',
+    '.msb-sroom-ov-btn { pointer-events: auto; width: auto !important;',
+    '  padding: 9px 14px !important; border-radius: 10px;',
+    '  background: rgba(15,23,42,0.88) !important;',
+    '  border: 1.5px solid #38bdf8 !important; color: #fff !important;',
+    '  font-size: 13px !important; font-weight: 800; cursor: pointer;',
+    '  box-shadow: 0 4px 12px rgba(0,0,0,0.7); }',
     '.msb-sroom-video-wrap.is-full { position: fixed !important;',
-    '  inset: 0 !important; width: 100vw !important; height: 100dvh !important;',
+    '  top: 0 !important; left: 0 !important; right: 0 !important;',
+    '  bottom: 0 !important; width: 100% !important; height: 100% !important;',
     '  z-index: 299999 !important; border-radius: 0 !important; }',
     '.msb-sroom-list-item { display: flex; justify-content: space-between;',
     '  align-items: center; gap: 10px; padding: 12px; border-radius: 12px;',
     '  background: rgba(15,23,42,0.8); border: 1px solid rgba(56,189,248,0.3); }',
     '@media (orientation: landscape) and (max-height: 620px) {',
-    '  .msb-sroom-box { padding: 0 !important; gap: 0 !important; }',
-    '  .msb-sroom-top-hdr, #msb-sroom-status-bar,',
+    '  .msb-sroom-box { padding: 2px 6px !important; gap: 2px !important; }',
+    '  #msb-sroom-active-sub, #msb-sroom-status-bar,',
     '  #msb-sroom-viewers-bar { display: none !important; }',
-    '  .msb-sroom-video-wrap { border-radius: 0 !important;',
-    '    width: 100vw !important; height: 100dvh !important; }',
+    '  .msb-sroom-top-hdr { padding: 2px 4px !important; }',
     '}'
   ].join('\n');
   document.head.appendChild(st);
@@ -5948,7 +5961,15 @@ function refreshStreamPlanetRoomsList() {
 
 function ensureMsbStreamRoomModal() {
   var oldM = document.getElementById('msb-sroom-active-modal');
-  if (oldM && !oldM.querySelector('#msb-sroom-zoom-btn')) {
+  if (oldM && !oldM.getAttribute('data-v5-safe')) {
+    oldM.remove();
+    oldM = null;
+  }
+  if (oldM) return oldM;
+
+  var m = document.createElement('div');
+  m.id = 'msb-sroom-active-modal';
+  m.setAttribute('data-v5-safe', '1');
     oldM.remove();
     oldM = null;
   }
