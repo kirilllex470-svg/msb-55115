@@ -5970,15 +5970,8 @@ function ensureMsbStreamRoomModal() {
   var m = document.createElement('div');
   m.id = 'msb-sroom-active-modal';
   m.setAttribute('data-v5-safe', '1');
-    oldM.remove();
-    oldM = null;
-  }
-  if (oldM) return oldM;
-
-  var m = document.createElement('div');
-  m.id = 'msb-sroom-active-modal';
   m.className = 'custom-modal-overlay';
-  m.style.zIndex = '239000';
+  m.style.zIndex = '268000';
   m.innerHTML = [
     '<div class="msb-sroom-box">',
     '  <div class="msb-sroom-top-hdr" style="display:flex; ',
