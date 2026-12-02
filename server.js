@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v119';",
+    "const SHELL_CACHE = 'msb55115-shell-v120 ';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2872,8 +2872,17 @@ wss.on('connection', function(ws) {
                 if (msg.type === 'sroom_stop_broadcast') {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         r.broadcaster = '';
+                        r.lastHeaderChunk = null;
                         broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
                         broadcastWS({ type: 'sroom_list_updated' });
+                    }
+                    return;
+                }
+
+                // Ретрансляция 1 потока ведущего сразу всем 20+ зрителям через сервер
+                if (msg.type === 'sroom_frame' || msg.type === 'sroom_audio') {
+                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        broadcastToStreamRoom(r.id, msg, ws);
                     }
                     return;
                 }
