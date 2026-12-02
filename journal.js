@@ -35,6 +35,7 @@ const USERS_CONFIG = Array.of(
     { name: "БПЛА", pass: "551151212", color: "#8b5cf6" },
     { name: "МЕД.ПУНКТ", pass: "551151313", color: "#ec4899" },
     { name: "ОГНЕМЕТКА", pass: "551151616", color: "#fb923c" },
+    { name: "ШКОЛА-154", pass: "551151717", color: "#14b8a6" },
     { name: "АДМИНИСТРАТИРОВАНИЕ", pass: "5555", color: "#ef4444" }
 );
 
