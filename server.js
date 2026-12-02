@@ -2711,16 +2711,18 @@ function canUserAccessStreamRoom(room, userKey) {
     });
 }
 
-function broadcastToStreamRoom(roomId, payloadObj, excludeWs) {
+function broadcastToStreamRoom(roomId, payloadOrRawStr, excludeWs, dropIfBusy) {
     const r = msbStreamRooms[roomId];
     if (!r) return;
-    const raw = JSON.stringify(payloadObj);
+    const raw = (typeof payloadOrRawStr === 'string') ? payloadOrRawStr : JSON.stringify(payloadOrRawStr);
     wss.clients.forEach(function(cl) {
         if (cl !== excludeWs && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === roomId) {
+            if (dropIfBusy && cl.bufferedAmount > 262144) return;
             try { cl.send(raw); } catch (e) {}
         }
     });
 }
+
 
 wss.on('connection', function(ws) {
 
@@ -2882,7 +2884,8 @@ wss.on('connection', function(ws) {
                 // Ретрансляция 1 потока ведущего сразу всем 20+ зрителям через сервер
                 if (msg.type === 'sroom_frame' || msg.type === 'sroom_audio') {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
-                        broadcastToStreamRoom(r.id, msg, ws);
+                        const rawStr = (typeof message === 'string') ? message : message.toString();
+                        broadcastToStreamRoom(r.id, rawStr, ws, msg.type === 'sroom_frame');
                     }
                     return;
                 }
