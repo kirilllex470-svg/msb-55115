@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v120 ';",
+    "const SHELL_CACHE = 'msb55115-shell-v121 ';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2792,10 +2792,23 @@ wss.on('connection', function(ws) {
         vapidPublicKey: vapidKeys.publicKey
     }));
 
-    ws.on('message', function(message) {
+    ws.on('message', function(message, isBinary) {
+        ws.isAlive = true;
+        if (isBinary && Buffer.isBuffer(message) && message.length > 4 && message[0] === 0x53 && message[1] === 0x46) {
+            const r = ws.activeStreamRoomId ? msbStreamRooms[ws.activeStreamRoomId] : null;
+            if (r && r.broadcaster && r.broadcaster.toLowerCase() === ws.userIdentity) {
+                r.lastBinaryFrame = message;
+                wss.clients.forEach(function(cl) {
+                    if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
+                        if (cl.bufferedAmount > 1048576) return;
+                        try { cl.send(message, { binary: true }); } catch (e) {}
+                    }
+                });
+            }
+            return;
+        }
         try {
             const msg = JSON.parse(message.toString());
-            ws.isAlive = true;
 
             if (msg.type && msg.type.indexOf('sroom_') === 0) {
                 const r = msbStreamRooms[msg.roomId];
@@ -2824,6 +2837,9 @@ wss.on('connection', function(ws) {
                         participants: Object.values(r.viewers),
                         messages: r.messages || []
                     }));
+                    if (r.lastBinaryFrame && r.broadcaster) {
+                        try { ws.send(r.lastBinaryFrame, { binary: true }); } catch (e) {}
+                    }
                     broadcastToStreamRoom(r.id, {
                         type: 'sroom_State',
                         roomId: r.id,
@@ -2875,6 +2891,7 @@ wss.on('connection', function(ws) {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         r.broadcaster = '';
                         r.lastHeaderChunk = null;
+                        r.lastBinaryFrame = null;
                         broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
                         broadcastWS({ type: 'sroom_list_updated' });
                     }

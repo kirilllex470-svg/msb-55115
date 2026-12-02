@@ -6073,10 +6073,10 @@ function activateLocalBroadcastStream(stream, me, isFromNativeApk) {
     if (msbDesktopCapTimer) clearInterval(msbDesktopCapTimer);
     msbDesktopCapTimer = setInterval(function () {
       if (encBusy || !msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom || player.readyState < 2) return;
-      if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 262144) return;
+      if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 393216) return;
       var vw = player.videoWidth || 1280;
       var vh = player.videoHeight || 720;
-      var scale = vw > 960 ? (960 / vw) : 1;
+      var scale = vw > 840 ? (840 / vw) : 1;
       var tw = Math.round(vw * scale);
       var th = Math.round(vh * scale);
       if (capCanvas.width !== tw || capCanvas.height !== th) {
@@ -6090,24 +6090,12 @@ function activateLocalBroadcastStream(stream, me, isFromNativeApk) {
           encBusy = false;
           return;
         }
-        var fr = new FileReader();
-        fr.onloadend = function () {
+        blob.arrayBuffer().then(function (ab) {
           encBusy = false;
-          var res = String(fr.result || '');
-          var comma = res.indexOf(',');
-          if (comma !== -1 && msbStreamHub.currentRoom) {
-            sendMsbStreamWS({
-              type: 'sroom_frame',
-              roomId: msbStreamHub.currentRoom.id,
-              user: me,
-              b64: res.slice(comma + 1)
-            });
-          }
-        };
-        fr.readAsDataURL(blob);
-      }, 'image/jpeg', 0.68);
-    }, 115);
-
+          sendBinaryStreamFrame(new Uint8Array(ab));
+        }).catch(function () { encBusy = false; });
+      }, 'image/jpeg', 0.64);
+    }, 140);
 
     var vTrack = stream.getVideoTracks()[0];
     if (vTrack) vTrack.addEventListener('ended', function () { stopStreamRoomScreenShare(true); });
@@ -6238,17 +6226,59 @@ window.handleMsbStreamRoomWS = async function (msg) {
   }
 };
 
+function sendBinaryStreamFrame(jpegBytesUint8) {
+  if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) return;
+  if (ws.bufferedAmount > 393216) return;
+  var pkt = new Uint8Array(2 + jpegBytesUint8.length);
+  pkt[0] = 0x53;
+  pkt[1] = 0x46;
+  pkt.set(jpegBytesUint8, 2);
+  try { ws.send(pkt.buffer); } catch (e) {}
+}
+
+window.handleMsbBinaryStreamFrame = function (rawData) {
+  if (msbStreamHub.isBroadcaster) return;
+  var blob = (rawData instanceof Blob)
+    ? rawData.slice(2, rawData.size, 'image/jpeg')
+    : new Blob([new Uint8Array(rawData, 2)], { type: 'image/jpeg' });
+
+  msbStreamHub.latestFrameBlob = blob;
+  if (msbStreamHub.frameRenderBusy) return;
+  msbStreamHub.frameRenderBusy = true;
+
+  requestAnimationFrame(function drawBinFrame() {
+    var nextBlob = msbStreamHub.latestFrameBlob;
+    msbStreamHub.latestFrameBlob = null;
+    var imgEl = document.getElementById('msb-sroom-canvas-view');
+    if (!imgEl || !nextBlob) {
+      msbStreamHub.frameRenderBusy = false;
+      return;
+    }
+    if (imgEl.style.display !== 'block') imgEl.style.display = 'block';
+    var objUrl = URL.createObjectURL(nextBlob);
+    imgEl.onload = imgEl.onerror = function () {
+      URL.revokeObjectURL(objUrl);
+      if (msbStreamHub.latestFrameBlob) {
+        requestAnimationFrame(drawBinFrame);
+      } else {
+        msbStreamHub.frameRenderBusy = false;
+      }
+    };
+    imgEl.src = objUrl;
+  });
+};
+
 var msbLastSelfPreviewTs = 0;
 var msbLastNetSentTs = 0;
 
 window.onNativeScreenFrame = function (b64Jpeg) {
   if (!msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom || !b64Jpeg) return;
   var now = Date.now();
-  if (now - msbLastNetSentTs < 105) return;
-  if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 262144) return;
+  if (now - msbLastNetSentTs < 140) return;
+  if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 393216) return;
   msbLastNetSentTs = now;
 
-  if (now - msbLastSelfPreviewTs > 500) {
+  if (now - msbLastSelfPreviewTs > 600) {
     msbLastSelfPreviewTs = now;
     var imgView = document.getElementById('msb-sroom-canvas-view');
     if (imgView) {
@@ -6257,14 +6287,11 @@ window.onNativeScreenFrame = function (b64Jpeg) {
     }
   }
 
-  sendMsbStreamWS({
-    type: 'sroom_frame',
-    roomId: msbStreamHub.currentRoom.id,
-    user: getActiveChatIdentity(),
-    b64: b64Jpeg
-  });
+  var binStr = atob(b64Jpeg);
+  var bytes = new Uint8Array(binStr.length);
+  for (var i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+  sendBinaryStreamFrame(bytes);
 };
-
 
 window.onNativeScreenShareReady = async function (granted) {
   var stBar = document.getElementById('msb-sroom-status-bar');

@@ -1067,6 +1067,12 @@ function connectWS(forceReconnect) {
 }
 function handleWsIncomingEvent(event) {
     lastPongTime = Date.now();
+    if (event.data instanceof Blob || event.data instanceof ArrayBuffer) {
+        if (typeof window.handleMsbBinaryStreamFrame === 'function') {
+            window.handleMsbBinaryStreamFrame(event.data);
+        }
+        return;
+    }
     let msg = null;
     try { msg = JSON.parse(event.data); } catch (e) { return; }
     if (!msg) return;
