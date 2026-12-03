@@ -220,7 +220,6 @@ if (!fs.existsSync(UPLOADS_DIR)) {
         fs.mkdirSync(UPLOADS_DIR, { recursive: true });
     } catch (e) {}
 }
-
 function readJSON(filePath, defaultVal) {
     try {
         if (fs.existsSync(filePath)) {
@@ -231,7 +230,7 @@ function readJSON(filePath, defaultVal) {
     return defaultVal;
 }
 
-
+let fcmAdmin = null;
 
 try {
     const admin = require('firebase-admin');
@@ -575,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v139';",
+    "const SHELL_CACHE = 'msb55115-shell-v141';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",

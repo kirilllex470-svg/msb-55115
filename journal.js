@@ -1283,7 +1283,8 @@ window.addEventListener('online', function() {
 document.addEventListener('visibilitychange', function() {
     document.body.classList.toggle('msb-app-hidden', document.visibilityState === 'hidden');
     if (document.visibilityState === 'visible') {
-        if (!ws || ws.readyState !== WebSocket.OPEN || (Date.now() - lastPongTime > 9000)) {
+        var inStreamActive = (typeof msbStreamHub !== 'undefined' && msbStreamHub.currentRoom);
+        if (!ws || ws.readyState !== WebSocket.OPEN || (!inStreamActive && Date.now() - lastPongTime > 20000)) {
             connectWS(true);
         } else {
             try {
