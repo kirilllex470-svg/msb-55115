@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v130';",
+    "const SHELL_CACHE = 'msb55115-shell-v133';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2734,19 +2734,30 @@ wss.on('connection', function(ws) {
         if (ws.activeStreamRoomId && msbStreamRooms[ws.activeStreamRoomId]) {
             const sr = msbStreamRooms[ws.activeStreamRoomId];
             const uLeft = ws.userIdentity || '';
-            if (uLeft && sr.viewers) delete sr.viewers[uLeft];
-            if (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft) {
-                sr.broadcaster = '';
-                broadcastToStreamRoom(sr.id, { type: 'sroom_broadcast_stopped', roomId: sr.id });
-            }
-            broadcastToStreamRoom(sr.id, {
-                type: 'sroom_State',
-                roomId: sr.id,
-                broadcaster: sr.broadcaster,
-                participants: Object.values(sr.viewers || {})
-            });
-            broadcastWS({ type: 'sroom_list_updated' });
+            setTimeout(function() {
+                // Проверяем, не переподключился ли пользователь за эти 12 секунд
+                let reconnected = false;
+                wss.clients.forEach(function(cl) {
+                    if (cl.readyState === WebSocket.OPEN && cl.userIdentity === uLeft && cl.activeStreamRoomId === sr.id) {
+                        reconnected = true;
+                    }
+                });
+                if (reconnected) return;
+                if (uLeft && sr.viewers) delete sr.viewers[uLeft];
+                if (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft) {
+                    sr.broadcaster = '';
+                    broadcastToStreamRoom(sr.id, { type: 'sroom_broadcast_stopped', roomId: sr.id });
+                }
+                broadcastToStreamRoom(sr.id, {
+                    type: 'sroom_State',
+                    roomId: sr.id,
+                    broadcaster: sr.broadcaster,
+                    participants: Object.values(sr.viewers || {})
+                });
+                broadcastWS({ type: 'sroom_list_updated' });
+            }, 12000);
         }
+
         if (ws.userIdentity) {
             const key = ws.userIdentity;
             // Если звонящий потерял интернет во время набора — через 4 сек гасим вечный дозвон у получателя
@@ -2796,7 +2807,8 @@ wss.on('connection', function(ws) {
         ws.isAlive = true;
         if (isBinary && Buffer.isBuffer(message) && message.length > 4 && message[0] === 0x53 && message[1] === 0x46) {
             const r = ws.activeStreamRoomId ? msbStreamRooms[ws.activeStreamRoomId] : null;
-            if (r && r.broadcaster && r.broadcaster.toLowerCase() === ws.userIdentity) {
+            if (r && ws.userIdentity && ((!r.broadcaster && r.creator.toLowerCase() === ws.userIdentity) || (r.broadcaster && r.broadcaster.toLowerCase() === ws.userIdentity))) {
+                if (!r.broadcaster) r.broadcaster = ws.userIdentity;
                 r.lastBinaryFrame = message;
                 wss.clients.forEach(function(cl) {
                     if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {

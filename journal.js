@@ -1257,7 +1257,8 @@ function handleWsIncomingEvent(event) {
 }
 setInterval(function() {
     if (ws && ws.readyState === WebSocket.OPEN) {
-        if (Date.now() - lastPongTime > 40000) {
+        var inStreamNow = (typeof msbStreamHub !== 'undefined' && msbStreamHub.currentRoom);
+        if (!inStreamNow && Date.now() - lastPongTime > 40000) {
             connectWS(true);
             return;
         }
