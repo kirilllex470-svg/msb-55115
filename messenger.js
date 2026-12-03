@@ -5750,6 +5750,7 @@ function msbEnsureStreamStyles() {
     '  padding: max(6px, env(safe-area-inset-top)) 6px ',
     '           max(8px, env(safe-area-inset-bottom)) 6px;',
     '  gap: 6px; box-sizing: border-box; overflow: hidden; }',
+    '.msb-sroom-top-hdr { position: relative; z-index: 1000; pointer-events: auto; }',
     '.msb-sroom-video-wrap { position: relative; flex: 1 1 auto;',
     '  width: 100%; min-height: 180px; background: #000;',
     '  border-radius: 10px; overflow: hidden; }',
@@ -6233,31 +6234,36 @@ window.rejoinMsbStreamRoomAfterReconnect = function () {
 
 window.deleteMsbStreamRoom = function () {
   var me = getActiveChatIdentity();
-  if (!msbStreamHub.currentRoom || !me) return;
-  if (!confirm('Закрыть эту видеоконференцию для всех участников?')) return;
-  var rId = msbStreamHub.currentRoom.id;
-  stopStreamRoomScreenShare(true);
-  fetch('/api/stream-rooms/delete', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ roomId: rId, user: me })
-  }).catch(function () {});
+  var rId = msbStreamHub.currentRoom ? msbStreamHub.currentRoom.id : '';
+  try { stopStreamRoomScreenShare(true); } catch (e) {}
+  if (rId && me) {
+    fetch('/api/stream-rooms/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: rId, user: me })
+    }).catch(function () {});
+  }
   leaveMsbStreamRoom();
 };
+
 window.leaveMsbStreamRoom = function () {
   var me = getActiveChatIdentity();
-  releaseStreamWakeLock();
-  stopStreamRoomScreenShare(true);
-  closeAllStreamRtcPeers();
-  if (msbStreamHub.currentRoom && me) {
-    sendMsbStreamWS({ type: 'sroom_leave', roomId: msbStreamHub.currentRoom.id, user: me });
+  var rId = msbStreamHub.currentRoom ? msbStreamHub.currentRoom.id : '';
+  try { releaseStreamWakeLock(); } catch (e) {}
+  try { stopStreamRoomScreenShare(true); } catch (e) {}
+  try { closeAllStreamRtcPeers(); } catch (e) {}
+  if (rId && me) {
+    sendMsbStreamWS({ type: 'sroom_leave', roomId: rId, user: me });
   }
   msbStreamHub.currentRoom = null;
   var wrap = document.getElementById('msb-sroom-video-wrap');
   if (wrap) wrap.classList.remove('is-full', 'zoom-cover', 'zoom-apk-land');
+  var fsBtn = document.getElementById('msb-sroom-fs-btn');
+  if (fsBtn) fsBtn.textContent = '⛶ На весь экран';
   var m = document.getElementById('msb-sroom-active-modal');
   if (m) m.style.display = 'none';
 };
+
 
 function updateStreamRoomViewersUI(participants, broadcaster) {
   if (Array.isArray(participants)) {
@@ -6352,13 +6358,12 @@ function activateLocalBroadcastStream(stream, me) {
 }
 
 function stopStreamRoomScreenShare(notifyServer) {
-  stopWebViewStreamKeepAlive();
   var me = getActiveChatIdentity();
   if (msbStreamHub.nativeCaptureActive && window.MsbNative && typeof window.MsbNative.stopScreenShare === 'function') {
     try { window.MsbNative.stopScreenShare(); } catch (e) {}
   }
   msbStreamHub.nativeCaptureActive = false;
-  closeAllStreamRtcPeers();
+  try { closeAllStreamRtcPeers(); } catch (e) {}
   if (msbStreamHub.localScreenStream) {
     msbStreamHub.localScreenStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
     msbStreamHub.localScreenStream = null;
@@ -6369,8 +6374,8 @@ function stopStreamRoomScreenShare(notifyServer) {
   msbStreamHub.isBroadcaster = false;
   var player = document.getElementById('msb-sroom-player');
   if (player) player.srcObject = null;
-  var fastCvs = document.getElementById('msb-sroom-fast-canvas');
-  if (fastCvs) fastCvs.remove();
+  var stBar = document.getElementById('msb-sroom-status-bar');
+  if (stBar) stBar.textContent = 'Трансляция остановлена.';
   var btn = document.getElementById('msb-sroom-share-btn');
   if (btn) btn.textContent = '🖥 Экран';
 }
