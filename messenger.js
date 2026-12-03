@@ -5992,9 +5992,100 @@ window.toggleMsbStreamFullscreen = function () {
   } catch (e) {}
 };
 
+var STREAM_TIERS = [
+  { maxBitrate: 1250000, scaleDown: 1.0,  maxFps: 24, label: 'HD 24fps' },
+  { maxBitrate: 750000,  scaleDown: 1.25, maxFps: 20, label: 'Среднее 20fps' },
+  { maxBitrate: 380000,  scaleDown: 1.65, maxFps: 15, label: 'Эконом 15fps' },
+  { maxBitrate: 150000,  scaleDown: 2.2,  maxFps: 10, label: 'Слабая сеть 10fps' }
+];
+
+function applyAdaptiveTier(pc, tierIdx) {
+  var p = STREAM_TIERS[tierIdx] || STREAM_TIERS[1];
+  try {
+    pc.getSenders().forEach(function (sender) {
+      if (sender.track && sender.track.kind === 'video') {
+        var params = sender.getParameters();
+        if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+        params.encodings[0].maxBitrate = p.maxBitrate;
+        params.encodings[0].maxFramerate = p.maxFps;
+        params.encodings[0].scaleResolutionDownBy = p.scaleDown;
+        params.degradationPreference = 'maintain-framerate';
+        sender.setParameters(params).catch(function () {});
+      }
+    });
+  } catch (e) {}
+}
+
+function startPeerStatsLoop(vKey) {
+  var entry = msbStreamHub.peers[vKey];
+  if (!entry || !entry.pc) return;
+  if (entry.statsTimer) clearInterval(entry.statsTimer);
+  entry.tier = 1;
+  entry.goodStreak = 0;
+  entry.prevSent = 0;
+  entry.prevLost = 0;
+
+  entry.statsTimer = setInterval(async function () {
+    var pc = entry.pc;
+    if (!pc || pc.connectionState === 'closed' || !msbStreamHub.isBroadcaster) {
+      clearInterval(entry.statsTimer);
+      return;
+    }
+    try {
+      var stats = await pc.getStats();
+      var rtt = 0, sent = 0, lost = 0, availOut = 0;
+      stats.forEach(function (rep) {
+        if (rep.type === 'outbound-rtp' && rep.kind === 'video') sent = rep.packetsSent || 0;
+        if (rep.type === 'remote-inbound-rtp' && rep.kind === 'video') {
+          lost = rep.packetsLost || 0;
+          rtt = rep.roundTripTime || 0;
+        }
+        if (rep.type === 'candidate-pair' && rep.state === 'succeeded') {
+          availOut = rep.availableOutgoingBitrate || 0;
+          if (!rtt && rep.currentRoundTripTime) rtt = rep.currentRoundTripTime;
+        }
+      });
+
+      var dSent = Math.max(0, sent - entry.prevSent);
+      var dLost = Math.max(0, lost - entry.prevLost);
+      entry.prevSent = sent;
+      entry.prevLost = lost;
+
+      var lossRate = (dSent + dLost) > 0 ? (dLost / (dSent + dLost)) : 0;
+      var curMax = STREAM_TIERS[entry.tier].maxBitrate;
+      var badNet = (lossRate > 0.04) || (rtt > 0.35) || (availOut > 0 && availOut < curMax * 0.72);
+
+      if (badNet && entry.tier < STREAM_TIERS.length - 1) {
+        entry.tier++;
+        entry.goodStreak = 0;
+        applyAdaptiveTier(pc, entry.tier);
+      } else if (!badNet && entry.tier > 0) {
+        entry.goodStreak++;
+        if (entry.goodStreak >= 4) {
+          entry.tier--;
+          entry.goodStreak = 0;
+          applyAdaptiveTier(pc, entry.tier);
+        }
+      } else {
+        entry.goodStreak = 0;
+      }
+
+      var stBar = document.getElementById('msb-sroom-status-bar');
+      if (stBar && msbStreamHub.isBroadcaster) {
+        var lbl = STREAM_TIERS[entry.tier].label;
+        var cnt = Object.keys(msbStreamHub.peers).length;
+        stBar.textContent = '🟢 WebRTC эфир (' + lbl + ') • Зрителей: ' + cnt;
+      }
+    } catch (e) {}
+  }, 2000);
+}
+
 function closeAllStreamRtcPeers() {
   Object.keys(msbStreamHub.peers).forEach(function (k) {
-    try { if (msbStreamHub.peers[k].pc) msbStreamHub.peers[k].pc.close(); } catch (e) {}
+    try {
+      if (msbStreamHub.peers[k].statsTimer) clearInterval(msbStreamHub.peers[k].statsTimer);
+      if (msbStreamHub.peers[k].pc) msbStreamHub.peers[k].pc.close();
+    } catch (e) {}
   });
   msbStreamHub.peers = {};
   if (msbStreamHub.viewerPc) {
@@ -6004,32 +6095,19 @@ function closeAllStreamRtcPeers() {
   msbStreamHub.viewerIceQueue = [];
 }
 
-function limitVideoBitrate(pc, maxKbps) {
-  try {
-    pc.getSenders().forEach(function (sender) {
-      if (sender.track && sender.track.kind === 'video') {
-        var params = sender.getParameters();
-        if (!params.encodings || !params.encodings.length) params.encodings = [{}];
-        params.encodings[0].maxBitrate = maxKbps * 1000;
-        params.encodings[0].maxFramerate = 24;
-        sender.setParameters(params).catch(function () {});
-      }
-    });
-  } catch (e) {}
-}
-
 async function createBroadcasterOfferForViewer(viewerName) {
   if (!msbStreamHub.isBroadcaster || !msbStreamHub.localScreenStream || !msbStreamHub.currentRoom) return;
   var me = getActiveChatIdentity();
   var vKey = String(viewerName || '').trim().toLowerCase();
   if (!vKey || vKey === String(me || '').trim().toLowerCase()) return;
 
-  if (msbStreamHub.peers[vKey] && msbStreamHub.peers[vKey].pc) {
-    try { msbStreamHub.peers[vKey].pc.close(); } catch (e) {}
+  if (msbStreamHub.peers[vKey]) {
+    if (msbStreamHub.peers[vKey].statsTimer) clearInterval(msbStreamHub.peers[vKey].statsTimer);
+    try { if (msbStreamHub.peers[vKey].pc) msbStreamHub.peers[vKey].pc.close(); } catch (e) {}
   }
 
   var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
-  msbStreamHub.peers[vKey] = { pc: pc, iceQueue: [] };
+  msbStreamHub.peers[vKey] = { pc: pc, iceQueue: [], tier: 1, statsTimer: null };
 
   msbStreamHub.localScreenStream.getTracks().forEach(function (track) {
     pc.addTrack(track, msbStreamHub.localScreenStream);
@@ -6048,7 +6126,10 @@ async function createBroadcasterOfferForViewer(viewerName) {
   };
 
   pc.oniceconnectionstatechange = function () {
-    if (pc.iceConnectionState === 'failed') {
+    if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+      applyAdaptiveTier(pc, 1);
+      startPeerStatsLoop(vKey);
+    } else if (pc.iceConnectionState === 'failed') {
       try { pc.restartIce(); } catch (e) {}
     }
   };
@@ -6056,7 +6137,7 @@ async function createBroadcasterOfferForViewer(viewerName) {
   try {
     var offer = await pc.createOffer({ offerToReceiveVideo: false, offerToReceiveAudio: false });
     await pc.setLocalDescription(offer);
-    limitVideoBitrate(pc, 900);
+    applyAdaptiveTier(pc, 1);
     sendMsbStreamWS({
       type: 'sroom_webrtc_sig',
       roomId: msbStreamHub.currentRoom.id,
@@ -6066,6 +6147,7 @@ async function createBroadcasterOfferForViewer(viewerName) {
     });
   } catch (e) {}
 }
+
 async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   if (!msbStreamHub.currentRoom) return;
   var me = getActiveChatIdentity();
@@ -6395,70 +6477,6 @@ window.handleMsbStreamRoomWS = async function (msg) {
   }
 };
 
-var msbSharedFrameImg = null;
-var msbFrameBusy = false;
-var msbBgKeepAliveCtx = null;
-var msbBgKeepAliveOsc = null;
-
-function startWebViewStreamKeepAlive() {
-  try {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    if (!msbBgKeepAliveCtx) msbBgKeepAliveCtx = new AC();
-    if (msbBgKeepAliveCtx.state === 'suspended') msbBgKeepAliveCtx.resume();
-    if (!msbBgKeepAliveOsc) {
-      var osc = msbBgKeepAliveCtx.createOscillator();
-      var gain = msbBgKeepAliveCtx.createGain();
-      gain.gain.value = 0.0001; // Полная тишина, но держит поток Chromium активным в фоне!
-      osc.connect(gain);
-      gain.connect(msbBgKeepAliveCtx.destination);
-      osc.start();
-      msbBgKeepAliveOsc = osc;
-    }
-  } catch (e) {}
-}
-
-function stopWebViewStreamKeepAlive() {
-  try {
-    if (msbBgKeepAliveOsc) {
-      msbBgKeepAliveOsc.stop();
-      msbBgKeepAliveOsc.disconnect();
-      msbBgKeepAliveOsc = null;
-    }
-  } catch (e) {}
-}
-
-window.onNativeScreenFrame = function (b64Jpeg) {
-  if (!msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom || !b64Jpeg || !msbStreamHub.nativeBridgeCtx) return;
-  if (msbFrameBusy) return; // Пропускаем кадр, если предыдущий ещё декодируется (защита от OOM)
-  msbFrameBusy = true;
-
-  if (!msbSharedFrameImg) {
-    msbSharedFrameImg = new Image();
-    msbSharedFrameImg.onload = function () {
-      try {
-        var c = msbStreamHub.nativeBridgeCanvas;
-        if (c && msbStreamHub.nativeBridgeCtx) {
-          if (c.width !== msbSharedFrameImg.width || c.height !== msbSharedFrameImg.height) {
-            c.width = msbSharedFrameImg.width;
-            c.height = msbSharedFrameImg.height;
-          }
-          msbStreamHub.nativeBridgeCtx.drawImage(msbSharedFrameImg, 0, 0);
-          if (msbStreamHub.nativeBridgeTrack && typeof msbStreamHub.nativeBridgeTrack.requestFrame === 'function') {
-            msbStreamHub.nativeBridgeTrack.requestFrame();
-          }
-        }
-      } catch (e) {}
-      msbFrameBusy = false;
-
-    };
-    msbSharedFrameImg.onerror = function () {
-      msbFrameBusy = false;
-    };
-  }
-  msbSharedFrameImg.src = 'data:image/jpeg;base64,' + b64Jpeg;
-};
-
 window.onNativeScreenShareReady = function (granted) {
   var stBar = document.getElementById('msb-sroom-status-bar');
   var btn = document.getElementById('msb-sroom-share-btn');
@@ -6469,78 +6487,7 @@ window.onNativeScreenShareReady = function (granted) {
   msbStreamHub.nativeCaptureActive = true;
   msbStreamHub.isBroadcaster = true;
   if (btn) btn.textContent = '⏹ Стоп';
-  if (stBar) stBar.textContent = '🟢 Прямая трансляция экрана активна!';
-  var me = getActiveChatIdentity();
-  if (msbStreamHub.currentRoom && me) {
-    sendMsbStreamWS({
-      type: 'sroom_start_broadcast',
-      roomId: msbStreamHub.currentRoom.id,
-      user: me
-    });
-  }
-};
-
-var msbFastDecodeBusy = false;
-var msbPendingLatestRaw = null;
-
-window.handleMsbBinaryStreamFrame = function (rawData) {
-  if (!msbStreamHub.currentRoom || !rawData) return;
-
-  // Если видеокарта ещё рисует прошлый кадр — перезаписываем буфер самым свежим (0 задержки!)
-  if (msbFastDecodeBusy) {
-    msbPendingLatestRaw = rawData;
-    return;
-  }
-  msbFastDecodeBusy = true;
-
-  var jpegSlice = (rawData instanceof Blob)
-    ? rawData.slice(4, rawData.size, 'image/jpeg')
-    : new Blob([rawData.slice(4)], { type: 'image/jpeg' });
-
-  var wrap = document.getElementById('msb-sroom-video-wrap');
-  var stBar = document.getElementById('msb-sroom-status-bar');
-  if (!wrap) {
-    msbFastDecodeBusy = false;
-    return;
-  }
-
-  var cvs = document.getElementById('msb-sroom-fast-canvas');
-  if (!cvs) {
-    cvs = document.createElement('canvas');
-    cvs.id = 'msb-sroom-fast-canvas';
-    cvs.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:5;pointer-events:none;';
-    wrap.insertBefore(cvs, wrap.firstChild);
-  }
-  cvs.style.display = 'block';
-
-  var finishFrame = function () {
-    msbFastDecodeBusy = false;
-    if (msbPendingLatestRaw) {
-      var nextRaw = msbPendingLatestRaw;
-      msbPendingLatestRaw = null;
-      window.handleMsbBinaryStreamFrame(nextRaw);
-    }
-  };
-
-  if (typeof createImageBitmap === 'function') {
-    createImageBitmap(jpegSlice).then(function (bmp) {
-      if (cvs.width !== bmp.width || cvs.height !== bmp.height) {
-        cvs.width = bmp.width;
-        cvs.height = bmp.height;
-      }
-      var ctx = cvs.getContext('2d', { alpha: false });
-      ctx.drawImage(bmp, 0, 0);
-      bmp.close();
-      if (stBar) {
-        stBar.textContent = msbStreamHub.isBroadcaster
-          ? '🟢 Вы ведёте прямую трансляцию экрана'
-          : '🟢 Прямой эфир экрана (без задержки)';
-      }
-      finishFrame();
-    }).catch(finishFrame);
-  } else {
-    finishFrame();
-  }
+  if (stBar) stBar.textContent = '🟢 Нативный WebRTC эфир активен (автокачество)!';
 };
 
 msbEnsureStreamStyles();

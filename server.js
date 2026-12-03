@@ -2809,20 +2809,8 @@ wss.on('connection', function(ws) {
 
     ws.on('message', function(message, isBinary) {
         ws.isAlive = true;
-        if (isBinary && Buffer.isBuffer(message) && message.length > 4 && message[0] === 0x53 && message[1] === 0x46) {
-            const r = ws.activeStreamRoomId ? msbStreamRooms[ws.activeStreamRoomId] : null;
-            if (r && ws.userIdentity && ((!r.broadcaster && r.creator.toLowerCase() === ws.userIdentity) || (r.broadcaster && r.broadcaster.toLowerCase() === ws.userIdentity))) {
-                if (!r.broadcaster) r.broadcaster = ws.userIdentity;
-                r.lastBinaryFrame = message;
-                wss.clients.forEach(function(cl) {
-                    if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
-                        if (cl.bufferedAmount > 65536) return; // Держим очередь пустой — максимум 1 свежий кадр без накопления задержки!
-                        try { cl.send(message, { binary: true, compress: false }); } catch (e) {}
-                    }
-                });
-            }
-            return;
-        }
+        if (isBinary) return;
+
 
         try {
             const msg = JSON.parse(message.toString());
@@ -2854,12 +2842,8 @@ wss.on('connection', function(ws) {
                         participants: Object.values(r.viewers),
                         messages: r.messages || []
                     }));
-                    if (r.lastBinaryFrame && r.broadcaster) {
-                        try { ws.send(r.lastBinaryFrame, { binary: true }); } catch (e) {}
-                    } else if (r.lastFramePacket && r.broadcaster) {
-                        try { ws.send(r.lastFramePacket); } catch (e) {}
-                    }
                     broadcastToStreamRoom(r.id, {
+
                         type: 'sroom_State',
                         roomId: r.id,
                         broadcaster: r.broadcaster || '',
