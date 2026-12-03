@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v151';",
+    "const SHELL_CACHE = 'msb55115-shell-v153';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2842,8 +2842,11 @@ wss.on('connection', function(ws) {
                         participants: Object.values(r.viewers),
                         messages: r.messages || []
                     }));
+                    // Если эфир уже идёт — сразу отдаём новому зрителю заголовок видеопотока (initSegment)
+                    if (r.streamHeaderPacket && r.broadcaster && r.broadcaster.toLowerCase() !== uKey) {
+                        try { ws.send(r.streamHeaderPacket); } catch (e) {}
+                    }
                     broadcastToStreamRoom(r.id, {
-
                         type: 'sroom_State',
                         roomId: r.id,
                         broadcaster: r.broadcaster || '',
@@ -2896,7 +2899,7 @@ wss.on('connection', function(ws) {
                 if (msg.type === 'sroom_stop_broadcast') {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         r.broadcaster = '';
-                        r.lastHeaderChunk = null;
+                        r.streamHeaderPacket = null;
                         r.lastFramePacket = null;
                         broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
                         broadcastWS({ type: 'sroom_list_updated' });
@@ -2904,13 +2907,16 @@ wss.on('connection', function(ws) {
                     return;
                 }
 
-                if (msg.type === 'sroom_frame' || msg.type === 'sroom_audio') {
+                if (msg.type === 'sroom_media_chunk' && msg.chunk) {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         const rawStr = (typeof message === 'string') ? message : message.toString();
-                        if (msg.type === 'sroom_frame') r.lastFramePacket = rawStr;
+                        if (msg.isHeader) {
+                            r.streamHeaderPacket = rawStr;
+                        }
                         wss.clients.forEach(function(cl) {
                             if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
-                                if (cl.bufferedAmount > 1048576) return;
+                                // Если у кого-то из 20 зрителей слабый интернет (буфер > 512 КБ) — пропускаем кадр только для него
+                                if (cl.bufferedAmount > 524288) return;
                                 try { cl.send(rawStr); } catch (e) {}
                             }
                         });
