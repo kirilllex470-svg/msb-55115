@@ -145,7 +145,11 @@ jobs:
           if ! grep -q "com.google.gms:google-services" android/build.gradle; then
             sed -i 's/dependencies {/dependencies {\n        classpath "com.google.gms:google-services:4.4.2"/' android/build.gradle
           fi
+          if ! grep -q "abiFilters" android/app/build.gradle; then
+            sed -i 's/defaultConfig {/defaultConfig {\n        ndk { abiFilters "arm64-v8a", "armeabi-v7a" }/' android/app/build.gradle
+          fi
           if ! grep -q "firebase-messaging" android/app/build.gradle; then
+
             echo "" >> android/app/build.gradle
             echo "dependencies {" >> android/app/build.gradle
             echo "    implementation \"com.google.firebase:firebase-messaging:24.1.0\"" >> android/app/build.gradle
@@ -1820,12 +1824,25 @@ jobs:
           if [ -n "$SERVER_URL" ]; then
             APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
             VER_CODE=$(date +%s)
-            curl -f -X POST "$SERVER_URL/api/app/upload-apk" \
-              -H "x-update-secret: ${UPDATE_SECRET:-msb55115_ota_key}" \
-              -H "x-version-code: $VER_CODE" \
-              -H "x-version-name: 1.0.${{ github.run_number }}" \
-              --data-binary "@$APK_PATH"
+            VER_NAME="1.0.${{ github.run_number }}"
+            SECRET="${UPDATE_SECRET:-msb55115_ota_key}"
+            split -b 2M -d -a 3 "$APK_PATH" /tmp/apk_part_
+            PARTS=(/tmp/apk_part_*)
+            TOTAL=${#PARTS[@]}
+            echo "Всего частей для отправки: $TOTAL"
+            for i in "${!PARTS[@]}"; do
+              echo "Отправка части $((i + 1)) из $TOTAL..."
+              curl -f -s -S -X POST "$SERVER_URL/api/app/upload-apk-chunk" \
+                -H "Content-Type: application/octet-stream" \
+                -H "x-update-secret: $SECRET" \
+                -H "x-chunk-index: $i" \
+                -H "x-total-chunks: $TOTAL" \
+                -H "x-version-code: $VER_CODE" \
+                -H "x-version-name: $VER_NAME" \
+                --data-binary "@${PARTS[$i]}"
+            done
           fi
+
 
       - name: Выгрузка готового APK в Artifacts
         uses: actions/upload-artifact@v4
