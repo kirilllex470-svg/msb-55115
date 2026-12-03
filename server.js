@@ -1,4 +1,5 @@
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -21,7 +22,198 @@ const FRIENDS_FILE = path.join(storagePath, 'friends.json');
 const GROUPS_FILE = path.join(storagePath, 'groups.json');
 const REQUESTS_FILE = path.join(storagePath, 'requests.json');
 const READS_FILE = path.join(storagePath, 'last_read.json');
+const PIN_RESET_FILE = path.join(storagePath, 'pin_resets.json');
 const UPLOADS_DIR = path.join(storagePath, 'uploads');
+const CHANNELS_FILE = path.join(storagePath, 'channels_videos.json');
+let pinResetsDB = readJSON(PIN_RESET_FILE, {});
+let channelsVideosDB = readJSON(CHANNELS_FILE, []);
+if (!Array.isArray(channelsVideosDB)) channelsVideosDB = [];
+channelsVideosDB = channelsVideosDB.filter(function(item) {
+    if (!item || !item.videoUrl) return false;
+    if (!item.isAuto) return true;
+    return Boolean(item.verifiedAt && (Date.now() - item.verifiedAt < 24 * 3600 * 1000));
+});
+
+
+
+// Открытые русскоязычные Telegram-каналы с короткими видеоприколами и мемами
+const TG_MEME_CHANNELS = Array.of(
+    { name: '😂 Смешные Видео TG', slug: 'smeshnie_video' },
+    { name: '🤣 Видео Приколы TG', slug: 'video_prikoly' },
+    { name: '🎬 Мемы и Юмор TG',   slug: 'memy_video' },
+    { name: '🐾 Котики и Смех TG', slug: 'kotiki_video' },
+    { name: '⚡ Угарные Ролики TG', slug: 'ugarnie_video' },
+    { name: '🔥 Топ Приколы TG',   slug: 'prikoly_top' }
+);
+
+function fetchTextHttps(targetUrl, redirectsLeft) {
+    const left = (typeof redirectsLeft === 'number') ? redirectsLeft : 4;
+    return new Promise(function(resolve) {
+        const req = https.get(targetUrl, {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36',
+                'Accept-Language': 'ru-RU,ru;q=0.9'
+            },
+            timeout: 12000
+        }, function(res) {
+            if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location && left > 0) {
+                res.resume();
+                const nextUrl = res.headers.location.startsWith('http')
+                    ? res.headers.location
+                    : ('https://t.me' + res.headers.location);
+                return resolve(fetchTextHttps(nextUrl, left - 1));
+            }
+            if (res.statusCode !== 200) {
+                res.resume();
+                return resolve('');
+            }
+            const chunks = new Array();
+            res.on('data', function(c) { chunks.push(c); });
+            res.on('end', function() {
+                resolve(Buffer.concat(chunks).toString('utf8'));
+            });
+        });
+        req.on('error', function() { resolve(''); });
+        req.on('timeout', function() { req.destroy(); resolve(''); });
+    });
+}
+
+// Также парсим свежие юмористические Shorts напрямую с Rutube API (100% работает в РФ и на Amvera!)
+async function pullRutubeFunnyShorts() {
+    const apiPath = ['/api', 'search', 'video', ''].join('/');
+    const searchUrl = 'https://rutube.ru' + apiPath + '?query=' + encodeURIComponent('смешные приколы короткие') + '&format=json';
+    const html = await fetchTextHttps(searchUrl);
+    if (!html) return 0;
+    let added = 0;
+    try {
+        const data = JSON.parse(html);
+        const results = (data && Array.isArray(data.results)) ? data.results : new Array();
+        const shuffled = results.slice().sort(function() { return Math.random() - 0.5; });
+        for (let i = 0; i < shuffled.length; i++) {
+            if (added >= 6) break;
+            const v = shuffled.at(i);
+            if (!v || !v.id || v.is_adult) continue;
+            if (Number(v.duration || 0) > 180) continue;
+
+            const extId = 'rt_' + String(v.id);
+            if (channelsVideosDB.some(function(x) { return x && x.extId === extId; })) continue;
+
+            if (v.is_hidden || v.is_deleted || v.is_locked || v.is_livestream) continue;
+            const rawEmbed = v.embed_url ? String(v.embed_url) : ('https://rutube.ru' + ['/play', 'embed', String(v.id)].join('/'));
+            if (!rawEmbed.includes('/play/embed/')) continue;
+
+            channelsVideosDB.unshift({
+                id: 'reel_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+                extId: extId,
+                author: '📺 ' + ((v.author && v.author.name) ? String(v.author.name).slice(0, 22) : 'Rutube Юмор'),
+                isAuto: true,
+                verifiedAt: Date.now(),
+                mediaKind: 'iframe',
+                title: String(v.title || 'Прикол с Rutube 😂').slice(0, 110),
+                videoUrl: rawEmbed,
+                time: getServerDateTime(),
+                likes: new Array()
+            });
+
+            added++;
+        }
+    } catch (e) {}
+    return added;
+}
+
+// Парсим прямые MP4-ролики из публичных Telegram-каналов (t.me/s/...)
+async function pullTelegramMemeVideos() {
+    const shuffled = TG_MEME_CHANNELS.slice().sort(function() { return Math.random() - 0.5; }).slice(0, 3);
+    let added = 0;
+
+    for (let c = 0; c < shuffled.length; c++) {
+        const ch = shuffled.at(c);
+        const tgUrl = ['https://t.me', 's', ch.slug].join('/');
+        const html = await fetchTextHttps(tgUrl);
+        if (!html) continue;
+
+
+        const blocks = html.split('tgme_widget_message_wrap');
+        for (let b = 1; b < blocks.length; b++) {
+            if (added >= 6) break;
+            const blk = blocks.at(b) || '';
+            const vidMatch = blk.match(/<video[^>]+src="([^"]+\.mp4[^"]*)"/i);
+            if (!vidMatch) continue;
+            const mp4Url = vidMatch.at(1);
+            if (!mp4Url || !mp4Url.startsWith('https://')) continue;
+
+            const idMatch = blk.match(/data-post="([^"]+)"/);
+            const extId = 'tg_' + (idMatch ? idMatch.at(1).replace('/', '_') : crypto.createHash('md5').update(mp4Url).digest('hex').slice(0, 10));
+            if (channelsVideosDB.some(function(x) { return x && x.extId === extId; })) continue;
+
+            let caption = 'Свежий прикол из Telegram 😂';
+            const txtMatch = blk.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/i);
+            if (txtMatch && txtMatch.at(1)) {
+                const cleanTxt = txtMatch.at(1)
+                    .replace(/<br\s*\/?>/gi, ' ')
+                    .replace(/<[^>]+>/g, '')
+                    .replace(/&quot;/g, '"')
+                    .replace(/&#39;/g, "'")
+                    .replace(/&amp;/g, '&')
+                    .trim();
+                if (cleanTxt.length > 2 && !cleanTxt.includes('http')) {
+                    caption = cleanTxt.slice(0, 110);
+                }
+            }
+
+            channelsVideosDB.unshift({
+                id: 'reel_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+                extId: extId,
+                author: ch.name,
+                isAuto: true,
+                mediaKind: 'video',
+                title: caption,
+                videoUrl: mp4Url,
+                time: getServerDateTime(),
+                likes: new Array()
+            });
+            added++;
+        }
+    }
+    return added;
+}
+
+let isFetchingExternalReels = false;
+
+async function pullRandomReelsFromPlatforms() {
+    if (isFetchingExternalReels) return;
+    isFetchingExternalReels = true;
+    try {
+        // Оставляем ролики наших бойцов (!isAuto) и только свежие авто-ролики за последние 24 часа
+        channelsVideosDB = channelsVideosDB.filter(function(item) {
+            if (!item || !item.videoUrl) return false;
+            if (!item.isAuto) return true;
+            if (item.videoUrl.includes('googleapis.com') || item.videoUrl.includes('redd.it')) return false;
+            return Boolean(item.verifiedAt && (Date.now() - item.verifiedAt < 24 * 3600 * 1000));
+        });
+
+
+        const addedRt = await pullRutubeFunnyShorts();
+        const addedTg = await pullTelegramMemeVideos();
+
+        if (channelsVideosDB.length > 80) {
+            channelsVideosDB = channelsVideosDB.slice(0, 80);
+        }
+        writeJSON(CHANNELS_FILE, channelsVideosDB, true);
+        if (addedRt + addedTg > 0) {
+            broadcastWS({ type: 'channels_updated' });
+            console.log('📡 Каналы МСБ: подгружено с Rutube:', addedRt, '| из Telegram:', addedTg);
+        }
+    } catch (e) {
+    } finally {
+        isFetchingExternalReels = false;
+    }
+}
+
+setTimeout(pullRandomReelsFromPlatforms, 2000);
+setInterval(pullRandomReelsFromPlatforms, 20 * 60 * 1000);
+
+
 
 if (!fs.existsSync(UPLOADS_DIR)) {
     try {
@@ -60,23 +252,28 @@ try {
 let fcmTokens = readJSON(FCM_FILE, []);
 if (!Array.isArray(fcmTokens)) fcmTokens = [];
 
+function atomicWriteFileSync(filePath, contentStr) {
+    const tmpFile = filePath + '.tmp_' + process.pid;
+    try {
+        fs.writeFileSync(tmpFile, contentStr, 'utf-8');
+        fs.renameSync(tmpFile, filePath);
+    } catch (e) {
+        try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (e2) {}
+    }
+}
+
 const writeTimers = {};
 function writeJSON(filePath, data, immediate) {
     if (immediate) {
-        try {
-            fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
-        } catch (e) {}
+        atomicWriteFileSync(filePath, JSON.stringify(data));
         return;
     }
-    if (writeTimers[filePath]) {
-        clearTimeout(writeTimers[filePath]);
-    }
+    if (writeTimers[filePath]) return;
     writeTimers[filePath] = setTimeout(function() {
         delete writeTimers[filePath];
-        fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8', function() {});
-    }, 250);
+        atomicWriteFileSync(filePath, JSON.stringify(data));
+    }, 1500);
 }
-
 function sendJsonCompressed(req, res, statusCode, payloadObj, cacheHeader) {
     const jsonStr = JSON.stringify(payloadObj);
     const headers = {
@@ -135,6 +332,51 @@ let roomsDB = readJSON(CHAT_ROOMS_FILE, {});
 let friendsDB = readJSON(FRIENDS_FILE, {});
 let groupsDB = readJSON(GROUPS_FILE, {});
 let requestsDB = readJSON(REQUESTS_FILE, {});
+
+function sanitizeFriendsDatabase() {
+    const bannedKeys = new Set([
+        'шр', 'рота-1', 'рота-2', 'рота-3',
+        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'огнеметка',
+        'школа-154', 'админ', 'гость', 'просмотр', ''
+    ]);
+
+    let changed = false;
+    Object.keys(friendsDB).forEach(function(ownerKey) {
+        const cleanOwner = String(ownerKey || '').trim().toLowerCase();
+        if (bannedKeys.has(cleanOwner) || !usersDB[cleanOwner] || usersDB[cleanOwner].approved === false) {
+            delete friendsDB[ownerKey];
+            changed = true;
+            return;
+        }
+        if (!Array.isArray(friendsDB[ownerKey])) {
+            friendsDB[ownerKey] = new Array();
+            changed = true;
+            return;
+        }
+        const seen = new Set();
+        const filtered = new Array();
+        friendsDB[ownerKey].forEach(function(friendName) {
+            const fk = String(friendName || '').trim().toLowerCase();
+            if (!fk || fk === cleanOwner || bannedKeys.has(fk) || seen.has(fk)) {
+                changed = true;
+                return;
+            }
+            if (!usersDB[fk] || usersDB[fk].approved === false) {
+                changed = true;
+                return;
+            }
+            seen.add(fk);
+            filtered.push(usersDB[fk].username);
+        });
+        if (filtered.length !== friendsDB[ownerKey].length) {
+            friendsDB[ownerKey] = filtered;
+            changed = true;
+        }
+    });
+    if (changed) writeJSON(FRIENDS_FILE, friendsDB, true);
+}
+sanitizeFriendsDatabase();
+
 const db = {
     lastRead: readJSON(READS_FILE, {})
 };
@@ -172,28 +414,41 @@ function markUserOnline(name, wsClient) {
     if (!key || key === 'гость' || key === 'просмотр') return;
     if (wsClient) {
         wsClient.userIdentity = key;
+        wsClient.isAway = false;
     }
     const prev = lastSeenDB[key] || 0;
     const now = Date.now();
+    const wasOnline = Boolean(onlinePresenceCache[key]);
     lastSeenDB[key] = now;
-    if (!onlinePresenceCache[key]) {
-        onlinePresenceCache[key] = true;
-        if (typeof broadcastWS === 'function') {
-            broadcastWS({ type: 'presence_update', user: key, online: true, lastSeen: formatTimestampRu(now) });
-        }
+    onlinePresenceCache[key] = true;
+    if (!wasOnline && typeof broadcastWS === 'function') {
+        broadcastWS({ type: 'presence_update', user: key, online: true, lastSeen: formatTimestampRu(now) });
     }
-    if (now - prev > 12000) {
+    if (now - prev > 10000) {
         writeJSON(LAST_SEEN_FILE, lastSeenDB);
     }
+}
+
+function hasActiveVisibleWsForUser(cleanKey) {
+    if (typeof wss === 'undefined' || !wss || !wss.clients) return false;
+    let found = false;
+    wss.clients.forEach(function(client) {
+        if (client.readyState === WebSocket.OPEN && client.userIdentity === cleanKey && !client.isAway) {
+            found = true;
+        }
+    });
+    return found;
 }
 
 function isUserOnlineNow(name) {
     if (!name) return false;
     const key = String(name).trim().toLowerCase();
-    if (hasActiveWsForUser(key)) return true;
+    if (hasActiveVisibleWsForUser(key)) return true;
     const t = lastSeenDB[key] || 0;
-    return (Date.now() - t) < 15000;
+    return (Date.now() - t) < 25000;
 }
+
+
 
 function getUserLastSeenStr(name) {
     if (!name) return '';
@@ -266,23 +521,22 @@ function makeTacticalIcon(size) {
         raw.writeUInt8(0, rowOff);
         for (let x = 0; x < size; x++) {
             const p = rowOff + 1 + x * 3;
-            const dx = x - half;
-            const dy = y - half;
-            const r = Math.sqrt(dx * dx + dy * dy);
-            let red = 15, green = 23, blue = 42;
-            if (r <= half * 0.88) {
-                if (r >= half * 0.82) {
-                    red = 56; green = 189; blue = 248;
-                } else {
-                    red = 30; green = 41; blue = 59;
-                    const c1 = Math.abs(dy - (-half * 0.32 + Math.abs(dx) * 0.75));
-                    const c2 = Math.abs(dy - (-half * 0.05 + Math.abs(dx) * 0.75));
-                    const c3 = Math.abs(dy - (half * 0.22 + Math.abs(dx) * 0.75));
-                    if ((c1 <= size * 0.045 && Math.abs(dx) <= half * 0.52) ||
-                        (c2 <= size * 0.045 && Math.abs(dx) <= half * 0.46) ||
-                        (c3 <= size * 0.045 && Math.abs(dx) <= half * 0.38)) {
-                        red = 250; green = 204; blue = 21;
-                    }
+            const dx = (x - half) / half;
+            const dy = (y - half) / half;
+
+            const r = Math.hypot(dx, dy);
+            let red = 11, green = 18, blue = 32;
+
+            if (r <= 0.94) {
+                red = 22; green = 163; blue = 74;
+                const outerRing = (0.64 <= r && r <= 0.78);
+                const innerRing = (0.30 <= r && r <= 0.40);
+                const crossH = (Math.abs(dy) <= 0.055 && 0.16 <= Math.abs(dx) && Math.abs(dx) <= 0.86);
+                const crossV = (Math.abs(dx) <= 0.055 && 0.16 <= Math.abs(dy) && Math.abs(dy) <= 0.86);
+                const centerDot = (r <= 0.14);
+
+                if (outerRing || innerRing || crossH || crossV || centerDot) {
+                    red = 248; green = 250; blue = 252;
                 }
             }
             raw.writeUInt8(red, p);
@@ -290,12 +544,21 @@ function makeTacticalIcon(size) {
             raw.writeUInt8(blue, p + 2);
         }
     }
+
     const idat = zlib.deflateSync(raw);
     const sig = Buffer.from('89504e470d0a1a0a', 'hex');
     return Buffer.concat(Array.of(sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))));
 }
-const TACTICAL_ICON_192 = makeTacticalIcon(192);
-const TACTICAL_ICON_512 = makeTacticalIcon(512);
+
+const CUSTOM_LOGO_PATH = ['logo.jpg', 'logo.jpeg', 'logo.JPG', 'logo.png']
+    .map(function(name) { return path.join(__dirname, name); })
+    .find(function(full) { return fs.existsSync(full); });
+const CUSTOM_LOGO_BUF = CUSTOM_LOGO_PATH ? fs.readFileSync(CUSTOM_LOGO_PATH) : null;
+const CUSTOM_LOGO_MIME = (CUSTOM_LOGO_PATH && CUSTOM_LOGO_PATH.toLowerCase().endsWith('.png')) ? 'image/png' : 'image/jpeg';
+
+const TACTICAL_ICON_192 = CUSTOM_LOGO_BUF || makeTacticalIcon(192);
+const TACTICAL_ICON_512 = CUSTOM_LOGO_BUF || makeTacticalIcon(512);
+
 
 const MANIFEST_JSON = JSON.stringify({
     name: "МСБ-55115",
@@ -311,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v2';",
+    "const SHELL_CACHE = 'msb55115-shell-v133';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -395,19 +658,23 @@ const SW_CODE = [
     "    if (event.data) {",
     "        try { data = event.data.json(); } catch (e) { data.body = event.data.text() || data.body; }",
     "    }",
-    "    event.waitUntil(self.registration.showNotification(data.title || '🛑 МСБ-55115', {",
-    "        body: data.body || 'Откройте приложение',",
-    "        icon: '/icon-192.png',",
-    "        badge: '/icon-192.png',",
-    "        vibrate: Array.of(400, 100, 400, 100, 600),",
-    "        silent: false,",
-    "        requireInteraction: true,",
-    "        renotify: true,",
-    "         tag: (data.tag || 'msb-push') + '-' + Math.random().toString(36).slice(2, 7),",
-
-    "        data: { url: data.url || '/' }",
+    "    event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(winList) {",
+    "        var isFocusedNow = winList.some(function(w) { return w.focused === true; });",
+    "        if (isFocusedNow) return;",
+    "        return self.registration.showNotification(data.title || '🛑 МСБ-55115', {",
+    "            body: data.body || 'Откройте приложение',",
+    "            icon: data.icon || '/icon-192.png',",
+    "            badge: '/icon-192.png',",
+    "            vibrate: Array.of(400, 100, 400, 100, 600),",
+    "            silent: false,",
+    "            requireInteraction: true,",
+    "            renotify: true,",
+    "            tag: data.tag || 'msb-push',",
+    "            data: { url: data.url || '/' }",
+    "        });",
     "    }));",
     "});",
+
     "",
     "self.addEventListener('pushsubscriptionchange', function(event) {",
     "    event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list) {",
@@ -442,7 +709,15 @@ function readBodyJSON(req, cb) {
     });
 }
 const server = http.createServer(function(req, res) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-update-secret, x-chunk-index, x-total-chunks, x-version-code, x-version-name, x-sender, x-title, x-filename');
+    if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        return res.end();
+    }
     const urlPath = (req.url || '/').split('?').at(0);
+
 
     if (urlPath === '/sw.js') {
         res.writeHead(200, {
@@ -459,14 +734,39 @@ const server = http.createServer(function(req, res) {
     }
 
     if (urlPath === '/icon-192.png' || urlPath === '/favicon.ico') {
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.writeHead(200, { 'Content-Type': CUSTOM_LOGO_MIME, 'Cache-Control': 'public, max-age=86400' });
         return res.end(TACTICAL_ICON_192);
     }
 
     if (urlPath === '/icon-512.png') {
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.writeHead(200, { 'Content-Type': CUSTOM_LOGO_MIME, 'Cache-Control': 'public, max-age=86400' });
         return res.end(TACTICAL_ICON_512);
     }
+
+    if (urlPath.startsWith('/api/avatar-img/')) {
+        const isSvgReq = urlPath.toLowerCase().endsWith('.svg');
+        const rawName = decodeURIComponent(urlPath.replace('/api/avatar-img/', '').replace(/\.(jpg|svg)$/i, '')).trim().toLowerCase();
+        const uObj = usersDB[rawName];
+        if (isSvgReq && uObj && uObj.avatar && uObj.avatar.startsWith('data:image/')) {
+            const svgCircle = '<svg xmlns="http://w3.org" width="192" height="192" viewBox="0 0 192 192">' +
+                '<defs><clipPath id="c"><circle cx="96" cy="96" r="96"/></clipPath></defs>' +
+                '<image href="' + uObj.avatar + '" width="192" height="192" preserveAspectRatio="xMidYMid slice" clip-path="url(#c)"/>' +
+                '</svg>';
+            res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=300' });
+            return res.end(svgCircle);
+        }
+        if (uObj && uObj.avatar && uObj.avatar.startsWith('data:image/')) {
+            const parts = uObj.avatar.split(',');
+            const imgBuf = Buffer.from(parts.at(1), 'base64');
+            res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=300' });
+            return res.end(imgBuf);
+        }
+        res.writeHead(200, { 'Content-Type': CUSTOM_LOGO_MIME, 'Cache-Control': 'public, max-age=300' });
+        return res.end(TACTICAL_ICON_192);
+    }
+
+
+
 
     if (urlPath === '/style.css' || urlPath === '/journal.js' || urlPath === '/messenger.js') {
         const cType = urlPath.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8';
@@ -497,12 +797,11 @@ const server = http.createServer(function(req, res) {
         return;
     }
 
-      if (req.method === 'GET' && urlPath === '/api/bg-sync') {
+        if (req.method === 'GET' && urlPath === '/api/bg-sync') {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const uLow = (myUrl.searchParams.get('unit') || '').trim().toLowerCase();
         const cLow = (myUrl.searchParams.get('callsign') || '').trim().toLowerCase();
-        if (cLow) markUserOnline(cLow);
-        else if (uLow) markUserOnline(uLow);
+
 
         const unreadAlerts = notificationsHistory.filter(function(n) {
             if (!n || n.read) return false;
@@ -516,23 +815,68 @@ const server = http.createServer(function(req, res) {
         return sendJsonCompressed(req, res, 200, { alerts: unreadAlerts }, 'no-store');
     }
 
+     if (req.method === 'GET' && urlPath === '/api/web-ota') {
+        try {
+            const cssText = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf-8');
+            const jrnText = fs.readFileSync(path.join(__dirname, 'journal.js'), 'utf-8');
+            const msgText = fs.readFileSync(path.join(__dirname, 'messenger.js'), 'utf-8');
+            const verHash = crypto.createHash('md5').update(cssText + jrnText + msgText).digest('hex');
+            return sendJsonCompressed(req, res, 200, {
+                ok: true,
+                version: verHash,
+                css: cssText,
+                journal: jrnText,
+                messenger: msgText
+            }, 'no-store');
+        } catch (e) {
+            return sendJsonCompressed(req, res, 500, { ok: false }, 'no-store');
+        }
+    }
+
     if (req.method === 'GET' && urlPath === '/api/ping') {
         return sendJsonCompressed(req, res, 200, { ok: true, bootId: SERVER_BOOT_ID, ts: Date.now() }, 'no-store');
     }
 
 
-    if (req.method === 'POST' && urlPath === '/api/fcm/register') {
+
+     if (req.method === 'POST' && urlPath === '/api/fcm/register') {
         return readBodyJSON(req, function(err, data) {
             if (!err && data && data.token) {
+                const proto = req.headers['x-forwarded-proto'] || 'https';
+                const host = req.headers.host || '';
+                const baseOrigin = host ? (proto + '://' + host) : '';
+                const themeName = data.theme || 'military';
+                const soundId = data.soundId || 'alarm1';
+                if (data.callsign) {
+                    const ck = String(data.callsign).trim().toLowerCase();
+                    if (usersDB[ck]) {
+                        usersDB[ck].theme = themeName;
+                        usersDB[ck].soundId = soundId;
+                        writeJSON(USERS_FILE, usersDB);
+                    }
+                }
+
+                const callLow = String(data.callsign || '').trim().toLowerCase();
+                if (callLow) {
+                    fcmTokens = fcmTokens.filter(function(t) {
+                        return t.token === data.token || String(t.callsign || '').trim().toLowerCase() !== callLow;
+                    });
+                }
                 const idx = fcmTokens.findIndex(function(t) { return t.token === data.token; });
+
                 if (idx !== -1) {
+
                     fcmTokens[idx].user = data.user || 'ГОСТЬ';
                     fcmTokens[idx].callsign = data.callsign || '';
+                    fcmTokens[idx].theme = themeName;
+                    if (baseOrigin) fcmTokens[idx].origin = baseOrigin;
                 } else {
                     fcmTokens.push({
                         user: data.user || 'ГОСТЬ',
                         callsign: data.callsign || '',
-                        token: data.token
+                        theme: themeName,
+                        token: data.token,
+                        origin: baseOrigin
                     });
                 }
                 writeJSON(FCM_FILE, fcmTokens);
@@ -540,6 +884,8 @@ const server = http.createServer(function(req, res) {
             return sendJsonCompressed(req, res, 200, { ok: true });
         });
     }
+
+
 
     if (req.method === 'POST' && urlPath === '/api/push/subscribe') {
         return readBodyJSON(req, function(err, data) {
@@ -630,6 +976,7 @@ const server = http.createServer(function(req, res) {
         return sendJsonCompressed(req, res, 200, {
             avatar: skipAv ? undefined : (u.avatar || ''),
             avatarHash: avHash,
+            hasPin: Boolean(u.pinCode),
             unit: u.unit || '',
             permissions: u.permissions || { row: false, stream: false, maps: false, archive: false, table: false }
         });
@@ -657,6 +1004,149 @@ const server = http.createServer(function(req, res) {
         });
     }
 
+    if (req.method === 'GET' && urlPath === '/api/users/directory') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        const list = [];
+        let totalRegistered = 0;
+        Object.keys(usersDB).forEach(function(k) {
+            const u = usersDB[k];
+            if (!u || u.approved === false) return;
+            totalRegistered++;
+            if (u.visibleInDirectory === false && k !== reqUser) return;
+            const avStr = u.avatar || '';
+            list.push({
+                username: u.username,
+                unit: u.unit || '',
+                online: isUserOnlineNow(k),
+                lastSeen: getUserLastSeenStr(k),
+                lastSeenTs: Number(lastSeenDB[k] || 0),
+                avatarHash: avStr ? String(avStr.length) : ''
+            });
+        });
+        return sendJsonCompressed(req, res, 200, {
+            ok: true,
+            totalRegistered: totalRegistered,
+            users: list
+        }, 'no-store');
+    }
+
+
+    if (req.method === 'POST' && urlPath === '/api/user/visibility') {
+        return readBodyJSON(req, function(err, data) {
+            if (!err && data && data.user && typeof data.visible === 'boolean') {
+                const k = String(data.user).trim().toLowerCase();
+                if (usersDB[k]) {
+                    usersDB[k].visibleInDirectory = data.visible;
+                    writeJSON(USERS_FILE, usersDB, true);
+                    broadcastWS({ type: 'users_updated' });
+                }
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
+
+     if (req.method === 'POST' && urlPath === '/api/user/pin/set') {
+        return readBodyJSON(req, function(err, data) {
+            if (err || !data || !data.user || !data.pin || !/^\d{4}$/.test(String(data.pin)) || !data.question || !data.answer) {
+                return sendJsonCompressed(req, res, 400, { ok: false, message: 'Нужны 4 цифры, контрольный вопрос и ответ' });
+            }
+            const k = String(data.user).trim().toLowerCase();
+            if (!usersDB[k]) {
+                return sendJsonCompressed(req, res, 404, { ok: false, message: 'Пользователь не найден' });
+            }
+            usersDB[k].pinCode = String(data.pin);
+            usersDB[k].pinQuestion = String(data.question).trim();
+            usersDB[k].pinAnswer = String(data.answer).trim();
+            writeJSON(USERS_FILE, usersDB, true);
+            broadcastWS({ type: 'users_updated' });
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/user/pin/verify') {
+        return readBodyJSON(req, function(err, data) {
+            if (err || !data || !data.user || !data.pin) {
+                return sendJsonCompressed(req, res, 400, { ok: false });
+            }
+            const k = String(data.user).trim().toLowerCase();
+            const u = usersDB[k];
+            const valid = Boolean(u && u.pinCode && String(u.pinCode) === String(data.pin).trim());
+            return sendJsonCompressed(req, res, 200, { ok: valid });
+        });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/user/pin/forgot') {
+        return readBodyJSON(req, function(err, data) {
+            if (err || !data || !data.user) {
+                return sendJsonCompressed(req, res, 400, { ok: false });
+            }
+            const k = String(data.user).trim().toLowerCase();
+            const u = usersDB[k];
+            if (!u || !u.pinCode) {
+                return sendJsonCompressed(req, res, 404, { ok: false, message: 'ПИН-код не установлен' });
+            }
+            pinResetsDB[k] = {
+                key: k,
+                username: u.username,
+                unit: u.unit || '—',
+                question: u.pinQuestion || 'Контрольный вопрос не задан',
+                expectedAnswer: u.pinAnswer || '',
+                userAnswer: '',
+                status: 'waiting_user',
+                time: getServerDateTime()
+            };
+            writeJSON(PIN_RESET_FILE, pinResetsDB, true);
+            broadcastAlert(
+                u.username,
+                '#facc15',
+                getServerDateTime(),
+                'АДМИН',
+                '🔐 ЗАБЫТ ПИН-КОД: Боец ' + u.username + ' (' + (u.unit || '') + ') запросил разблокировку! Откройте "Пользователи и заявки".'
+            );
+            broadcastWS({ type: 'users_updated' });
+            return sendJsonCompressed(req, res, 200, { ok: true, question: pinResetsDB[k].question });
+        });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/user/pin/answer') {
+        return readBodyJSON(req, function(err, data) {
+            if (err || !data || !data.user || !data.answer) {
+                return sendJsonCompressed(req, res, 400, { ok: false });
+            }
+            const k = String(data.user).trim().toLowerCase();
+            if (!pinResetsDB[k]) {
+                return sendJsonCompressed(req, res, 404, { ok: false });
+            }
+            pinResetsDB[k].userAnswer = String(data.answer).trim();
+            pinResetsDB[k].status = 'waiting_admin';
+            writeJSON(PIN_RESET_FILE, pinResetsDB, true);
+            broadcastAlert(
+                pinResetsDB[k].username,
+                '#38bdf8',
+                getServerDateTime(),
+                'АДМИН',
+                '🔑 ОТВЕТ НА ВОПРОС ПИН-КОДА от ' + pinResetsDB[k].username + ': «' + pinResetsDB[k].userAnswer + '». Подтвердите разблокировку!'
+            );
+            broadcastWS({ type: 'users_updated' });
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/user/pin/status') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const k = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        const u = usersDB[k] || {};
+        const rst = pinResetsDB[k] || null;
+        return sendJsonCompressed(req, res, 200, {
+            hasPin: Boolean(u.pinCode),
+            question: u.pinQuestion || '',
+            resetState: rst ? rst.status : 'none'
+        });
+    }
+
+
     if (req.method === 'GET' && urlPath === '/api/admin/users') {
         const pending = new Array();
         const approved = new Array();
@@ -666,20 +1156,52 @@ const server = http.createServer(function(req, res) {
                 key: k,
                 username: u.username,
                 password: u.password,
+                pinCode: u.pinCode || '',
+                pinQuestion: u.pinQuestion || '',
+                pinAnswer: u.pinAnswer || '',
                 unit: u.unit || '—',
                 permissions: u.permissions || { row: false, stream: false, maps: false, archive: false, table: false }
             };
             if (u.approved === false) pending.push(item);
             else approved.push(item);
         });
-        return sendJsonCompressed(req, res, 200, { pending: pending, approved: approved });
+        const pinResets = Object.values(pinResetsDB).filter(function(r) { return r && r.status !== 'unlocked'; });
+        return sendJsonCompressed(req, res, 200, { pending: pending, approved: approved, pinResets: pinResets });
     }
 
     if (req.method === 'POST' && urlPath === '/api/admin/users/action') {
         return readBodyJSON(req, function(err, data) {
             if (!err && data && data.key && usersDB[data.key]) {
                 if (data.action === 'approve') usersDB[data.key].approved = true;
-                else if (data.action === 'delete') delete usersDB[data.key];
+                else if (data.action === 'delete') {
+                    const delKey = String(data.key).trim().toLowerCase();
+                    delete usersDB[data.key];
+                    delete friendsDB[delKey];
+                    delete requestsDB[delKey];
+                    Object.keys(friendsDB).forEach(function(k) {
+                        if (Array.isArray(friendsDB[k])) {
+                            friendsDB[k] = friendsDB[k].filter(function(n) { return String(n).trim().toLowerCase() !== delKey; });
+                        }
+                    });
+                    Object.keys(requestsDB).forEach(function(k) {
+                        if (Array.isArray(requestsDB[k])) {
+                            requestsDB[k] = requestsDB[k].filter(function(n) { return String(n).trim().toLowerCase() !== delKey; });
+                        }
+                    });
+                    writeJSON(FRIENDS_FILE, friendsDB, true);
+                    writeJSON(REQUESTS_FILE, requestsDB, true);
+                }
+
+                else if (data.action === 'approve_pin_reset') {
+                    delete usersDB[data.key].pinCode;
+                    delete usersDB[data.key].pinQuestion;
+                    delete usersDB[data.key].pinAnswer;
+                    if (pinResetsDB[data.key]) {
+                        pinResetsDB[data.key].status = 'unlocked';
+                        writeJSON(PIN_RESET_FILE, pinResetsDB, true);
+                    }
+                    broadcastWS({ type: 'pin_unlocked_by_admin', user: data.key });
+                }
                 else if (data.action === 'set_perm' && data.permName) {
                     if (!usersDB[data.key].permissions) {
                         usersDB[data.key].permissions = { row: false, stream: false, maps: false, archive: false, table: false };
@@ -692,6 +1214,7 @@ const server = http.createServer(function(req, res) {
             return sendJsonCompressed(req, res, 200, { ok: true });
         });
     }
+
 
     if (req.method === 'GET' && urlPath === '/maps-list') {
         return sendJsonCompressed(req, res, 200, mapsHistory, 'no-store');
@@ -720,11 +1243,51 @@ const server = http.createServer(function(req, res) {
         });
         return;
     }
+
+    if (urlPath === '/api/messenger/sync' && req.method === 'GET') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const user = myUrl.searchParams.get('user');
+        if (!user) {
+            return sendJsonCompressed(req, res, 200, { friends: [], requests: [], avatarHash: '' }, 'no-store');
+        }
+        const myLowerName = String(user).trim().toLowerCase();
+        markUserOnline(myLowerName);
+
+        const myFriends = Array.isArray(friendsDB[myLowerName]) ? friendsDB[myLowerName] : [];
+        const myReads = db.lastRead[myLowerName] || {};
+        const listData = myFriends.map(function(friendName) {
+            const sortedRoom = [myLowerName, String(friendName).trim().toLowerCase()].sort();
+            const pair = sortedRoom.join(',');
+            const roomId = pair + '_' + pair;
+            return buildChatPreviewItem(friendName, roomId, myLowerName, myReads[roomId] || 0, false, true);
+        });
+
+        Object.keys(groupsDB).forEach(function(groupId) {
+            const group = groupsDB[groupId];
+            const normGid = String(groupId).trim().toLowerCase();
+            if (group && Array.isArray(group.members) && group.members.some(function(m) {
+                return String(m).trim().toLowerCase() === myLowerName;
+            })) {
+                listData.push(buildChatPreviewItem(group.name, roomsDB[normGid] ? normGid : groupId, myLowerName, myReads[groupId] || 0, true, true));
+            }
+        });
+
+        const reqList = Array.isArray(requestsDB[myLowerName]) ? requestsDB[myLowerName] : [];
+        const uMe = usersDB[myLowerName] || {};
+        const avHash = uMe.avatar ? String(uMe.avatar.length) : '';
+
+        return sendJsonCompressed(req, res, 200, {
+            friends: listData,
+            requests: reqList,
+            avatarHash: avHash
+        }, 'no-store');
+    }
+
     if (urlPath === '/api/friends/get' && req.method === 'GET') {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const user = myUrl.searchParams.get('user');
         const omitAvatars = myUrl.searchParams.get('noav') === '1';
-        if (!user) {
+          if (!user) {
             return sendJsonCompressed(req, res, 200, new Array());
         }
         const myLowerName = String(user).trim().toLowerCase();
@@ -739,13 +1302,15 @@ const server = http.createServer(function(req, res) {
         });
         Object.keys(groupsDB).forEach(function(groupId) {
             const group = groupsDB[groupId];
+            const normGid = String(groupId).trim().toLowerCase();
             if (group && Array.isArray(group.members) && group.members.some(function(m) {
                 return String(m).trim().toLowerCase() === myLowerName;
             })) {
-                listData.push(buildChatPreviewItem(group.name, groupId, myLowerName, myReads[groupId] || 0, true, omitAvatars));
+                listData.push(buildChatPreviewItem(group.name, roomsDB[normGid] ? normGid : groupId, myLowerName, myReads[groupId] || 0, true, omitAvatars));
             }
         });
-        return sendJsonCompressed(req, res, 200, listData);
+        return sendJsonCompressed(req, res, 200, listData, 'no-store');
+
     }
 
     if (urlPath === '/api/friends/request/send' && req.method === 'POST') {
@@ -753,18 +1318,21 @@ const server = http.createServer(function(req, res) {
             if (err || !data || !data.from || !data.to) {
                 return sendJsonCompressed(req, res, 400, { success: false, message: 'Неполные данные' });
             }
+            const fromKey = data.from.trim().toLowerCase();
             const targetKey = data.to.trim().toLowerCase();
-            const stdUnits = Array.of('шр', 'рота-1', 'рота-2', 'рота-3', 'админ');
-            if (!usersDB[targetKey] && !stdUnits.includes(targetKey)) {
-                return sendJsonCompressed(req, res, 200, { success: false, message: 'Позывной или Подразделение не найдены в системе!' });
+            if (!usersDB[fromKey] || !usersDB[targetKey] || usersDB[targetKey].approved === false) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Такой позывной не найден или не одобрен в системе!' });
+            }
+            if (fromKey === targetKey) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Нельзя добавить самого себя!' });
             }
             if (!Array.isArray(requestsDB[targetKey])) requestsDB[targetKey] = new Array();
             const alreadyRequested = requestsDB[targetKey].some(function(n) {
-                return n.toLowerCase() === data.from.trim().toLowerCase();
+                return n.toLowerCase() === fromKey;
             });
             if (!alreadyRequested) {
-                requestsDB[targetKey].push(data.from.trim());
-                writeJSON(REQUESTS_FILE, requestsDB);
+                requestsDB[targetKey].push(usersDB[fromKey].username);
+                writeJSON(REQUESTS_FILE, requestsDB, true);
             }
             broadcastWS({ type: 'users_updated' });
             return sendJsonCompressed(req, res, 200, { success: true });
@@ -775,7 +1343,7 @@ const server = http.createServer(function(req, res) {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const user = myUrl.searchParams.get('user');
         const list = (user && Array.isArray(requestsDB[user.toLowerCase()])) ? requestsDB[user.toLowerCase()] : new Array();
-        return sendJsonCompressed(req, res, 200, list);
+        return sendJsonCompressed(req, res, 200, list, 'no-store');
     }
 
     if (urlPath === '/api/friends/request/respond' && req.method === 'POST') {
@@ -784,26 +1352,53 @@ const server = http.createServer(function(req, res) {
                 res.writeHead(400);
                 return res.end('Bad');
             }
-            const myL = data.user.toLowerCase();
-            const fromL = data.from.toLowerCase();
+            const myL = data.user.trim().toLowerCase();
+            const fromL = data.from.trim().toLowerCase();
+            const hadRealRequest = Array.isArray(requestsDB[myL]) && requestsDB[myL].some(function(n) {
+                return String(n).trim().toLowerCase() === fromL;
+            });
             if (Array.isArray(requestsDB[myL])) {
-                requestsDB[myL] = requestsDB[myL].filter(function(n) { return n.toLowerCase() !== fromL; });
-                writeJSON(REQUESTS_FILE, requestsDB);
+                requestsDB[myL] = requestsDB[myL].filter(function(n) { return String(n).trim().toLowerCase() !== fromL; });
+                writeJSON(REQUESTS_FILE, requestsDB, true);
             }
-            if (data.action === 'accept') {
-                const tMy = usersDB[myL] ? usersDB[myL].username : data.user;
-                const tFr = usersDB[fromL] ? usersDB[fromL].username : data.from;
+            if (data.action === 'accept' && hadRealRequest && usersDB[myL] && usersDB[fromL]) {
+                const tMy = usersDB[myL].username;
+                const tFr = usersDB[fromL].username;
                 if (!Array.isArray(friendsDB[myL])) friendsDB[myL] = new Array();
                 if (!friendsDB[myL].some(function(n) { return n.toLowerCase() === fromL; })) friendsDB[myL].push(tFr);
                 if (!Array.isArray(friendsDB[fromL])) friendsDB[fromL] = new Array();
                 if (!friendsDB[fromL].some(function(n) { return n.toLowerCase() === myL; })) friendsDB[fromL].push(tMy);
-                writeJSON(FRIENDS_FILE, friendsDB);
+                writeJSON(FRIENDS_FILE, friendsDB, true);
             }
             broadcastWS({ type: 'users_updated' });
             res.writeHead(200);
             res.end('OK');
         });
     }
+
+    if (urlPath === '/api/friends/remove' && req.method === 'POST') {
+        return readBodyJSON(req, function(err, data) {
+            if (!err && data && data.user && data.target) {
+                const uKey = String(data.user).trim().toLowerCase();
+                const tKey = String(data.target).trim().toLowerCase();
+                if (Array.isArray(friendsDB[uKey])) {
+                    friendsDB[uKey] = friendsDB[uKey].filter(function(n) { return String(n).trim().toLowerCase() !== tKey; });
+                }
+                if (Array.isArray(friendsDB[tKey])) {
+                    friendsDB[tKey] = friendsDB[tKey].filter(function(n) { return String(n).trim().toLowerCase() !== uKey; });
+                }
+                writeJSON(FRIENDS_FILE, friendsDB, true);
+                broadcastWS({ type: 'users_updated' });
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+        });
+    }
+
+    if (urlPath === '/api/friends/save' && req.method === 'POST') {
+        // Отключаем полную перезапись чужим массивом с клиента, чтобы старые вкладки не воскрешали удалённых друзей
+        return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+    }
+
     if (urlPath === '/api/friends/save' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
             if (!err && data && data.user && Array.isArray(data.friends)) {
@@ -859,15 +1454,53 @@ const server = http.createServer(function(req, res) {
 
     if (urlPath === '/api/messages/delete' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
-            if (!err && data && data.room && data.messageId && Array.isArray(roomsDB[data.room])) {
-                roomsDB[data.room] = roomsDB[data.room].filter(function(m) { return m.id !== data.messageId; });
-                writeJSON(CHAT_ROOMS_FILE, roomsDB);
-                broadcastWS({ type: 'chat_msg_deleted', room: data.room, messageId: data.messageId });
+            const roomKey = data && data.room ? String(data.room).trim().toLowerCase() : '';
+            if (!err && roomKey && data.messageId && Array.isArray(roomsDB[roomKey])) {
+                roomsDB[roomKey] = roomsDB[roomKey].filter(function(m) { return m.id !== data.messageId; });
+                writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                broadcastWS({ type: 'chat_msg_deleted', room: roomKey, messageId: data.messageId });
             }
             res.writeHead(200);
             res.end('OK');
         });
     }
+
+    if (urlPath === '/api/messages/clear-room' && req.method === 'POST') {
+        return readBodyJSON(req, function(err, data) {
+            const roomKey = data && data.room ? String(data.room).trim().toLowerCase() : '';
+            if (!err && roomKey) {
+                deleteRoomMediaFiles(roomKey);
+                delete roomsDB[roomKey];
+                Object.keys(db.lastRead).forEach(function(u) {
+                    if (db.lastRead[u]) delete db.lastRead[u][roomKey];
+                });
+                writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                writeJSON(READS_FILE, db.lastRead, true);
+                broadcastWS({ type: 'chat_room_cleared', room: roomKey });
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+        });
+    }
+
+
+    if (urlPath === '/api/messages/edit' && req.method === 'POST') {
+        return readBodyJSON(req, function(err, data) {
+            const roomKey = data && data.room ? String(data.room).trim().toLowerCase() : '';
+            if (!err && roomKey && data.messageId && typeof data.text === 'string' && Array.isArray(roomsDB[roomKey])) {
+                const cleanTxt = data.text.trim();
+                const msg = roomsDB[roomKey].find(function(m) { return String(m.id) === String(data.messageId); });
+                if (msg && cleanTxt && (!msg.type || msg.type === 'text')) {
+                    msg.text = cleanTxt;
+                    msg.edited = true;
+                    writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                    broadcastWS({ type: 'chat_msg_edited', room: roomKey, messageId: msg.id, text: msg.text });
+                }
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
+
 
     if (urlPath === '/api/typing' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
@@ -884,7 +1517,7 @@ const server = http.createServer(function(req, res) {
     }
     if (urlPath === '/api/messages' && req.method === 'GET') {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
-        const room = myUrl.searchParams.get('room');
+        const room = String(myUrl.searchParams.get('room') || '').trim().toLowerCase();
         const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
         const sinceTs = Number(myUrl.searchParams.get('since') || 0);
         const rawList = (room && Array.isArray(roomsDB[room])) ? roomsDB[room] : new Array();
@@ -943,14 +1576,16 @@ const server = http.createServer(function(req, res) {
             return Object.assign({}, msg, { read: isRead });
         });
         return sendJsonCompressed(req, res, 200, {
-            messages: enriched,
+                    messages: enriched,
             totalCount: rawList.length,
             isDelta: sinceTs > 0,
             partnerOnline: partnerOnline,
             partnerLastSeen: partnerLastSeen,
             typingUsers: activeTypers
-        });
+        }, 'no-store');
+
     }
+
     if (urlPath === '/api/messages/read' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
             if (!err && data && data.user && data.room) {
@@ -967,11 +1602,37 @@ const server = http.createServer(function(req, res) {
         });
     }
 
+      if (urlPath === '/api/fast-txt' && req.method === 'GET') {
+        const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const s = u.searchParams.get('s');
+        const r = u.searchParams.get('r');
+        const t = u.searchParams.get('t');
+        const cid = u.searchParams.get('c');
+        if (!s || !r || !t) {
+            res.writeHead(400);
+            return res.end('0');
+        }
+        return saveMultipartChatMsg({
+            sender: s,
+            room: r,
+            type: 'text',
+            text: t,
+            clientMsgId: cid || null,
+            quoteId: u.searchParams.get('qid') || null,
+            quoteText: u.searchParams.get('qt') || null,
+            quoteSender: u.searchParams.get('qs') || null
+        }, null, '', '', req, res);
+    }
+
     if (urlPath === '/api/send' && req.method === 'POST') {
         return handleMultipartSend(req, res);
     }
 
+
     if (urlPath.startsWith('/uploads/')) {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const isDownload = myUrl.searchParams.get('dl') === '1';
+        const customName = myUrl.searchParams.get('name') || path.basename(urlPath);
         const fileName = path.basename(urlPath);
         const filePath = path.join(UPLOADS_DIR, fileName);
         fs.stat(filePath, function(err, stat) {
@@ -981,14 +1642,17 @@ const server = http.createServer(function(req, res) {
             }
             let contentType = 'application/octet-stream';
             const ext = path.extname(urlPath).toLowerCase();
-            if (ext === '.mp4') contentType = 'video/mp4';
-            else if (ext === '.webm') contentType = fileName.startsWith('audio_') ? 'audio/webm' : 'video/webm';
-            else if (ext === '.jpg' || ext === '.jpeg') contentType = 'image/jpeg';
-            else if (ext === '.png') contentType = 'image/png';
-            else if (ext === '.gif') contentType = 'image/gif';
-            else if (ext === '.pdf') contentType = 'application/pdf';
+            if (!isDownload) {
+                if (ext === '.mp4') contentType = 'video/mp4';
+                else if (ext === '.webm') contentType = fileName.startsWith('audio_') ? 'audio/webm' : 'video/webm';
+                else if (ext === '.jpg' || ext === '.jpeg') contentType = 'image/jpeg';
+                else if (ext === '.png') contentType = 'image/png';
+                else if (ext === '.gif') contentType = 'image/gif';
+                else if (ext === '.pdf') contentType = 'application/pdf';
+            }
+            const isStreamMedia = (ext === '.webm' || ext === '.mp4');
             const range = req.headers.range;
-            if (range) {
+            if (range && !isDownload) {
                 const parts = range.replace(/bytes=/, "").split("-");
                 const start = parseInt(parts.at(0), 10);
                 const end = parts.at(1) ? parseInt(parts.at(1), 10) : stat.size - 1;
@@ -1001,24 +1665,395 @@ const server = http.createServer(function(req, res) {
                     'Accept-Ranges': 'bytes',
                     'Content-Length': (end - start) + 1,
                     'Content-Type': contentType,
-                    'Cache-Control': 'public, max-age=86400'
+                    'Cache-Control': isStreamMedia ? 'no-store' : 'public, max-age=86400'
                 });
                 fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
             } else {
-                res.writeHead(200, {
+                const headers = {
                     'Content-Length': stat.size,
                     'Content-Type': contentType,
                     'Accept-Ranges': 'bytes',
-                    'Cache-Control': 'public, max-age=86400'
-                });
+                    'Cache-Control': (isDownload || isStreamMedia) ? 'no-store' : 'public, max-age=86400'
+                };
+
+                if (isDownload) {
+                    headers['Content-Disposition'] = "attachment; filename*=UTF-8''" + encodeURIComponent(customName);
+                }
+                res.writeHead(200, headers);
                 fs.createReadStream(filePath).pipe(res);
             }
         });
         return;
     }
 
+
+    const APK_FILE_PATH = path.join(storagePath, 'msb55115-latest.apk');
+    const APK_META_FILE = path.join(storagePath, 'apk_meta.json');
+
+    if (req.method === 'GET' && urlPath === '/api/app/version') {
+        const meta = readJSON(APK_META_FILE, { versionCode: 1, versionName: '1.0', hasApk: false });
+        meta.hasApk = fs.existsSync(APK_FILE_PATH);
+        return sendJsonCompressed(req, res, 200, meta, 'no-store');
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/app/download.apk') {
+        if (!fs.existsSync(APK_FILE_PATH)) {
+            res.writeHead(404);
+            return res.end('APK not found');
+        }
+        const stat = fs.statSync(APK_FILE_PATH);
+        res.writeHead(200, {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Disposition': 'attachment; filename="MSB55115.apk"',
+            'Content-Length': stat.size,
+            'Cache-Control': 'no-store'
+        });
+        return fs.createReadStream(APK_FILE_PATH).pipe(res);
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/app/upload-apk-chunk') {
+        const secret = req.headers['x-update-secret'] || '';
+        const expected = process.env.UPDATE_SECRET || 'msb55115_ota_key';
+        if (secret !== expected) {
+            res.writeHead(403);
+            return res.end('Forbidden');
+        }
+        const idx = Number(req.headers['x-chunk-index'] || 0);
+        const total = Number(req.headers['x-total-chunks'] || 1);
+        const verCode = Number(req.headers['x-version-code'] || Math.floor(Date.now() / 1000));
+        const verName = decodeURIComponent(req.headers['x-version-name'] || getServerDateTime());
+        const tmpPath = APK_FILE_PATH + '.part';
+        const chunks = [];
+        req.on('data', function(c) { chunks.push(c); });
+        req.on('end', function() {
+            try {
+                const buf = Buffer.concat(chunks);
+                if (idx === 0 && fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+                fs.appendFileSync(tmpPath, buf);
+                if (idx + 1 >= total) {
+                    if (fs.existsSync(APK_FILE_PATH)) fs.unlinkSync(APK_FILE_PATH);
+                    fs.renameSync(tmpPath, APK_FILE_PATH);
+                    const stat = fs.statSync(APK_FILE_PATH);
+                    writeJSON(APK_META_FILE, {
+                        versionCode: verCode,
+                        versionName: verName,
+                        size: stat.size,
+                        updatedAt: getServerDateTime()
+                    }, true);
+                    broadcastWS({ type: 'apk_updated', versionCode: verCode, versionName: verName });
+                    return sendJsonCompressed(req, res, 200, { ok: true, done: true, size: stat.size });
+                }
+                return sendJsonCompressed(req, res, 200, { ok: true, done: false, index: idx });
+            } catch (e) {
+                res.writeHead(500);
+                res.end(JSON.stringify({ ok: false, error: e.message }));
+            }
+        });
+        return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/app/upload-apk') {
+        const secret = req.headers['x-update-secret'] || '';
+        const expected = process.env.UPDATE_SECRET || 'msb55115_ota_key';
+        if (secret !== expected) {
+            res.writeHead(403);
+            return res.end('Forbidden');
+        }
+        const verCode = Number(req.headers['x-version-code'] || Math.floor(Date.now() / 1000));
+        const verName = decodeURIComponent(req.headers['x-version-name'] || getServerDateTime());
+        const tmpPath = APK_FILE_PATH + '.tmp';
+        const wsApk = fs.createWriteStream(tmpPath);
+        req.pipe(wsApk);
+        wsApk.on('finish', function() {
+            try {
+                if (fs.existsSync(APK_FILE_PATH)) fs.unlinkSync(APK_FILE_PATH);
+                fs.renameSync(tmpPath, APK_FILE_PATH);
+                writeJSON(APK_META_FILE, { versionCode: verCode, versionName: verName, updatedAt: getServerDateTime() }, true);
+                broadcastWS({ type: 'apk_updated', versionCode: verCode, versionName: verName });
+                sendJsonCompressed(req, res, 200, { ok: true, versionCode: verCode });
+            } catch (e) {
+                res.writeHead(500);
+                res.end('Save error');
+            }
+        });
+        return;
+    }
+
+
+    // ⬇️ ВСТАВЛЯТЬ ОБРАБОТЧИК ИМЕННО СЮДА (ПЕРЕД fs.readFile) ⬇️
+    if (req.method === 'POST' && urlPath === '/api/reply-from-notif') {
+        return readBodyJSON(req, function(err, data) {
+            if (err || !data || !data.sender || !data.target || !data.text) {
+                return sendJsonCompressed(req, res, 400, { ok: false });
+            }
+            const fromUser = String(data.sender).trim();
+            const toRaw = String(data.target).trim();
+            const replyText = String(data.text).trim();
+            if (!replyText) return sendJsonCompressed(req, res, 200, { ok: false });
+
+            let roomId = '';
+            if (toRaw.startsWith('👥')) {
+                const gName = toRaw.replace(/^👥\s*/, '').trim().toLowerCase();
+                const foundGId = Object.keys(groupsDB).find(function(gid) {
+                    return groupsDB[gid] && String(groupsDB[gid].name || '').trim().toLowerCase() === gName;
+                });
+                if (foundGId) roomId = foundGId;
+            }
+            if (!roomId) {
+                const sorted = [fromUser.toLowerCase(), toRaw.toLowerCase()].sort();
+                const pair = sorted.join(',');
+                roomId = pair + '_' + pair;
+            }
+
+            if (!Array.isArray(roomsDB[roomId])) roomsDB[roomId] = [];
+            const timeStr = getServerDateTime();
+            const newMsgObj = {
+                id: crypto.randomBytes(8).toString('hex'),
+                sender: fromUser,
+                text: replyText,
+                type: 'text',
+                time: timeStr,
+                timestamp: Date.now()
+            };
+            roomsDB[roomId].push(newMsgObj);
+            if (roomsDB[roomId].length > 150) roomsDB[roomId].shift();
+            writeJSON(CHAT_ROOMS_FILE, roomsDB);
+
+            broadcastWS({ type: 'chat_new_msg', room: roomId, msg: newMsgObj });
+            notifyJournalFromMessenger(roomId, fromUser, replyText, 'text', timeStr);
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+    // ⬆️ КОНЕЦ ВСТАВКИ ⬆️
+
+  if (req.method === 'POST' && urlPath === '/api/admin/clear-all-chats') {
+      roomsDB = {};
+      db.lastRead = {};
+      writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+      writeJSON(READS_FILE, db.lastRead, true);
+      broadcastWS({ type: 'all_chats_cleared' });
+      return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/call/end') {
+      return readBodyJSON(req, function(err, data) {
+          if (!err && data && data.to) {
+              let targetKey = String(data.to).trim().toLowerCase();
+              if (targetKey === 'админ') targetKey = 'муравей';
+              let fromUser = String(data.from || '').trim();
+              if (fromUser.toLowerCase() === 'админ') fromUser = 'муравей';
+              const fromKey = fromUser.toLowerCase();
+              const pendingEntry = pendingCalls[targetKey] || (fromKey ? pendingCalls[fromKey] : null);
+              delete pendingCalls[targetKey];
+              if (fromKey) delete pendingCalls[fromKey];
+              if (pendingEntry && (data.reason === 'timeout' || data.reason === 'declined' || data.reason === 'hangup')) {
+                  const origCaller = pendingEntry.fromKey || fromUser;
+                  const origReceiver = (origCaller.toLowerCase() === targetKey) ? fromUser : targetKey;
+                  recordMissedCallInChat(origCaller, origReceiver);
+              }
+
+
+              const rawPacket = JSON.stringify({
+                  type: 'call_end',
+                  from: fromUser || targetKey,
+                  to: targetKey,
+                  reason: data.reason || 'declined'
+              });
+              wss.clients.forEach(function(client) {
+                  if (client.readyState === WebSocket.OPEN && client.userIdentity === targetKey) {
+                      try { client.send(rawPacket); } catch (e) {}
+                  }
+              });
+                sendCancelCallFcm(fromUser, targetKey);
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/call/pending') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        let uKey = String(myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        if (uKey === 'админ') uKey = 'муравей';
+        const pc = uKey ? pendingCalls[uKey] : null;
+        if (pc && (Date.now() - pc.ts < 45000)) {
+            return sendJsonCompressed(req, res, 200, {
+                ok: true,
+                offerMsg: pc.offerMsg,
+                iceList: pc.iceList || []
+            }, 'no-store');
+        }
+        return sendJsonCompressed(req, res, 200, { ok: false }, 'no-store');
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/call/status') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        let targetKey = String(myUrl.searchParams.get('target') || '').trim().toLowerCase();
+        if (targetKey === 'админ') targetKey = 'муравей';
+        const callId = String(myUrl.searchParams.get('callId') || '');
+        const pc = targetKey ? pendingCalls[targetKey] : null;
+        const stillRinging = Boolean(pc && (Date.now() - pc.ts < 45000) && (!callId || pc.offerMsg.callId === callId));
+        return sendJsonCompressed(req, res, 200, { ok: true, ringing: stillRinging }, 'no-store');
+    }
+
+
+        if (req.method === 'GET' && urlPath === '/api/channels/list') {
+        // Возвращаем ролики в рандомном порядке для живой трансляции
+        const mixedList = channelsVideosDB.slice().sort(function() { return Math.random() - 0.5; });
+        return sendJsonCompressed(req, res, 200, { ok: true, videos: mixedList }, 'no-store');
+    }
+    if (req.method === 'POST' && urlPath === '/api/channels/pull-now') {
+        pullRandomReelsFromPlatforms().catch(function() {});
+        const mixedList = channelsVideosDB.slice().sort(function() { return Math.random() - 0.5; });
+        return sendJsonCompressed(req, res, 200, { ok: true, videos: mixedList }, 'no-store');
+    }
+
+
+
+    if (req.method === 'POST' && urlPath === '/api/channels/upload') {
+        const uObj = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const sender = decodeURIComponent(uObj.searchParams.get('sender') || req.headers['x-sender'] || 'Боец');
+        const title = decodeURIComponent(uObj.searchParams.get('title') || req.headers['x-title'] || 'Юмор МСБ-55115');
+        const origName = decodeURIComponent(uObj.searchParams.get('filename') || req.headers['x-filename'] || 'video.mp4');
+        const ext = (path.extname(origName) || '.mp4').toLowerCase();
+        const allowed = ['.mp4', '.webm', '.mov', '.m4v'];
+        const safeExt = allowed.includes(ext) ? ext : '.mp4';
+        const fileName = 'reel_' + crypto.randomBytes(6).toString('hex') + safeExt;
+        const fullPath = path.join(UPLOADS_DIR, fileName);
+
+        const wsVid = fs.createWriteStream(fullPath);
+        req.pipe(wsVid);
+        wsVid.on('finish', function() {
+            const newItem = {
+                id: 'reel_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+                author: sender,
+                isAuto: false,
+                title: title.slice(0, 120),
+                videoUrl: '/uploads/' + fileName,
+                time: getServerDateTime(),
+                likes: []
+            };
+            channelsVideosDB.unshift(newItem);
+            writeJSON(CHANNELS_FILE, channelsVideosDB, true);
+            broadcastWS({ type: 'channels_updated' });
+            return sendJsonCompressed(req, res, 200, { ok: true, item: newItem });
+        });
+        wsVid.on('error', function() {
+            res.writeHead(500);
+            res.end(JSON.stringify({ ok: false }));
+        });
+        return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/channels/like') {
+        return readBodyJSON(req, function(err, data) {
+            if (!err && data && data.id && data.user) {
+                const item = channelsVideosDB.find(function(v) { return v.id === data.id; });
+                if (item) {
+                    if (!Array.isArray(item.likes)) item.likes = [];
+                    const uKey = String(data.user).trim().toLowerCase();
+                    const idx = item.likes.indexOf(uKey);
+                    if (idx === -1) item.likes.push(uKey);
+                    else item.likes.splice(idx, 1);
+                    writeJSON(CHANNELS_FILE, channelsVideosDB);
+                }
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/channels/delete') {
+        return readBodyJSON(req, function(err, data) {
+            if (!err && data && data.id) {
+                const idx = channelsVideosDB.findIndex(function(v) { return v.id === data.id; });
+                if (idx !== -1) {
+                    const removed = channelsVideosDB.splice(idx, 1);
+                    if (removed && removed[0] && removed[0].videoUrl) {
+                        const oldF = path.join(UPLOADS_DIR, path.basename(removed[0].videoUrl));
+                        try { if (fs.existsSync(oldF)) fs.unlinkSync(oldF); } catch (e) {}
+                    }
+                    writeJSON(CHANNELS_FILE, channelsVideosDB, true);
+                    broadcastWS({ type: 'channels_updated' });
+                }
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
+       if (req.method === 'GET' && urlPath === '/api/stream-rooms/list') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const reqUser = String(myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        const visibleRooms = Object.values(msbStreamRooms).filter(function(r) {
+            if (!r || !reqUser) return false;
+            if (r.visibility === 'all') return true;
+            if (String(r.creator || '').trim().toLowerCase() === reqUser) return true;
+            return Array.isArray(r.allowed) && r.allowed.some(function(u) {
+                return String(u || '').trim().toLowerCase() === reqUser;
+            });
+        }).map(function(r) {
+
+            return {
+                id: r.id,
+                name: r.name,
+                creator: r.creator,
+                visibility: r.visibility,
+                AllowedCount: Array.isArray(r.allowed) ? r.allowed.length : 0,
+                broadcaster: r.broadcaster || '',
+                onlineCount: r.viewers ? Object.keys(r.viewers).length : 0,
+                createdAt: r.createdAt
+            };
+        });
+        return sendJsonCompressed(req, res, 200, { ok: true, rooms: visibleRooms }, 'no-store');
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/stream-rooms/create') {
+        return readBodyJSON(req, function(err, data) {
+            if (err || !data || !data.creator || !data.name) {
+                return sendJsonCompressed(req, res, 400, { ok: false, message: 'Укажите название стрима' });
+            }
+            const creatorClean = String(data.creator).trim();
+            const creatorKey = creatorClean.toLowerCase();
+            const vis = (data.visibility === 'private') ? 'private' : 'all';
+            const allowedSet = new Set([creatorKey]);
+            if (vis === 'private' && Array.isArray(data.members)) {
+                data.members.forEach(function(m) {
+                    const mk = String(m || '').trim().toLowerCase();
+                    if (mk) allowedSet.add(mk);
+                });
+            }
+            const roomId = 'sroom_' + crypto.randomBytes(5).toString('hex');
+            msbStreamRooms[roomId] = {
+                id: roomId,
+                name: String(data.name).trim().slice(0, 80),
+                creator: creatorClean,
+                visibility: vis,
+                allowed: Array.from(allowedSet),
+                broadcaster: '',
+                viewers: {},
+                messages: [],
+                createdAt: getServerDateTime()
+            };
+            broadcastWS({ type: 'sroom_list_updated' });
+            return sendJsonCompressed(req, res, 200, { ok: true, room: msbStreamRooms[roomId] });
+        });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/stream-rooms/delete') {
+        return readBodyJSON(req, function(err, data) {
+            const r = data && data.roomId ? msbStreamRooms[data.roomId] : null;
+            const reqKey = String((data && data.user) || '').trim().toLowerCase();
+            if (r && (r.creator.toLowerCase() === reqKey || reqKey === 'муравей' || reqKey === 'админ')) {
+                delete msbStreamRooms[data.roomId];
+                broadcastWS({ type: 'sroom_closed', roomId: data.roomId });
+                broadcastWS({ type: 'sroom_list_updated' });
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
+
     fs.readFile(path.join(__dirname, 'index.html'), function(err, data) {
+
         if (err) {
+
             res.writeHead(500);
             res.end('Error loading index.html');
         } else {
@@ -1027,8 +2062,11 @@ const server = http.createServer(function(req, res) {
         }
     });
 });
+
+
 function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup, omitAvatars) {
-    const roomMessages = Array.isArray(roomsDB[roomId]) ? roomsDB[roomId] : new Array();
+    const cleanRoomId = String(roomId || '').trim().toLowerCase();
+    const roomMessages = Array.isArray(roomsDB[cleanRoomId]) ? roomsDB[cleanRoomId] : (Array.isArray(roomsDB[roomId]) ? roomsDB[roomId] : new Array());
     let lastMsgText = "Нет сообщений";
     let lastMsgTime = "";
     let unreadCount = 0;
@@ -1039,11 +2077,20 @@ function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup
         else if (lastMsg.type === 'video') lastMsgText = "🎥 " + prefix + "Кружок";
         else if (lastMsg.type === 'file') lastMsgText = "📎 " + prefix + "Файл";
         else if (lastMsg.type === 'gif') lastMsgText = "🎬 " + prefix + "GIF";
+        else if (lastMsg.type === 'missed_call') lastMsgText = "📵 Пропущенный вызов";
+        else if (lastMsg.type === 'contact') lastMsgText = "👤 " + prefix + "Контакт";
         else lastMsgText = prefix + (lastMsg.text || "");
+
         lastMsgTime = lastMsg.time || "";
+        var lastIncomingTs = 0;
         roomMessages.forEach(function(msg) {
-            if (String(msg.sender || '').trim().toLowerCase() !== myLowerName && (msg.timestamp || 0) > myLastReadTime) {
-                unreadCount++;
+            if (String(msg.sender || '').trim().toLowerCase() !== myLowerName) {
+                if ((msg.timestamp || 0) > lastIncomingTs) {
+                    lastIncomingTs = Number(msg.timestamp || 0);
+                }
+                if ((msg.timestamp || 0) > myLastReadTime) {
+                    unreadCount++;
+                }
             }
         });
     }
@@ -1051,6 +2098,7 @@ function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup
     const uInfo = !isGroup ? (usersDB[cleanKey] || {}) : {};
     const isOnline = isGroup ? true : isUserOnlineNow(cleanKey);
     const avStr = uInfo.avatar || '';
+    const rawSeenMs = !isGroup ? Number(lastSeenDB[cleanKey] || 0) : 0;
     return {
         id: isGroup ? roomId : undefined,
         name: name,
@@ -1059,9 +2107,11 @@ function buildChatPreviewItem(name, roomId, myLowerName, myLastReadTime, isGroup
         avatarHash: avStr ? String(avStr.length) : '',
         lastMessage: lastMsgText,
         time: lastMsgTime,
+        lastIncomingTs: typeof lastIncomingTs !== 'undefined' ? lastIncomingTs : 0,
         unread: unreadCount,
         isGroup: isGroup,
         online: isOnline,
+        lastSeenTs: rawSeenMs,
         lastSeen: !isGroup ? getUserLastSeenStr(cleanKey) : ''
     };
 }
@@ -1126,9 +2176,10 @@ function handleMultipartSend(req, res) {
     });
 }
 function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req, res) {
-    const sender = fields.sender;
-    const room = fields.room;
+    const sender = String(fields.sender || '').trim();
+    const room = String(fields.room || '').trim().toLowerCase();
     const type = fields.type || 'text';
+
     const clientMsgId = fields.clientMsgId ? String(fields.clientMsgId).trim() : null;
     if (!sender || !room) {
         res.writeHead(400);
@@ -1141,18 +2192,25 @@ function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req
     if (clientMsgId) {
         const dup = roomsDB[room].find(function(m) { return m.clientMsgId === clientMsgId; });
         if (dup) {
-            return sendJsonCompressed(req, res, 200, { ok: true, msg: dup });
+            if (res) return sendJsonCompressed(req, res, 200, { ok: true, msg: dup });
+            return;
         }
     }
 
+
+
     let finalContent = fields.text || '';
     if ((type === 'audio' || type === 'video' || type === 'file') && fileBuffer && fileBuffer.length > 0) {
-        const fileName = type + '_' + crypto.randomBytes(8).toString('hex') + '.' + fileExt;
-        fs.writeFileSync(path.join(UPLOADS_DIR, fileName), fileBuffer);
+        const durMatch = String(originalFileName || '').match(/voice_(\d+)s/i);
+        const durTag = (type === 'audio' && durMatch) ? ('_voice_' + durMatch[1] + 's') : '';
+        const fileName = type + durTag + '_' + crypto.randomBytes(6).toString('hex') + '.' + fileExt;
+        fs.promises.writeFile(path.join(UPLOADS_DIR, fileName), fileBuffer).catch(function() {});
         finalContent = (type === 'file')
             ? JSON.stringify({ path: '/uploads/' + fileName, name: originalFileName })
             : ('/uploads/' + fileName);
     }
+
+
     const timeStr = getServerDateTime();
     const newMsgObj = {
         id: crypto.randomBytes(8).toString('hex'),
@@ -1167,26 +2225,33 @@ function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req
         quoteText: fields.quoteText || null,
         quoteSender: fields.quoteSender || null
     };
-    roomsDB[room].push(newMsgObj);
+      roomsDB[room].push(newMsgObj);
     if (roomsDB[room].length > 150) roomsDB[room].shift();
-    writeJSON(CHAT_ROOMS_FILE, roomsDB);
+    writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+
 
     broadcastWS({ type: 'chat_new_msg', room: room, msg: newMsgObj });
     notifyJournalFromMessenger(room, sender, finalContent, type, timeStr);
-    return sendJsonCompressed(req, res, 200, { ok: true, msg: newMsgObj });
+    if (res) {
+        return sendJsonCompressed(req, res, 200, { ok: true, msg: newMsgObj });
+    }
 }
+
 
 function notifyJournalFromMessenger(room, sender, rawContent, type, timeStr) {
     let cleanText = rawContent || '';
     const isGroupRoom = Boolean(groupsDB[room]);
     const groupTitle = isGroupRoom ? groupsDB[room].name : '';
-    const prefix = isGroupRoom ? ('👥 [' + groupTitle + '] ') : '💬 Мессенджер: ';
+    const prefix = isGroupRoom ? ('👥 [' + groupTitle + '] ') : '';
 
-    if (type === 'audio') cleanText = (isGroupRoom ? '👥 [' + groupTitle + '] ' : '') + '🎙️ Голосовое сообщение в Мессенджере';
-    else if (type === 'video') cleanText = (isGroupRoom ? '👥 [' + groupTitle + '] ' : '') + '🎥 Видео-кружок в Мессенджере';
-    else if (type === 'file') cleanText = (isGroupRoom ? '👥 [' + groupTitle + '] ' : '') + '📎 Файл в Мессенджере';
-    else if (type === 'gif') cleanText = (isGroupRoom ? '👥 [' + groupTitle + '] ' : '') + '🎬 GIF-анимация в Мессенджере';
+    if (type === 'audio') cleanText = prefix + '🎙️ Голосовое сообщение';
+    else if (type === 'video') cleanText = prefix + '🎥 Видео-кружок';
+    else if (type === 'file') cleanText = prefix + '📎 Файл';
+    else if (type === 'gif') cleanText = prefix + '🎬 GIF-анимация';
+    else if (type === 'contact') cleanText = prefix + '👤 Поделился контактом';
     else cleanText = prefix + cleanText;
+
+
 
     let targets = new Array();
     if (isGroupRoom) {
@@ -1204,10 +2269,171 @@ function notifyJournalFromMessenger(room, sender, rawContent, type, timeStr) {
         const uObj = usersDB[cleanKey];
         const realTarget = uObj ? uObj.username : String(t).trim();
         const alertSender = isGroupRoom ? ('👥 ' + groupTitle) : sender;
-        broadcastAlert(alertSender, '#00a884', timeStr, realTarget, cleanText);
+        sendChatBackgroundPushOnly(alertSender, realTarget, cleanText);
     });
 }
+function sendChatBackgroundPushOnly(sender, target, text) {
+    const tLow = String(target || '').trim().toLowerCase();
+    const sLow = String(sender || '').trim().toLowerCase();
+    if (!tLow || tLow === sLow) return;
+
+    const notifId = Date.now() + Math.floor(Math.random() * 1000);
+    const notifTag = 'msb-chat-' + notifId;
+
+    const rawSenderStr = String(sender || 'МСБ-55115').trim();
+    const parsedCallsign = rawSenderStr.replace(/^👥\s*/, '').trim();
+    const senderObj = usersDB[parsedCallsign.toLowerCase()];
+    const senderHeader = (senderObj && senderObj.unit && senderObj.unit.toLowerCase() !== parsedCallsign.toLowerCase())
+        ? (senderObj.unit + ' • ' + parsedCallsign)
+        : rawSenderStr;
+
+    const cleanSenderKeyForWeb = parsedCallsign.toLowerCase();
+    const cleanBody = String(text || 'Новое сообщение');
+
+    // 1. Отправка WebPush (для браузера и PWA)
+    const webPayload = JSON.stringify({
+        title: senderHeader,
+        body: cleanBody,
+        icon: '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + notifId,
+        tag: notifTag,
+        url: '/'
+    });
+
+    for (let i = pushSubscriptions.length - 1; i >= 0; i--) {
+        const item = pushSubscriptions[i];
+        if (!item || !item.sub) continue;
+        const uLow = String(item.user || '').trim().toLowerCase();
+        const cLow = String(item.callsign || '').trim().toLowerCase();
+        if (cLow && cLow === sLow) continue;
+        if (cLow === tLow || (!cLow && uLow === tLow)) {
+            webpush.sendNotification(item.sub, webPayload, { TTL: 86400, urgency: 'high' }).catch(function(err) {
+                if (err && (err.statusCode === 410 || err.statusCode === 404)) {
+                    const idx = pushSubscriptions.indexOf(item);
+                    if (idx !== -1) {
+                        pushSubscriptions.splice(idx, 1);
+                        writeJSON(SUBS_FILE, pushSubscriptions);
+                    }
+                }
+            });
+        }
+    }
+
+    // 2. Отправка Firebase FCM (для Android APK)
+    if (fcmAdmin && fcmTokens.length > 0) {
+        fcmTokens.forEach(function(item) {
+            if (!item || !item.token) return;
+            const uLow = String(item.user || '').trim().toLowerCase();
+            const cLow = String(item.callsign || '').trim().toLowerCase();
+            if (cLow && cLow === sLow) return;
+
+            if (cLow === tLow || (!cLow && uLow === tLow)) {
+                const avatarUrl = item.origin
+                    ? (item.origin + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + notifId)
+                    : '';
+                const targetSound = (usersDB[cLow] && usersDB[cLow].soundId) ? usersDB[cLow].soundId : 'nice1';
+
+                fcmAdmin.messaging().send({
+                    token: item.token,
+                    data: {
+                        tag: notifTag,
+                        title: senderHeader,
+                        body: cleanBody,
+                        target: String(target),
+                        sender: parsedCallsign,
+                        soundId: targetSound,
+                        image: avatarUrl,
+                        accentColor: '#22c55e',
+                        bgColor: '#00000000'
+                    },
+                    android: {
+                        priority: 'high',
+                        ttl: 86400000
+                    }
+                }).catch(function(err) {
+                    console.error('❌ FCM Chat Error:', err.code, err.message);
+                    if (err && (err.code === 'messaging/registration-token-not-registered' || err.code === 'messaging/invalid-registration-token')) {
+                        const badIdx = fcmTokens.indexOf(item);
+                        if (badIdx !== -1) {
+                            fcmTokens.splice(badIdx, 1);
+                            writeJSON(FCM_FILE, fcmTokens);
+                        }
+                    }
+                });
+            }
+        });
+    }
+}
+
+
+function sendIncomingCallFcm(fromUser, targetKey, callId) {
+    if (!fcmAdmin || fcmTokens.length === 0) return;
+    const tLow = String(targetKey || '').trim().toLowerCase();
+    const sLow = String(fromUser || '').trim().toLowerCase();
+    const notifId = Date.now() + Math.floor(Math.random() * 1000);
+    const notifTag = 'msb-call-' + (callId || notifId);
+
+    const senderObj = usersDB[sLow];
+    const senderHeader = (senderObj && senderObj.unit && senderObj.unit.toLowerCase() !== sLow)
+        ? ('📞 ВЫЗОВ • ' + senderObj.unit + ' • ' + fromUser)
+        : ('📞 ВЫЗОВ • ' + fromUser);
+
+    const sentTokens = new Set();
+    fcmTokens.forEach(function(item) {
+        if (!item || !item.token || sentTokens.has(item.token)) return;
+        const uLow = String(item.user || '').trim().toLowerCase();
+        const cLow = String(item.callsign || '').trim().toLowerCase();
+        const isMatch = cLow ? (cLow === tLow) : (uLow === tLow || (tLow === 'муравей' && uLow === 'админ'));
+        if (isMatch) {
+            sentTokens.add(item.token);
+            const avatarUrl = item.origin
+
+                ? (item.origin + '/api/avatar-img/' + encodeURIComponent(sLow) + '.jpg?v=' + notifId)
+                : '';
+
+            fcmAdmin.messaging().send({
+                token: item.token,
+                data: {
+                    type: 'incoming_call',
+                    tag: notifTag,
+                    caller: String(fromUser),
+                    sender: String(fromUser),
+                    target: String(targetKey),
+                    callId: String(callId || ''),
+                    title: senderHeader,
+                    body: '📞 Входящий аудиозвонок! Нажмите, чтобы ответить',
+                    image: avatarUrl,
+                    accentColor: '#22c55e',
+                    bgColor: '#00000000'
+                },
+                android: { priority: 'high', ttl: 45000 }
+            }).catch(function(err) {
+                console.error('❌ FCM Call Error:', err.code, err.message);
+            });
+        }
+    });
+}
+
+
+function sendCancelCallFcm(fromUser, targetKey) {
+    if (!fcmAdmin || fcmTokens.length === 0) return;
+    const tLow = String(targetKey || '').trim().toLowerCase();
+    fcmTokens.forEach(function(item) {
+        if (!item || !item.token) return;
+        const uLow = String(item.user || '').trim().toLowerCase();
+        const cLow = String(item.callsign || '').trim().toLowerCase();
+        if (cLow === tLow || uLow === tLow) {
+            fcmAdmin.messaging().send({
+                token: item.token,
+                data: { type: 'call_cancel', caller: String(fromUser) },
+                android: { priority: 'high' }
+            }).catch(function() {});
+        }
+    });
+}
+
+
 const wss = new WebSocket.Server({ server: server, maxPayload: 20 * 1024 * 1024 });
+
 
 function broadcastWS(obj) {
     const str = JSON.stringify(obj);
@@ -1295,12 +2521,45 @@ function broadcastAlert(sender, color, timeStr, target, text) {
     activeAlerts[target].push({ id: notifId, text: text, sender: sender, readList: new Array() });
     broadcastWS({ type: 'admin_alert', sender: sender, target: target, text: text, notif: newNotif });
 
+    const themePalettes = {
+        military: { accentColor: '#22c55e' },
+        rocket:   { accentColor: '#f97316' },
+        cosmic:   { accentColor: '#a855f7' },
+        neon:     { accentColor: '#ec4899' },
+        ocean:    { accentColor: '#06b6d4' },
+        sunset:   { accentColor: '#f59e0b' }
+    };
+    let rawSenderStr = String(sender || 'АДМИН').trim();
+    let parsedCallsign = rawSenderStr.replace(/^👥\s*/, '').trim();
+    let parsedUnit = '';
+    const parenMatch = rawSenderStr.match(/^(.+?)\s*\((.+?)\)$/);
+    if (parenMatch) {
+        parsedUnit = parenMatch.at(1).trim();
+        parsedCallsign = parenMatch.at(2).trim();
+    }
+
+    const senderObj = usersDB[parsedCallsign.toLowerCase()];
+    if (!parsedUnit && senderObj && senderObj.unit) {
+        parsedUnit = senderObj.unit;
+    }
+    const senderHeader = (parsedUnit && parsedUnit.toLowerCase() !== parsedCallsign.toLowerCase())
+        ? (parsedUnit + ' • ' + parsedCallsign)
+        : parsedCallsign;
+    const senderThemeId = (senderObj && senderObj.theme) ? senderObj.theme : 'military';
+    const senderAccent = (themePalettes[senderThemeId] || themePalettes.military).accentColor;
+
+    const cleanSenderKeyForWeb = parsedCallsign.toLowerCase();
+    const webAvatarUrl = '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + Date.now();
+
     const payload = JSON.stringify({
-        title: '🛑 СООБЩЕНИЕ ДЛЯ (' + target + ')!',
-        body: sender + ': ' + text,
+        title: senderHeader,
+        body: String(text || ''),
+        icon: webAvatarUrl,
         tag: 'msb-alert-' + notifId,
         url: '/'
     });
+
+
     const pushOptions = {
         TTL: 86400,
         urgency: 'high'
@@ -1308,8 +2567,11 @@ function broadcastAlert(sender, color, timeStr, target, text) {
 
     const tLow = String(target).trim().toLowerCase();
     const sLow = String(sender).trim().toLowerCase();
-    const isUnitTarget = Array.of('шр', 'рота-1', 'рота-2', 'рота-3', 'админ').includes(tLow);
-
+    const isUnitTarget = Array.of(
+        'шр', 'рота-1', 'рота-2', 'рота-3',
+        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'огнеметка',
+        'школа-154', 'админ'
+    ).includes(tLow);
     for (let i = pushSubscriptions.length - 1; i >= 0; i--) {
         const item = pushSubscriptions[i];
         if (!item || !item.sub) continue;
@@ -1330,8 +2592,8 @@ function broadcastAlert(sender, color, timeStr, target, text) {
             });
         }
     }
- console.log('🔔 Попытка отправки FCM. Кому:', target, '| От кого:', sender, '| Токенов в базе:', fcmTokens.length);
     if (fcmAdmin && fcmTokens.length > 0) {
+
         fcmTokens.forEach(function(item) {
             if (!item || !item.token) return;
             const uLow = String(item.user || '').trim().toLowerCase();
@@ -1340,60 +2602,195 @@ function broadcastAlert(sender, color, timeStr, target, text) {
             const matchCallsign = cLow && cLow === tLow;
             const matchUnit = isUnitTarget && uLow === tLow;
             if (target === 'ВСЕМ' || matchCallsign || matchUnit) {
+                const avatarUrl = item.origin
+                    ? (item.origin + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + Date.now())
+                    : undefined;
+
+                const targetSound = (usersDB[cLow] && usersDB[cLow].soundId) ? usersDB[cLow].soundId : 'alarm1';
                 fcmAdmin.messaging().send({
                     token: item.token,
                     data: {
-                        title: '🛑 СООБЩЕНИЕ ДЛЯ (' + target + ')!',
-                        body: sender + ': ' + text,
+                        tag: 'msb-alert-' + notifId,
+                        title: senderHeader,
+                        body: String(text || ''),
                         target: String(target),
-                        sender: String(sender)
-                    },
-                    notification: {
-                        title: '🛑 СООБЩЕНИЕ ДЛЯ (' + target + ')!',
-                        body: sender + ': ' + text
+                        sender: parsedCallsign,
+                        soundId: targetSound,
+                        image: avatarUrl || '',
+                        theme: senderThemeId,
+                        accentColor: senderAccent,
+                        bgColor: '#00000000'
                     },
                     android: {
-                        priority: 'high',
-                        notification: {
-                            sound: 'default'
-                        }
+                        priority: 'high'
                     }
-                }).then(function(response) {
-                    console.log('📨 FCM пуш принят Google для', item.callsign, ':', response);
+            
+
                 }).catch(function(err) {
                     console.error('❌ Ошибка отправки FCM:', err.code, err.message);
-
                     if (err && (err.code === 'messaging/registration-token-not-registered' || err.code === 'messaging/invalid-registration-token')) {
                         const badIdx = fcmTokens.indexOf(item);
                         if (badIdx !== -1) {
                             fcmTokens.splice(badIdx, 1);
                             writeJSON(FCM_FILE, fcmTokens);
-         }
+                        }
                     }
                 });
+
             }
         });
     }
 }
 
 
+function recordMissedCallInChat(callerName, targetName) {
+    const fromClean = String(callerName || '').trim();
+    const toClean = String(targetName || '').trim();
+    if (!fromClean || !toClean || fromClean.toLowerCase() === toClean.toLowerCase()) return;
+
+    const uTarget = usersDB[toClean.toLowerCase()];
+    const realToName = uTarget ? uTarget.username : toClean;
+    const uFrom = usersDB[fromClean.toLowerCase()];
+    const realFromName = uFrom ? uFrom.username : fromClean;
+
+    const sorted = [realFromName.toLowerCase(), realToName.toLowerCase()].sort();
+    const pair = sorted.join(',');
+    const roomId = pair + '_' + pair;
+
+    if (!Array.isArray(roomsDB[roomId])) roomsDB[roomId] = [];
+    const lastInRoom = roomsDB[roomId].at(-1);
+    if (lastInRoom && lastInRoom.type === 'missed_call' && (Date.now() - Number(lastInRoom.timestamp || 0) < 4000)) {
+        return; // Защита от дубля, если одновременно пришли WS и HTTP call_end
+    }
+
+    const timeStr = getServerDateTime();
+    const missedObj = {
+        id: crypto.randomBytes(8).toString('hex'),
+        sender: realFromName,
+        target: realToName,
+        text: '📵 Пропущенный аудиозвонок',
+        type: 'missed_call',
+        time: timeStr,
+        timestamp: Date.now()
+    };
+    roomsDB[roomId].push(missedObj);
+    if (roomsDB[roomId].length > 150) roomsDB[roomId].shift();
+    writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+
+    broadcastWS({ type: 'chat_new_msg', room: roomId, msg: missedObj });
+    sendChatBackgroundPushOnly(realFromName, realToName, '📵 Пропущенный аудиозвонок');
+}
+
+function deleteRoomMediaFiles(roomKey) {
+    const list = Array.isArray(roomsDB[roomKey]) ? roomsDB[roomKey] : [];
+    list.forEach(function(m) {
+        if (!m || !m.text) return;
+        let relPath = '';
+        if (m.type === 'audio' || m.type === 'video' || m.type === 'gif') {
+            relPath = String(m.text);
+        } else if (m.type === 'file') {
+            try { relPath = JSON.parse(m.text).path || ''; } catch (e) {}
+        }
+        if (relPath && relPath.startsWith('/uploads/')) {
+            const fp = path.join(UPLOADS_DIR, path.basename(relPath));
+            fs.unlink(fp, function() {});
+        }
+    });
+}
+
+const pendingCalls = {};
+const msbStreamRooms = {};
+
+function canUserAccessStreamRoom(room, userKey) {
+    if (!room || !userKey) return false;
+    const cleanKey = String(userKey).trim().toLowerCase();
+    if (room.visibility === 'all') return true;
+    if (String(room.creator || '').trim().toLowerCase() === cleanKey) return true;
+    return Array.isArray(room.allowed) && room.allowed.some(function(u) {
+        return String(u || '').trim().toLowerCase() === cleanKey;
+    });
+}
+
+function broadcastToStreamRoom(roomId, payloadOrRawStr, excludeWs, dropIfBusy) {
+    const r = msbStreamRooms[roomId];
+    if (!r) return;
+    const raw = (typeof payloadOrRawStr === 'string') ? payloadOrRawStr : JSON.stringify(payloadOrRawStr);
+    wss.clients.forEach(function(cl) {
+        if (cl !== excludeWs && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === roomId) {
+            if (dropIfBusy && cl.bufferedAmount > 262144) return;
+            try { cl.send(raw); } catch (e) {}
+        }
+    });
+}
+
+
 wss.on('connection', function(ws) {
+
     ws.isAlive = true;
+
     ws.on('pong', function() { ws.isAlive = true; });
 
     ws.on('close', function() {
+        if (ws.activeStreamRoomId && msbStreamRooms[ws.activeStreamRoomId]) {
+            const sr = msbStreamRooms[ws.activeStreamRoomId];
+            const uLeft = ws.userIdentity || '';
+            setTimeout(function() {
+                // Проверяем, не переподключился ли пользователь за эти 12 секунд
+                let reconnected = false;
+                wss.clients.forEach(function(cl) {
+                    if (cl.readyState === WebSocket.OPEN && cl.userIdentity === uLeft && cl.activeStreamRoomId === sr.id) {
+                        reconnected = true;
+                    }
+                });
+                if (reconnected) return;
+                if (uLeft && sr.viewers) delete sr.viewers[uLeft];
+                if (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft) {
+                    sr.broadcaster = '';
+                    broadcastToStreamRoom(sr.id, { type: 'sroom_broadcast_stopped', roomId: sr.id });
+                }
+                broadcastToStreamRoom(sr.id, {
+                    type: 'sroom_State',
+                    roomId: sr.id,
+                    broadcaster: sr.broadcaster,
+                    participants: Object.values(sr.viewers || {})
+                });
+                broadcastWS({ type: 'sroom_list_updated' });
+            }, 12000);
+        }
+
         if (ws.userIdentity) {
             const key = ws.userIdentity;
+            // Если звонящий потерял интернет во время набора — через 4 сек гасим вечный дозвон у получателя
             setTimeout(function() {
-                if (!isUserOnlineNow(key)) {
+                if (!hasActiveWsForUser(key)) {
+                    Object.keys(pendingCalls).forEach(function(tKey) {
+                        if (pendingCalls[tKey] && pendingCalls[tKey].fromKey === key) {
+                            delete pendingCalls[tKey];
+                            sendCancelCallFcm(key, tKey);
+                            const cancelPkt = JSON.stringify({ type: 'call_end', from: key, to: tKey, reason: 'network_fail' });
+                            wss.clients.forEach(function(cl) {
+                                if (cl.readyState === WebSocket.OPEN && cl.userIdentity === tKey) {
+                                    try { cl.send(cancelPkt); } catch (e) {}
+                                }
+                            });
+                        }
+                    });
+                }
+            }, 4000);
+
+            setTimeout(function() {
+                if (!hasActiveVisibleWsForUser(key)) {
+                    const seenStr = formatTimestampRu(Date.now());
                     onlinePresenceCache[key] = false;
                     lastSeenDB[key] = Date.now();
-                    writeJSON(LAST_SEEN_FILE, lastSeenDB);
-                    broadcastWS({ type: 'presence_update', user: key, online: false, lastSeen: getUserLastSeenStr(key) });
+                    writeJSON(LAST_SEEN_FILE, lastSeenDB, true);
+                    broadcastWS({ type: 'presence_update', user: key, online: false, lastSeen: seenStr });
                 }
-            }, 1500);
+            }, 300);
         }
     });
+
+
 
     ws.send(JSON.stringify({
         type: 'init',
@@ -1406,19 +2803,289 @@ wss.on('connection', function(ws) {
         vapidPublicKey: vapidKeys.publicKey
     }));
 
-    ws.on('message', function(message) {
+    ws.on('message', function(message, isBinary) {
+        ws.isAlive = true;
+        if (isBinary && Buffer.isBuffer(message) && message.length > 4 && message[0] === 0x53 && message[1] === 0x46) {
+            const r = ws.activeStreamRoomId ? msbStreamRooms[ws.activeStreamRoomId] : null;
+            if (r && ws.userIdentity && ((!r.broadcaster && r.creator.toLowerCase() === ws.userIdentity) || (r.broadcaster && r.broadcaster.toLowerCase() === ws.userIdentity))) {
+                if (!r.broadcaster) r.broadcaster = ws.userIdentity;
+                r.lastBinaryFrame = message;
+                wss.clients.forEach(function(cl) {
+                    if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
+                        if (cl.bufferedAmount > 184320) return;
+                        try { cl.send(message, { binary: true }); } catch (e) {}
+                    }
+                });
+            }
+            return;
+        }
         try {
             const msg = JSON.parse(message.toString());
-            ws.isAlive = true;
-            if (msg.type === 'ping') {
-                if (msg.callsign) markUserOnline(msg.callsign, ws);
-                else if (msg.user && msg.user === 'АДМИН') markUserOnline('муравей', ws);
-                else if (msg.user) markUserOnline(msg.user, ws);
-                ws.send(JSON.stringify({ type: 'pong', serverBootId: SERVER_BOOT_ID, serverBootTime: SERVER_BOOT_TIME }));
+
+            if (msg.type && msg.type.indexOf('sroom_') === 0) {
+                const r = msbStreamRooms[msg.roomId];
+                const uClean = String(msg.user || ws.userIdentity || '').trim();
+                const uKey = uClean.toLowerCase();
+                if (!r || !uKey) return;
+
+                if (!canUserAccessStreamRoom(r, uKey)) {
+                    try { ws.send(JSON.stringify({ type: 'sroom_denied', roomId: msg.roomId })); } catch (e) {}
+                    return;
+                }
+
+                ws.userIdentity = uKey;
+
+                if (msg.type === 'sroom_join') {
+                    ws.activeStreamRoomId = r.id;
+                    if (!r.viewers) r.viewers = {};
+                    r.viewers[uKey] = uClean;
+                    ws.send(JSON.stringify({
+                        type: 'sroom_joined',
+                        roomId: r.id,
+                        name: r.name,
+                        creator: r.creator,
+                        visibility: r.visibility,
+                        broadcaster: r.broadcaster || '',
+                        participants: Object.values(r.viewers),
+                        messages: r.messages || []
+                    }));
+                    if (r.lastBinaryFrame && r.broadcaster) {
+                        try { ws.send(r.lastBinaryFrame, { binary: true }); } catch (e) {}
+                    } else if (r.lastFramePacket && r.broadcaster) {
+                        try { ws.send(r.lastFramePacket); } catch (e) {}
+                    }
+                    broadcastToStreamRoom(r.id, {
+                        type: 'sroom_State',
+                        roomId: r.id,
+                        broadcaster: r.broadcaster || '',
+                        participants: Object.values(r.viewers)
+                    }, ws);
+                    if (r.broadcaster && r.broadcaster.toLowerCase() !== uKey) {
+                        const bKey = r.broadcaster.toLowerCase();
+                        wss.clients.forEach(function(cl) {
+                            if (cl.readyState === WebSocket.OPEN && cl.userIdentity === bKey && cl.activeStreamRoomId === r.id) {
+                                try { cl.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: uClean })); } catch (e) {}
+                            }
+                        });
+                    }
+                    broadcastWS({ type: 'sroom_list_updated' });
+                    return;
+                }
+
+                if (msg.type === 'sroom_leave') {
+                    ws.activeStreamRoomId = null;
+                    if (r.viewers) delete r.viewers[uKey];
+                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        r.broadcaster = '';
+                        broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
+                    }
+                    broadcastToStreamRoom(r.id, {
+                        type: 'sroom_State',
+                        roomId: r.id,
+                        broadcaster: r.broadcaster || '',
+                        participants: Object.values(r.viewers || {})
+                    });
+                    broadcastWS({ type: 'sroom_list_updated' });
+                    return;
+                }
+
+                if (msg.type === 'sroom_start_broadcast') {
+                    r.broadcaster = uClean;
+                    broadcastToStreamRoom(r.id, {
+                        type: 'sroom_broadcaster_started',
+                        roomId: r.id,
+                        broadcaster: uClean,
+                        participants: Object.values(r.viewers || {})
+                    });
+                    broadcastWS({ type: 'sroom_list_updated' });
+                    return;
+                }
+
+                if (msg.type === 'sroom_stop_broadcast') {
+                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        r.broadcaster = '';
+                        r.lastHeaderChunk = null;
+                        r.lastFramePacket = null;
+                        broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
+                        broadcastWS({ type: 'sroom_list_updated' });
+                    }
+                    return;
+                }
+
+                if (msg.type === 'sroom_frame' || msg.type === 'sroom_audio') {
+                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        const rawStr = (typeof message === 'string') ? message : message.toString();
+                        if (msg.type === 'sroom_frame') r.lastFramePacket = rawStr;
+                        wss.clients.forEach(function(cl) {
+                            if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
+                                if (cl.bufferedAmount > 1048576) return;
+                                try { cl.send(rawStr); } catch (e) {}
+                            }
+                        });
+                    }
+                    return;
+                }
+
+                if (msg.type === 'sroom_webrtc_sig' && msg.to) {
+                    const targetLow = String(msg.to).trim().toLowerCase();
+                    const pkt = JSON.stringify({
+                        type: 'sroom_webrtc_sig',
+                        roomId: r.id,
+                        from: uClean,
+                        to: msg.to,
+                        sdp: msg.sdp || null,
+                        candidate: msg.candidate || null
+                    });
+                    wss.clients.forEach(function(cl) {
+                        if (cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
+                            try { cl.send(pkt); } catch (e) {}
+                        }
+                    });
+                    return;
+                }
+
+                if (msg.type === 'sroom_chat_send' && msg.text) {
+                    const chatMsg = {
+                        id: crypto.randomBytes(6).toString('hex'),
+                        sender: uClean,
+                        text: String(msg.text).trim().slice(0, 600),
+                        time: getServerDateTime().slice(-5)
+                    };
+                    if (!Array.isArray(r.messages)) r.messages = [];
+                    r.messages.push(chatMsg);
+                    if (r.messages.length > 100) r.messages.shift();
+                    broadcastToStreamRoom(r.id, { type: 'sroom_chat_msg', roomId: r.id, msg: chatMsg });
+                    return;
+                }
+                return;
+            }
+
+if (msg.type === 'ping') {
+    let myKey = '';
+    const rawWho = msg.callsign || (msg.user === 'АДМИН' ? 'муравей' : msg.user) || '';
+    myKey = String(rawWho).trim().toLowerCase();
+    if (myKey) {
+        ws.userIdentity = myKey;
+        if (!msg.hidden) {
+            markUserOnline(myKey, ws);
+        }
+    }
+
+    ws.send(JSON.stringify({
+        type: 'pong',
+        serverBootId: SERVER_BOOT_ID,
+        serverBootTime: SERVER_BOOT_TIME
+    }));
+
+    if (myKey && pendingCalls[myKey]) {
+        const pc = pendingCalls[myKey];
+        if (Date.now() - pc.ts < 45000) {
+            try {
+                ws.send(JSON.stringify(pc.offerMsg));
+            } catch (e) {}
+        } else {
+            delete pendingCalls[myKey];
+        }
+    }
+    return;
+}
+
+            if (msg.type === 'user_away') {
+                ws.isAway = true;
+                const rawName = msg.callsign || (msg.user === 'АДМИН' ? 'муравей' : msg.user) || ws.userIdentity;
+                if (rawName) {
+                    const key = String(rawName).trim().toLowerCase();
+                    setTimeout(function() {
+                        if (!hasActiveVisibleWsForUser(key)) {
+                            const seenStr = formatTimestampRu(Date.now());
+                            onlinePresenceCache[key] = false;
+                            lastSeenDB[key] = Date.now();
+                            writeJSON(LAST_SEEN_FILE, lastSeenDB, true);
+                            broadcastWS({ type: 'presence_update', user: key, online: false, lastSeen: seenStr });
+                        }
+                    }, 400);
+                }
+                return;
+            }
+if (msg.type && msg.type.indexOf('call_') === 0) {
+    let targetKey = String(msg.to || '').trim().toLowerCase();
+    if (targetKey === 'админ') targetKey = 'муравей';
+
+    let fromUser = String(msg.from || '').trim();
+    if (fromUser.toLowerCase() === 'админ') fromUser = 'муравей';
+    const fromKey = fromUser.toLowerCase();
+    if (!targetKey || !fromUser) return;
+
+    msg.from = fromUser;
+    msg.to = targetKey;
+    markUserOnline(fromUser, ws);
+
+
+    if (msg.type === 'call_offer') {
+        pendingCalls[targetKey] = {
+            offerMsg: msg,
+            iceList: [],
+            fromKey: fromKey,
+            ts: Date.now()
+        };
+    } else if (msg.type === 'call_ice' && pendingCalls[targetKey]) {
+        pendingCalls[targetKey].iceList.push(msg);
+    } else if (msg.type === 'call_answer') {
+        delete pendingCalls[targetKey];
+        delete pendingCalls[fromKey];
+    } else if (msg.type === 'call_end') {
+        const pendingEntry = pendingCalls[targetKey] || pendingCalls[fromKey];
+        delete pendingCalls[targetKey];
+        delete pendingCalls[fromKey];
+        if (pendingEntry && (msg.reason === 'timeout' || msg.reason === 'declined' || msg.reason === 'hangup')) {
+            const origCaller = pendingEntry.fromKey || fromUser;
+            const origReceiver = (origCaller.toLowerCase() === targetKey) ? fromUser : targetKey;
+            recordMissedCallInChat(origCaller, origReceiver);
+        }
+    }
+
+
+
+    const rawPacket = JSON.stringify(msg);
+    wss.clients.forEach(function(client) {
+        const isTarget = (client.userIdentity === targetKey);
+        if (client.readyState === WebSocket.OPEN && isTarget) {
+            try { client.send(rawPacket); } catch (e) {}
+        }
+        // Если ответили или сбросили на одном устройстве (например ПК) — гасим звонок на втором (телефоне)
+        if ((msg.type === 'call_answer' || msg.type === 'call_end') && client !== ws && client.readyState === WebSocket.OPEN && client.userIdentity === fromKey) {
+            try {
+                client.send(JSON.stringify({ type: 'call_end', from: targetKey, to: fromKey, reason: 'answered_elsewhere' }));
+            } catch (e) {}
+        }
+    });
+
+    if (msg.type === 'call_offer') {
+        // Всегда шлём FCM, чтобы свёрнутый APK звонил нативно даже если сокет ещё не успел закрыться!
+        sendIncomingCallFcm(fromUser, targetKey, msg.callId || '');
+    } else if (msg.type === 'call_end' || msg.type === 'call_answer') {
+        sendCancelCallFcm(fromUser, targetKey);
+        sendCancelCallFcm(targetKey, fromUser);
+    }
+    return;
+}
+
+
+
+
+                        if (msg.type === 'get_room_history' && msg.room) {
+                const rKey = String(msg.room).trim().toLowerCase();
+                const list = Array.isArray(roomsDB[rKey]) ? roomsDB[rKey] : [];
+                ws.send(JSON.stringify({
+                    type: 'room_history',
+                    room: rKey,
+                    messages: list
+                }));
                 return;
             }
 
             if (msg.type === 'chat_typing' && msg.user && msg.room) {
+
                 const uClean = String(msg.user).trim();
                 markUserOnline(uClean);
                 if (!typingDB[msg.room]) typingDB[msg.room] = {};
@@ -1427,6 +3094,40 @@ wss.on('connection', function(ws) {
                 broadcastWS({ type: 'chat_typing', room: msg.room, user: uClean, typing: msg.typing !== false });
                 return;
             }
+            if (msg.type === 'chat_edit_ws' && msg.room && msg.messageId && typeof msg.text === 'string') {
+                const roomKey = String(msg.room).trim().toLowerCase();
+                const cleanTxt = msg.text.trim();
+                if (cleanTxt && Array.isArray(roomsDB[roomKey])) {
+                    const targetMsg = roomsDB[roomKey].find(function(m) { return String(m.id) === String(msg.messageId); });
+                    if (targetMsg && (!targetMsg.type || targetMsg.type === 'text')) {
+                        targetMsg.text = cleanTxt;
+                        targetMsg.edited = true;
+                        writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                        broadcastWS({ type: 'chat_msg_edited', room: roomKey, messageId: targetMsg.id, text: targetMsg.text });
+                    }
+                }
+                return;
+            }
+
+            if (msg.type === 'chat_send_ws' && msg.sender && msg.room) {
+
+                saveMultipartChatMsg({
+                    sender: msg.sender,
+                    room: msg.room,
+                    type: msg.msgType || 'text',
+                    text: msg.text || '',
+                    clientMsgId: msg.clientMsgId || null,
+                    quoteId: msg.quoteId || null,
+                    quoteText: msg.quoteText || null,
+                    quoteSender: msg.quoteSender || null,
+                    forwardedFrom: msg.forwardedFrom || null
+                }, null, '', '', null, null);
+                try {
+                    ws.send(JSON.stringify({ type: 'chat_ack', clientMsgId: msg.clientMsgId, room: msg.room }));
+                } catch (e) {}
+                return;
+            }
+
             if (msg.type === 'save_sub' && msg.sub) {
                 if (msg.callsign) markUserOnline(msg.callsign);
                 const idx = pushSubscriptions.findIndex(function(s) { return s.sub && s.sub.endpoint === msg.sub.endpoint; });
@@ -1464,8 +3165,25 @@ wss.on('connection', function(ws) {
                 writeJSON(DB_FILE, tableHistory); writeJSON(NOTIFS_FILE, notificationsHistory); writeJSON(MAPS_FILE, mapsHistory);
                 broadcastWS({ type: 'history_cleared' });
             }
+            if (msg.type === 'clear_all_chats') {
+                roomsDB = {};
+                db.lastRead = {};
+                writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                writeJSON(READS_FILE, db.lastRead, true);
+                broadcastWS({ type: 'all_chats_cleared' });
+            }
+
+            if (msg.type === 'clear_room_history' && msg.room) {
+                const roomKey = String(msg.room).trim().toLowerCase();
+                deleteRoomMediaFiles(roomKey);
+                delete roomsDB[roomKey];
+                writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
+                broadcastWS({ type: 'chat_room_cleared', room: roomKey });
+                return;
+            }
+
             if (msg.type === 'admin_alert') {
-                broadcastAlert(msg.sender || 'АДМИН', msg.color || '#ef4444', getServerDateTime(), msg.target, msg.text);
+                 broadcastAlert(msg.sender || 'АДМИН', msg.color || '#ef4444', getServerDateTime(), msg.target, msg.text);
             }
             if (msg.type === 'clear_alert') {
                 const now = new Date();
@@ -1514,6 +3232,9 @@ setInterval(function() {
         ws.isAlive = false;
         try { ws.ping(); } catch (e) {}
     });
+}, 35000);
+
+setInterval(function() {
     Object.keys(onlinePresenceCache).forEach(function(key) {
         const nowOnline = isUserOnlineNow(key);
         if (onlinePresenceCache[key] && !nowOnline) {
@@ -1521,7 +3242,7 @@ setInterval(function() {
             broadcastWS({ type: 'presence_update', user: key, online: false, lastSeen: getUserLastSeenStr(key) });
         }
     });
-}, 4000);
+}, 6000);
 
 
 const PORT = process.env.PORT || 3000;
