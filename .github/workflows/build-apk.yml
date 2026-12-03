@@ -170,7 +170,8 @@ jobs:
               "CAMERA", "RECORD_AUDIO",
               "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "VIBRATE",
               "WAKE_LOCK", "REQUEST_INSTALL_PACKAGES", "USE_FULL_SCREEN_INTENT",
-              "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION"
+              "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION",
+              "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
           ]
 
           tag = "<uses-permission android:name=\"android.permission.{}\" />"
@@ -1101,7 +1102,16 @@ jobs:
               @Override
               public void onPause() {
                   super.onPause();
-                  // Не даём Capacitor и Android усыплять WebView и таймеры, пока идёт стрим экрана!
+                  keepWebViewAliveForStream();
+              }
+
+              @Override
+              public void onStop() {
+                  super.onStop();
+                  keepWebViewAliveForStream();
+              }
+
+              private void keepWebViewAliveForStream() {
                   if (isScreenSharingNow && getBridge() != null && getBridge().getWebView() != null) {
                       WebView wv = getBridge().getWebView();
                       wv.onResume();
@@ -1327,6 +1337,16 @@ jobs:
                   public void startScreenShare() {
                       runOnUiThread(() -> {
                           try {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                  android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                                  if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                                      try {
+                                          Intent batIntent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                                          batIntent.setData(Uri.parse("package:" + getPackageName()));
+                                          startActivity(batIntent);
+                                      } catch (Exception ignored) {}
+                                  }
+                              }
                               android.media.projection.MediaProjectionManager mpm =
                                   (android.media.projection.MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                               if (mpm != null) {
