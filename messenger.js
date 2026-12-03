@@ -6267,6 +6267,7 @@ function activateLocalBroadcastStream(stream, me) {
 }
 
 function stopStreamRoomScreenShare(notifyServer) {
+  stopWebViewStreamKeepAlive();
   var me = getActiveChatIdentity();
   if (msbStreamHub.nativeCaptureActive && window.MsbNative && typeof window.MsbNative.stopScreenShare === 'function') {
     try { window.MsbNative.stopScreenShare(); } catch (e) {}
@@ -6386,28 +6387,80 @@ window.handleMsbStreamRoomWS = async function (msg) {
   }
 };
 
+var msbSharedFrameImg = null;
+var msbFrameBusy = false;
+var msbBgKeepAliveCtx = null;
+var msbBgKeepAliveOsc = null;
+
+function startWebViewStreamKeepAlive() {
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!msbBgKeepAliveCtx) msbBgKeepAliveCtx = new AC();
+    if (msbBgKeepAliveCtx.state === 'suspended') msbBgKeepAliveCtx.resume();
+    if (!msbBgKeepAliveOsc) {
+      var osc = msbBgKeepAliveCtx.createOscillator();
+      var gain = msbBgKeepAliveCtx.createGain();
+      gain.gain.value = 0.0001; // Полная тишина, но держит поток Chromium активным в фоне!
+      osc.connect(gain);
+      gain.connect(msbBgKeepAliveCtx.destination);
+      osc.start();
+      msbBgKeepAliveOsc = osc;
+    }
+  } catch (e) {}
+}
+
+function stopWebViewStreamKeepAlive() {
+  try {
+    if (msbBgKeepAliveOsc) {
+      msbBgKeepAliveOsc.stop();
+      msbBgKeepAliveOsc.disconnect();
+      msbBgKeepAliveOsc = null;
+    }
+  } catch (e) {}
+}
+
 window.onNativeScreenFrame = function (b64Jpeg) {
   if (!msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom || !b64Jpeg || !msbStreamHub.nativeBridgeCtx) return;
-  var img = new Image();
-  img.onload = function () {
-    var c = msbStreamHub.nativeBridgeCanvas;
-    if (c.width !== img.width || c.height !== img.height) { c.width = img.width; c.height = img.height; }
-    msbStreamHub.nativeBridgeCtx.drawImage(img, 0, 0);
-  };
-  img.src = 'data:image/jpeg;base64,' + b64Jpeg;
+  if (msbFrameBusy) return; // Пропускаем кадр, если предыдущий ещё декодируется (защита от OOM)
+  msbFrameBusy = true;
+
+  if (!msbSharedFrameImg) {
+    msbSharedFrameImg = new Image();
+    msbSharedFrameImg.onload = function () {
+      try {
+        var c = msbStreamHub.nativeBridgeCanvas;
+        if (c && msbStreamHub.nativeBridgeCtx) {
+          if (c.width !== msbSharedFrameImg.width || c.height !== msbSharedFrameImg.height) {
+            c.width = msbSharedFrameImg.width;
+            c.height = msbSharedFrameImg.height;
+          }
+          msbStreamHub.nativeBridgeCtx.drawImage(msbSharedFrameImg, 0, 0);
+        }
+      } catch (e) {}
+      msbFrameBusy = false;
+    };
+    msbSharedFrameImg.onerror = function () {
+      msbFrameBusy = false;
+    };
+  }
+  msbSharedFrameImg.src = 'data:image/jpeg;base64,' + b64Jpeg;
 };
 
 window.onNativeScreenShareReady = function (granted) {
   var stBar = document.getElementById('msb-sroom-status-bar');
   if (!granted) { if (stBar) stBar.textContent = '❌ Запись экрана отклонена.'; return; }
   msbStreamHub.nativeCaptureActive = true;
+  msbFrameBusy = false;
+  startWebViewStreamKeepAlive();
+
   if (!msbStreamHub.nativeBridgeCanvas) {
     msbStreamHub.nativeBridgeCanvas = document.createElement('canvas');
-    msbStreamHub.nativeBridgeCanvas.width = 720;
-    msbStreamHub.nativeBridgeCanvas.height = 1280;
+    msbStreamHub.nativeBridgeCanvas.width = 540;
+    msbStreamHub.nativeBridgeCanvas.height = 960;
     msbStreamHub.nativeBridgeCtx = msbStreamHub.nativeBridgeCanvas.getContext('2d', { alpha: false });
   }
-  var stream = msbStreamHub.nativeBridgeCanvas.captureStream(20);
+  var stream = msbStreamHub.nativeBridgeCanvas.captureStream(15);
   activateLocalBroadcastStream(stream, getActiveChatIdentity());
 };
 
