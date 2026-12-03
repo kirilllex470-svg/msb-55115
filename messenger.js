@@ -6287,11 +6287,8 @@ function stopStreamRoomScreenShare(notifyServer) {
   msbStreamHub.isBroadcaster = false;
   var player = document.getElementById('msb-sroom-player');
   if (player) player.srcObject = null;
-  var natImg = document.getElementById('msb-sroom-native-img');
-  if (natImg) {
-    if (natImg.dataset.blobUrl) URL.revokeObjectURL(natImg.dataset.blobUrl);
-    natImg.remove();
-  }
+  var fastCvs = document.getElementById('msb-sroom-fast-canvas');
+  if (fastCvs) fastCvs.remove();
   var btn = document.getElementById('msb-sroom-share-btn');
   if (btn) btn.textContent = '🖥 Экран';
 }
@@ -6356,11 +6353,14 @@ window.handleMsbStreamRoomWS = async function (msg) {
       if (msbStreamHub.viewerPc) { try { msbStreamHub.viewerPc.close(); } catch (e) {} msbStreamHub.viewerPc = null; }
       var player = document.getElementById('msb-sroom-player');
       if (player) player.srcObject = null;
+      var fastCvs = document.getElementById('msb-sroom-fast-canvas');
+      if (fastCvs) fastCvs.remove();
       var stBar = document.getElementById('msb-sroom-status-bar');
       if (stBar) stBar.textContent = 'Трансляция экрана завершена.';
     }
     return;
   }
+
   if (msg.type === 'sroom_webrtc_sig' && msg.from) {
     var fromLow = String(msg.from).trim().toLowerCase();
     if (msg.sdp) {
@@ -6469,43 +6469,78 @@ window.onNativeScreenShareReady = function (granted) {
   msbStreamHub.nativeCaptureActive = true;
   msbStreamHub.isBroadcaster = true;
   if (btn) btn.textContent = '⏹ Стоп';
-  if (stBar) stBar.textContent = '🟢 Прямая трансляция экрана (Фоновый поток 24/7)!';
+  if (stBar) stBar.textContent = '🟢 Прямая трансляция экрана активна!';
   var me = getActiveChatIdentity();
   if (msbStreamHub.currentRoom && me) {
-    sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
+    sendMsbStreamWS({
+      type: 'sroom_start_broadcast',
+      roomId: msbStreamHub.currentRoom.id,
+      user: me
+    });
   }
 };
 
+var msbFastDecodeBusy = false;
+var msbPendingLatestRaw = null;
+
 window.handleMsbBinaryStreamFrame = function (rawData) {
-  if (!msbStreamHub.currentRoom) return;
-  var blob = (rawData instanceof Blob)
+  if (!msbStreamHub.currentRoom || !rawData) return;
+
+  // Если видеокарта ещё рисует прошлый кадр — перезаписываем буфер самым свежим (0 задержки!)
+  if (msbFastDecodeBusy) {
+    msbPendingLatestRaw = rawData;
+    return;
+  }
+  msbFastDecodeBusy = true;
+
+  var jpegSlice = (rawData instanceof Blob)
     ? rawData.slice(4, rawData.size, 'image/jpeg')
     : new Blob([rawData.slice(4)], { type: 'image/jpeg' });
 
   var wrap = document.getElementById('msb-sroom-video-wrap');
   var stBar = document.getElementById('msb-sroom-status-bar');
-  if (!wrap) return;
-
-  var imgEl = document.getElementById('msb-sroom-native-img');
-  if (!imgEl) {
-    imgEl = document.createElement('img');
-    imgEl.id = 'msb-sroom-native-img';
-    imgEl.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:5;pointer-events:none;';
-    wrap.insertBefore(imgEl, wrap.firstChild);
+  if (!wrap) {
+    msbFastDecodeBusy = false;
+    return;
   }
-  imgEl.style.display = 'block';
-  var oldUrl = imgEl.dataset.blobUrl;
-  var nextUrl = URL.createObjectURL(blob);
-  imgEl.dataset.blobUrl = nextUrl;
-  imgEl.src = nextUrl;
-  if (oldUrl) URL.revokeObjectURL(oldUrl);
 
-  if (stBar) {
-    stBar.textContent = msbStreamHub.isBroadcaster
-      ? '🟢 Вы ведёте прямую трансляцию экрана (Фоновый поток)'
-      : '🟢 Прямая трансляция экрана (Фоновый поток)';
+  var cvs = document.getElementById('msb-sroom-fast-canvas');
+  if (!cvs) {
+    cvs = document.createElement('canvas');
+    cvs.id = 'msb-sroom-fast-canvas';
+    cvs.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:5;pointer-events:none;';
+    wrap.insertBefore(cvs, wrap.firstChild);
+  }
+  cvs.style.display = 'block';
+
+  var finishFrame = function () {
+    msbFastDecodeBusy = false;
+    if (msbPendingLatestRaw) {
+      var nextRaw = msbPendingLatestRaw;
+      msbPendingLatestRaw = null;
+      window.handleMsbBinaryStreamFrame(nextRaw);
+    }
+  };
+
+  if (typeof createImageBitmap === 'function') {
+    createImageBitmap(jpegSlice).then(function (bmp) {
+      if (cvs.width !== bmp.width || cvs.height !== bmp.height) {
+        cvs.width = bmp.width;
+        cvs.height = bmp.height;
+      }
+      var ctx = cvs.getContext('2d', { alpha: false });
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      if (stBar) {
+        stBar.textContent = msbStreamHub.isBroadcaster
+          ? '🟢 Вы ведёте прямую трансляцию экрана'
+          : '🟢 Прямой эфир экрана (без задержки)';
+      }
+      finishFrame();
+    }).catch(finishFrame);
+  } else {
+    finishFrame();
   }
 };
 
 msbEnsureStreamStyles();
-

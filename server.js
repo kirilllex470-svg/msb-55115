@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v147';",
+    "const SHELL_CACHE = 'msb55115-shell-v149';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2816,13 +2816,14 @@ wss.on('connection', function(ws) {
                 r.lastBinaryFrame = message;
                 wss.clients.forEach(function(cl) {
                     if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
-                        if (cl.bufferedAmount > 184320) return;
-                        try { cl.send(message, { binary: true }); } catch (e) {}
+                        if (cl.bufferedAmount > 65536) return; // Держим очередь пустой — максимум 1 свежий кадр без накопления задержки!
+                        try { cl.send(message, { binary: true, compress: false }); } catch (e) {}
                     }
                 });
             }
             return;
         }
+
         try {
             const msg = JSON.parse(message.toString());
 
