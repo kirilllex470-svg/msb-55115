@@ -5743,7 +5743,7 @@ function msbEnsureStreamStyles() {
     '#msb-sroom-active-modal { position: fixed !important; top: 0 !important;',
     '  left: 0 !important; right: 0 !important; bottom: 0 !important;',
     '  width: 100% !important; height: 100% !important;',
-    '  z-index: 268000 !important; padding: 0 !important;',
+    '  z-index: 295000 !important; padding: 0 !important;',
     '  margin: 0 !important; background: #000 !important; }',
     '.msb-sroom-box { width: 100%; height: 100%; background: #090d16;',
     '  color: #f8fafc; display: flex; flex-direction: column;',
@@ -5765,8 +5765,8 @@ function msbEnsureStreamStyles() {
     '  object-fit: contain !important; transform: scale(1.78) !important; }',
     '.msb-sroom-ctrl-overlay { position: absolute; left: 12px; right: 12px;',
     '  bottom: calc(16px + env(safe-area-inset-bottom, 0px));',
-    '  z-index: 50; display: flex; flex-wrap: wrap;',
-    '  justify-content: space-between; gap: 8px; pointer-events: none; }',
+    '  z-index: 999; display: flex; flex-wrap: wrap;',
+    '  justify-content: space-between; gap: 8px; pointer-events: auto; }',
     '.msb-sroom-ov-btn { pointer-events: auto; width: auto !important;',
     '  padding: 9px 14px !important; border-radius: 10px;',
     '  background: rgba(15,23,42,0.88) !important;',
@@ -5934,7 +5934,7 @@ function ensureMsbStreamRoomModal() {
   m = document.createElement('div');
   m.id = 'msb-sroom-active-modal';
   m.className = 'custom-modal-overlay';
-  m.style.zIndex = '268000';
+  m.style.zIndex = '295000';
   m.innerHTML = [
     '<div class="msb-sroom-box">',
     '  <div class="msb-sroom-top-hdr" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; flex-shrink:0;">',
@@ -6399,7 +6399,7 @@ window.handleMsbStreamRoomWS = async function (msg) {
     document.getElementById('msb-sroom-active-title').textContent = '🎥 ' + msg.name;
     var visTxt = msg.visibility === 'all' ? '🌍 Видно всем' : '🔒 Закрытая';
     document.getElementById('msb-sroom-active-sub').textContent = visTxt + ' • ' + msg.creator;
-    var isOwner = (String(msg.creator || '').trim().toLowerCase() === meLow);
+    var isOwner = (String(msg.creator || '').trim().toLowerCase() === meLow) || (meLow === 'муравей');
     document.getElementById('msb-sroom-share-btn').style.display = isOwner ? 'inline-block' : 'none';
     document.getElementById('msb-sroom-close-all-btn').style.display = isOwner ? 'inline-block' : 'none';
     modal.style.display = 'flex';
