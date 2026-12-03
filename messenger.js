@@ -6436,9 +6436,13 @@ window.onNativeScreenFrame = function (b64Jpeg) {
             c.height = msbSharedFrameImg.height;
           }
           msbStreamHub.nativeBridgeCtx.drawImage(msbSharedFrameImg, 0, 0);
+          if (msbStreamHub.nativeBridgeTrack && typeof msbStreamHub.nativeBridgeTrack.requestFrame === 'function') {
+            msbStreamHub.nativeBridgeTrack.requestFrame();
+          }
         }
       } catch (e) {}
       msbFrameBusy = false;
+
     };
     msbSharedFrameImg.onerror = function () {
       msbFrameBusy = false;
@@ -6460,7 +6464,8 @@ window.onNativeScreenShareReady = function (granted) {
     msbStreamHub.nativeBridgeCanvas.height = 960;
     msbStreamHub.nativeBridgeCtx = msbStreamHub.nativeBridgeCanvas.getContext('2d', { alpha: false });
   }
-  var stream = msbStreamHub.nativeBridgeCanvas.captureStream(15);
+  var stream = msbStreamHub.nativeBridgeCanvas.captureStream(0);
+  msbStreamHub.nativeBridgeTrack = stream.getVideoTracks()[0] || null;
   activateLocalBroadcastStream(stream, getActiveChatIdentity());
 };
 
