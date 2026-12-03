@@ -6220,6 +6220,9 @@ window.toggleStreamRoomScreenShare = async function () {
 
   if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
     stBar.textContent = '⏳ Разрешите запись экрана в окне Android...';
+    if (typeof window.MsbNative.setStreamRoomContext === 'function') {
+      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, API_ORIGIN);
+    }
     window.MsbNative.startScreenShare();
     return;
   }
