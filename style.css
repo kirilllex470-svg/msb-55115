@@ -6107,3 +6107,10 @@ body.theme-sunset .tg-inside-send-btn.ready-send-rec {
 .tg-above-cam-btn:disabled {
     opacity: 0.6;
 }
+.msb-sroom-video-wrap.zoom-cover #msb-sroom-fast-canvas {
+  object-fit: cover !important;
+}
+.msb-sroom-video-wrap.zoom-apk-land #msb-sroom-fast-canvas {
+  object-fit: contain !important;
+  transform: scale(1.78) !important;
+}

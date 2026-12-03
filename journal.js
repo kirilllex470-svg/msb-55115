@@ -1056,8 +1056,10 @@ function connectWS(forceReconnect) {
         }
         subscribeToWebPush(false);
         if (typeof flushOutboxQueue === 'function') flushOutboxQueue();
+        if (typeof window.rejoinMsbStreamRoomAfterReconnect === 'function') {
+            window.rejoinMsbStreamRoomAfterReconnect();
+        }
     };
-
 
     ws.onmessage = handleWsIncomingEvent;
 
