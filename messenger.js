@@ -5688,14 +5688,30 @@ function clearCurrentRoomHistoryForever() {
 
 window.ensureChatClearTrashBtn = ensureChatClearTrashBtn;
 window.clearCurrentRoomHistoryForever = clearCurrentRoomHistoryForever;
-/* === ИНТЕГРАЦИЯ ПЛАНЕТЫ «СТРИМ» И ВИДЕОКОНФЕРЕНЦИЙ (v4 STABLE) === */
+/* === ИНТЕГРАЦИЯ ПЛАНЕТЫ «СТРИМ» И WEBRTC ВИДЕОКОНФЕРЕНЦИЙ (v6 WebRTC) === */
 var msbStreamHub = {
   rooms: [],
   currentRoom: null,
   localScreenStream: null,
   isBroadcaster: false,
   nativeCaptureActive: false,
-  zoomMode: 0
+  zoomMode: 0,
+  peers: {},
+  viewerPc: null,
+  viewerIceQueue: [],
+  broadcasterName: '',
+  nativeBridgeCanvas: null,
+  nativeBridgeCtx: null
+};
+
+var MSB_SROOM_RTC_CFG = {
+  iceCandidatePoolSize: 4,
+  bundlePolicy: 'max-bundle',
+  rtcpMuxPolicy: 'require',
+  iceServers: [
+    { urls: 'stun:://google.com' },
+    { urls: 'stun:://google.com' }
+  ]
 };
 
 function msbEnsureStreamStyles() {
@@ -5735,18 +5751,15 @@ function msbEnsureStreamStyles() {
     '.msb-sroom-video-wrap { position: relative; flex: 1 1 auto;',
     '  width: 100%; min-height: 180px; background: #000;',
     '  border-radius: 10px; overflow: hidden; }',
-    '#msb-sroom-player, #msb-sroom-canvas-view, #msb-sroom-fast-canvas {',
+    '#msb-sroom-player {',
     '  position: absolute !important; inset: 0 !important;',
     '  width: 100% !important; height: 100% !important;',
     '  max-width: none !important; max-height: none !important;',
     '  margin: 0 !important; object-fit: contain !important;',
     '  background: #000; transform-origin: center center; }',
-    '.msb-sroom-video-wrap.zoom-cover #msb-sroom-player,',
-    '.msb-sroom-video-wrap.zoom-cover #msb-sroom-canvas-view,',
-    '.msb-sroom-video-wrap.zoom-cover #msb-sroom-fast-canvas {',
+    '.msb-sroom-video-wrap.zoom-cover #msb-sroom-player {',
     '  object-fit: cover !important; }',
-    '.msb-sroom-video-wrap.zoom-apk-land #msb-sroom-canvas-view,',
-    '.msb-sroom-video-wrap.zoom-apk-land #msb-sroom-fast-canvas {',
+    '.msb-sroom-video-wrap.zoom-apk-land #msb-sroom-player {',
     '  object-fit: contain !important; transform: scale(1.78) !important; }',
     '.msb-sroom-ctrl-overlay { position: absolute; left: 12px; right: 12px;',
     '  bottom: calc(16px + env(safe-area-inset-bottom, 0px));',
@@ -5774,19 +5787,19 @@ function msbEnsureStreamStyles() {
   ].join('\n');
   document.head.appendChild(st);
 }
-
 function sendMsbStreamWS(payload) {
   if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
     try { ws.send(JSON.stringify(payload)); } catch (e) {}
+  } else if (typeof connectWS === 'function') {
+    connectWS(false);
   }
 }
+
 window.openCreateStreamRoomModal = function () {
   msbEnsureStreamStyles();
   var drop = document.getElementById('msb-plus-dropdown');
   if (drop) drop.classList.remove('open');
-  if (typeof toggleMsbRadialToolbar === 'function') {
-    toggleMsbRadialToolbar(false);
-  }
+  if (typeof toggleMsbRadialToolbar === 'function') toggleMsbRadialToolbar(false);
 
   var m = document.getElementById('msb-sroom-create-modal');
   if (!m) {
@@ -5795,50 +5808,33 @@ window.openCreateStreamRoomModal = function () {
     m.className = 'custom-modal-overlay';
     m.style.zIndex = '238000';
     m.innerHTML = [
-      '<div class="login-box msb-themed-card" ',
-      'style="max-width:410px; text-align:left;">',
-      '  <h3 class="msb-themed-title" style="text-align:center;">',
-      '    🎥 Создать видеоконференцию',
-      '  </h3>',
+      '<div class="login-box msb-themed-card" style="max-width:410px; text-align:left;">',
+      '  <h3 class="msb-themed-title" style="text-align:center;">🎥 Создать видеоконференцию</h3>',
       '  <label style="font-size:12px; color:#94a3b8;">Название комнаты:</label>',
-      '  <input type="text" id="msb-sroom-name-inp" ',
-      '    placeholder="Например: Оперативный стрим">',
+      '  <input type="text" id="msb-sroom-name-inp" placeholder="Например: Оперативный стрим">',
       '  <div style="margin: 10px 0;">',
-      '    <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">',
-      '      Доступ к комнате:',
-      '    </div>',
-      '    <label style="display:flex; align-items:center; gap:8px; ',
-      '      margin-bottom:8px; cursor:pointer; font-size:14px;">',
-      '      <input type="radio" name="msbSroomVis" value="all" checked ',
-      '        style="width:auto; margin:0;">',
+      '    <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">Доступ к комнате:</div>',
+      '    <label style="display:flex; align-items:center; gap:8px; margin-bottom:8px; cursor:pointer; font-size:14px;">',
+      '      <input type="radio" name="msbSroomVis" value="all" checked style="width:auto; margin:0;">',
       '      <span>🌍 Видно всем</span>',
       '    </label>',
-      '    <label style="display:flex; align-items:center; gap:8px; ',
-      '      cursor:pointer; font-size:14px;">',
-      '      <input type="radio" name="msbSroomVis" value="private" ',
-      '        style="width:auto; margin:0;">',
+      '    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:14px;">',
+      '      <input type="radio" name="msbSroomVis" value="private" style="width:auto; margin:0;">',
       '      <span>🔒 Только указанным участникам</span>',
       '    </label>',
       '  </div>',
       '  <div id="msb-sroom-members-box" style="display:none;">',
-      '    <label style="font-size:12px; color:#94a3b8;">',
-      '      Участники (позывные через запятую):',
-      '    </label>',
-      '    <input type="text" id="msb-sroom-members-inp" ',
-      '      placeholder="Позывной1, Позывной2">',
+      '    <label style="font-size:12px; color:#94a3b8;">Участники (позывные через запятую):</label>',
+      '    <input type="text" id="msb-sroom-members-inp" placeholder="Позывной1, Позывной2">',
       '  </div>',
-      '  <button type="button" class="msb-themed-btn" ',
-      '    onclick="submitCreateStreamRoom()">🚀 Создать и войти</button>',
-      '  <button type="button" class="viewer-btn" ',
-      '    onclick="document.getElementById(\'msb-sroom-create-modal\')',
-      '    .style.display=\'none\'">Отмена</button>',
+      '  <button type="button" class="msb-themed-btn" onclick="submitCreateStreamRoom()">🚀 Создать и войти</button>',
+      '  <button type="button" class="viewer-btn" onclick="document.getElementById(\'msb-sroom-create-modal\').style.display=\'none\'">Отмена</button>',
       '</div>'
     ].join('');
     document.body.appendChild(m);
     m.querySelectorAll('input[name="msbSroomVis"]').forEach(function (r) {
       r.addEventListener('change', function (e) {
-        var box = document.getElementById('msb-sroom-members-box');
-        box.style.display = e.target.value === 'private' ? 'block' : 'none';
+        document.getElementById('msb-sroom-members-box').style.display = e.target.value === 'private' ? 'block' : 'none';
       });
     });
   }
@@ -5850,27 +5846,19 @@ window.openCreateStreamRoomModal = function () {
 window.submitCreateStreamRoom = function () {
   var me = getActiveChatIdentity();
   if (!me) return alert('Сначала войдите под своим позывным!');
-  var inpName = document.getElementById('msb-sroom-name-inp').value || '';
-  var name = inpName.trim() || ('Стрим ' + me);
+  var name = (document.getElementById('msb-sroom-name-inp').value || '').trim() || ('Стрим ' + me);
   var visEl = document.querySelector('input[name="msbSroomVis"]:checked');
   var visibility = visEl ? visEl.value : 'all';
   var membersRaw = document.getElementById('msb-sroom-members-inp').value || '';
   var members = visibility === 'private'
     ? membersRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
     : [];
-  if (visibility === 'private' && members.length === 0) {
-    return alert('Укажите хотя бы одного участника!');
-  }
+  if (visibility === 'private' && members.length === 0) return alert('Укажите хотя бы одного участника!');
 
   fetch('/api/stream-rooms/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      creator: me,
-      name: name,
-      visibility: visibility,
-      members: members
-    })
+    body: JSON.stringify({ creator: me, name: name, visibility: visibility, members: members })
   })
     .then(function (r) { return r.json(); })
     .then(function (d) {
@@ -5896,16 +5884,9 @@ window.landOnStreamPlanet = function () {
     m.innerHTML = [
       '<div class="modal-box msb-themed-card" style="max-width:440px;">',
       '  <h3 class="msb-themed-title"><span>🎥 Планета «Стрим»</span>',
-      '  <button type="button" class="modal-close" ',
-      '    onclick="document.getElementById(\'msb-sroom-planet-modal\')',
-      '    .style.display=\'none\'">&times;</button></h3>',
-      '  <div id="msb-sroom-planet-list" class="modal-list" ',
-      '    style="max-height:55vh;"></div>',
-      '  <button type="button" class="msb-themed-btn" style="margin-top:12px;" ',
-      '    onclick="document.getElementById(\'msb-sroom-planet-modal\')',
-      '    .style.display=\'none\'; openCreateStreamRoomModal();">',
-      '    ➕ Создать свой стрим',
-      '  </button>',
+      '  <button type="button" class="modal-close" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'">&times;</button></h3>',
+      '  <div id="msb-sroom-planet-list" class="modal-list" style="max-height:55vh;"></div>',
+      '  <button type="button" class="msb-themed-btn" style="margin-top:12px;" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'; openCreateStreamRoomModal();">➕ Создать свой стрим</button>',
       '</div>'
     ].join('');
     document.body.appendChild(m);
@@ -5918,43 +5899,27 @@ function refreshStreamPlanetRoomsList() {
   var listEl = document.getElementById('msb-sroom-planet-list');
   var me = getActiveChatIdentity();
   if (!listEl || !me) return;
-  listEl.innerHTML =
-    '<div style="text-align:center; color:#94a3b8; padding:14px;">' +
-    'Сканирование эфира...</div>';
-  var url = '/api/stream-rooms/list?user=' + encodeURIComponent(me) +
-            '&t=' + Date.now();
-  fetch(url, { cache: 'no-store' })
+  listEl.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:14px;">Сканирование эфира...</div>';
+  fetch('/api/stream-rooms/list?user=' + encodeURIComponent(me) + '&t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (d) {
       var rooms = (d && Array.isArray(d.rooms)) ? d.rooms : [];
       listEl.innerHTML = '';
       if (!rooms.length) {
-        listEl.innerHTML =
-          '<div style="text-align:center; color:#94a3b8; padding:18px;">' +
-          'Нет активных стримов</div>';
+        listEl.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:18px;">Нет активных стримов</div>';
         return;
       }
       rooms.forEach(function (rm) {
         var row = document.createElement('div');
         row.className = 'msb-sroom-list-item';
         var visLabel = rm.visibility === 'all' ? '🌍 Всем' : '🔒 Закрытая';
-        var liveTag = rm.broadcaster
-          ? (' • 🔴 ' + escapeEdgeHtml(rm.broadcaster))
-          : '';
+        var liveTag = rm.broadcaster ? (' • 🔴 ' + escapeEdgeHtml(rm.broadcaster)) : '';
         row.innerHTML = [
           '<div style="min-width:0; flex:1;">',
-          '  <div style="font-weight:800; font-size:15px;">',
-               escapeEdgeHtml(rm.name),
-          '  </div>',
-          '  <div style="font-size:12px; color:#94a3b8;">',
-               escapeEdgeHtml(rm.creator) + ' • ' + visLabel + liveTag,
-          '  </div>',
+          '  <div style="font-weight:800; font-size:15px;">' + escapeEdgeHtml(rm.name) + '</div>',
+          '  <div style="font-size:12px; color:#94a3b8;">' + escapeEdgeHtml(rm.creator) + ' • ' + visLabel + liveTag + '</div>',
           '</div>',
-          '<button type="button" class="msb-dir-act-btn chat" ',
-          '  onclick="document.getElementById(\'msb-sroom-planet-modal\')',
-          '  .style.display=\'none\'; joinMsbStreamRoom(\'' + rm.id + '\')">',
-          '  Войти',
-          '</button>'
+          '<button type="button" class="msb-dir-act-btn chat" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'; joinMsbStreamRoom(\'' + rm.id + '\')">Войти</button>'
         ].join('');
         listEl.appendChild(row);
       });
@@ -5962,64 +5927,34 @@ function refreshStreamPlanetRoomsList() {
 }
 
 function ensureMsbStreamRoomModal() {
-  var oldM = document.getElementById('msb-sroom-active-modal');
-  if (oldM && !oldM.getAttribute('data-v5-safe')) {
-    oldM.remove();
-    oldM = null;
-  }
-  if (oldM) return oldM;
-
-  var m = document.createElement('div');
+  var m = document.getElementById('msb-sroom-active-modal');
+  if (m) return m;
+  m = document.createElement('div');
   m.id = 'msb-sroom-active-modal';
-  m.setAttribute('data-v5-safe', '1');
   m.className = 'custom-modal-overlay';
   m.style.zIndex = '268000';
   m.innerHTML = [
     '<div class="msb-sroom-box">',
-    '  <div class="msb-sroom-top-hdr" style="display:flex; ',
-    '    justify-content:space-between; align-items:center; ',
-    '    flex-wrap:wrap; gap:6px; flex-shrink:0;">',
+    '  <div class="msb-sroom-top-hdr" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; flex-shrink:0;">',
     '    <div style="min-width:0; flex:1;">',
-    '      <h3 id="msb-sroom-active-title" ',
-    '        style="margin:0; color:#38bdf8; font-size:16px;">🎥 Стрим</h3>',
-    '      <div id="msb-sroom-active-sub" ',
-    '        style="font-size:11px; color:#94a3b8;"></div>',
+    '      <h3 id="msb-sroom-active-title" style="margin:0; color:#38bdf8; font-size:16px;">🎥 Стрим</h3>',
+    '      <div id="msb-sroom-active-sub" style="font-size:11px; color:#94a3b8;"></div>',
     '    </div>',
     '    <div style="display:flex; gap:6px; flex-wrap:wrap;">',
-    '      <button type="button" id="msb-sroom-share-btn" ',
-    '        class="msb-dir-act-btn add" ',
-    '        onclick="toggleStreamRoomScreenShare()">🖥 Экран</button>',
-    '      <button type="button" id="msb-sroom-close-all-btn" ',
-    '        class="msb-work-close-btn" ',
-    '        style="display:none; background:#b91c1c;" ',
-    '        onclick="deleteMsbStreamRoom()">🗑 Закрыть</button>',
-    '      <button type="button" class="msb-work-close-btn" ',
-    '        onclick="leaveMsbStreamRoom()">Выйти</button>',
+    '      <button type="button" id="msb-sroom-share-btn" class="msb-dir-act-btn add" onclick="toggleStreamRoomScreenShare()">🖥 Экран</button>',
+    '      <button type="button" id="msb-sroom-close-all-btn" class="msb-work-close-btn" style="display:none; background:#b91c1c;" onclick="deleteMsbStreamRoom()">🗑 Закрыть</button>',
+    '      <button type="button" class="msb-work-close-btn" onclick="leaveMsbStreamRoom()">Выйти</button>',
     '    </div>',
     '  </div>',
     '  <div id="msb-sroom-video-wrap" class="msb-sroom-video-wrap">',
-    '    <video id="msb-sroom-player" autoplay playsinline muted ',
-    '      style="display:none;"></video>',
-    '    <img id="msb-sroom-canvas-view" alt="" style="display:none;" />',
-    '    <canvas id="msb-sroom-fast-canvas" ',
-    '      style="display:none; position:absolute; inset:0; ',
-    '      width:100%; height:100%; object-fit:contain; ',
-    '      background:#000;"></canvas>',
+    '    <video id="msb-sroom-player" autoplay playsinline></video>',
     '    <div class="msb-sroom-ctrl-overlay">',
-    '      <button type="button" id="msb-sroom-zoom-btn" ',
-    '        class="msb-sroom-ov-btn" style="border-color:#22c55e;" ',
-    '        onclick="cycleMsbStreamZoom()">🔍 Масштаб: Авто</button>',
-    '      <button type="button" id="msb-sroom-fs-btn" ',
-    '        class="msb-sroom-ov-btn" ',
-    '        onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>',
+    '      <button type="button" id="msb-sroom-zoom-btn" class="msb-sroom-ov-btn" style="border-color:#22c55e;" onclick="cycleMsbStreamZoom()">🔍 Масштаб: Авто</button>',
+    '      <button type="button" id="msb-sroom-fs-btn" class="msb-sroom-ov-btn" onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>',
     '    </div>',
     '  </div>',
-    '  <div id="msb-sroom-status-bar" style="font-size:12px; ',
-    '    color:#facc15; font-weight:700; flex-shrink:0;">',
-    '    Ожидание трансляции экрана...',
-    '  </div>',
-    '  <div id="msb-sroom-viewers-bar" style="font-size:11px; ',
-    '    color:#cbd5e1; flex-shrink:0;"></div>',
+    '  <div id="msb-sroom-status-bar" style="font-size:12px; color:#facc15; font-weight:700; flex-shrink:0;">Ожидание WebRTC-трансляции...</div>',
+    '  <div id="msb-sroom-viewers-bar" style="font-size:11px; color:#cbd5e1; flex-shrink:0;"></div>',
     '</div>'
   ].join('');
   document.body.appendChild(m);
@@ -6050,13 +5985,147 @@ window.toggleMsbStreamFullscreen = function () {
   wrap.classList.toggle('is-full', goFull);
   if (btn) btn.textContent = goFull ? '✖ Выйти' : '⛶ На весь экран';
   try {
-    if (goFull && wrap.requestFullscreen) {
-      wrap.requestFullscreen().catch(function () {});
-    } else if (!goFull && document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(function () {});
-    }
+    if (goFull && wrap.requestFullscreen) wrap.requestFullscreen().catch(function () {});
+    else if (!goFull && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
   } catch (e) {}
 };
+
+function closeAllStreamRtcPeers() {
+  Object.keys(msbStreamHub.peers).forEach(function (k) {
+    try { if (msbStreamHub.peers[k].pc) msbStreamHub.peers[k].pc.close(); } catch (e) {}
+  });
+  msbStreamHub.peers = {};
+  if (msbStreamHub.viewerPc) {
+    try { msbStreamHub.viewerPc.close(); } catch (e) {}
+    msbStreamHub.viewerPc = null;
+  }
+  msbStreamHub.viewerIceQueue = [];
+}
+
+function limitVideoBitrate(pc, maxKbps) {
+  try {
+    pc.getSenders().forEach(function (sender) {
+      if (sender.track && sender.track.kind === 'video') {
+        var params = sender.getParameters();
+        if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+        params.encodings[0].maxBitrate = maxKbps * 1000;
+        params.encodings[0].maxFramerate = 24;
+        sender.setParameters(params).catch(function () {});
+      }
+    });
+  } catch (e) {}
+}
+
+async function createBroadcasterOfferForViewer(viewerName) {
+  if (!msbStreamHub.isBroadcaster || !msbStreamHub.localScreenStream || !msbStreamHub.currentRoom) return;
+  var me = getActiveChatIdentity();
+  var vKey = String(viewerName || '').trim().toLowerCase();
+  if (!vKey || vKey === String(me || '').trim().toLowerCase()) return;
+
+  if (msbStreamHub.peers[vKey] && msbStreamHub.peers[vKey].pc) {
+    try { msbStreamHub.peers[vKey].pc.close(); } catch (e) {}
+  }
+
+  var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
+  msbStreamHub.peers[vKey] = { pc: pc, iceQueue: [] };
+
+  msbStreamHub.localScreenStream.getTracks().forEach(function (track) {
+    pc.addTrack(track, msbStreamHub.localScreenStream);
+  });
+
+  pc.onicecandidate = function (ev) {
+    if (ev.candidate && msbStreamHub.currentRoom) {
+      sendMsbStreamWS({
+        type: 'sroom_webrtc_sig',
+        roomId: msbStreamHub.currentRoom.id,
+        from: me,
+        to: viewerName,
+        candidate: ev.candidate
+      });
+    }
+  };
+
+  pc.oniceconnectionstatechange = function () {
+    if (pc.iceConnectionState === 'failed') {
+      try { pc.restartIce(); } catch (e) {}
+    }
+  };
+
+  try {
+    var offer = await pc.createOffer({ offerToReceiveVideo: false, offerToReceiveAudio: false });
+    await pc.setLocalDescription(offer);
+    limitVideoBitrate(pc, 900);
+    sendMsbStreamWS({
+      type: 'sroom_webrtc_sig',
+      roomId: msbStreamHub.currentRoom.id,
+      from: me,
+      to: viewerName,
+      sdp: pc.localDescription
+    });
+  } catch (e) {}
+}
+async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
+  if (!msbStreamHub.currentRoom) return;
+  var me = getActiveChatIdentity();
+  if (msbStreamHub.viewerPc) {
+    try { msbStreamHub.viewerPc.close(); } catch (e) {}
+  }
+  msbStreamHub.broadcasterName = broadcasterName;
+
+  var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
+  msbStreamHub.viewerPc = pc;
+
+  pc.onicecandidate = function (ev) {
+    if (ev.candidate && msbStreamHub.currentRoom) {
+      sendMsbStreamWS({
+        type: 'sroom_webrtc_sig',
+        roomId: msbStreamHub.currentRoom.id,
+        from: me,
+        to: broadcasterName,
+        candidate: ev.candidate
+      });
+    }
+  };
+
+  pc.ontrack = function (ev) {
+    var player = document.getElementById('msb-sroom-player');
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    if (!player) return;
+    var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+    player.srcObject = stream;
+    player.muted = true;
+    player.play().catch(function () {});
+    if (stBar) stBar.textContent = '🟢 Прямой WebRTC-поток от ' + broadcasterName;
+  };
+
+  pc.oniceconnectionstatechange = function () {
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    if (!stBar) return;
+    if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') {
+      stBar.textContent = '🔄 Переподключение WebRTC-потока...';
+      if (msbStreamHub.currentRoom) {
+        sendMsbStreamWS({ type: 'sroom_join', roomId: msbStreamHub.currentRoom.id, user: me });
+      }
+    }
+  };
+
+  try {
+    await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
+    while (msbStreamHub.viewerIceQueue.length > 0) {
+      var c = msbStreamHub.viewerIceQueue.shift();
+      try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
+    }
+    var answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    sendMsbStreamWS({
+      type: 'sroom_webrtc_sig',
+      roomId: msbStreamHub.currentRoom.id,
+      from: me,
+      to: broadcasterName,
+      sdp: pc.localDescription
+    });
+  } catch (e) {}
+}
 
 window.joinMsbStreamRoom = function (roomId) {
   var me = getActiveChatIdentity();
@@ -6065,8 +6134,17 @@ window.joinMsbStreamRoom = function (roomId) {
   ensureMsbStreamRoomModal();
   msbStreamHub.currentRoom = { id: roomId };
   acquireStreamWakeLock();
-  startStreamRoomWatchdog();
   sendMsbStreamWS({ type: 'sroom_join', roomId: roomId, user: me });
+};
+
+window.rejoinMsbStreamRoomAfterReconnect = function () {
+  if (!msbStreamHub.currentRoom) return;
+  var me = getActiveChatIdentity();
+  if (!me) return;
+  sendMsbStreamWS({ type: 'sroom_join', roomId: msbStreamHub.currentRoom.id, user: me });
+  if (msbStreamHub.isBroadcaster) {
+    sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
+  }
 };
 
 window.deleteMsbStreamRoom = function () {
@@ -6082,33 +6160,17 @@ window.deleteMsbStreamRoom = function () {
   }).catch(function () {});
   leaveMsbStreamRoom();
 };
-
 window.leaveMsbStreamRoom = function () {
   var me = getActiveChatIdentity();
   releaseStreamWakeLock();
-  if (msbStreamWatchdogTimer) {
-    clearInterval(msbStreamWatchdogTimer);
-    msbStreamWatchdogTimer = null;
-  }
   stopStreamRoomScreenShare(true);
+  closeAllStreamRtcPeers();
   if (msbStreamHub.currentRoom && me) {
-    sendMsbStreamWS({
-      type: 'sroom_leave',
-      roomId: msbStreamHub.currentRoom.id,
-      user: me
-    });
+    sendMsbStreamWS({ type: 'sroom_leave', roomId: msbStreamHub.currentRoom.id, user: me });
   }
   msbStreamHub.currentRoom = null;
-  msbStreamHub.frameRenderBusy = false;
-  msbStreamHub.latestB64Frame = null;
-  msbStreamHub.latestBlobFrame = null;
   var wrap = document.getElementById('msb-sroom-video-wrap');
   if (wrap) wrap.classList.remove('is-full', 'zoom-cover', 'zoom-apk-land');
-  var imgView = document.getElementById('msb-sroom-canvas-view');
-  if (imgView) {
-    imgView.style.display = 'none';
-    imgView.removeAttribute('src');
-  }
   var m = document.getElementById('msb-sroom-active-modal');
   if (m) m.style.display = 'none';
 };
@@ -6117,69 +6179,30 @@ function updateStreamRoomViewersUI(participants, broadcaster) {
   var vBar = document.getElementById('msb-sroom-viewers-bar');
   var stBar = document.getElementById('msb-sroom-status-bar');
   if (vBar && Array.isArray(participants)) {
-    vBar.textContent = '👥 В комнате (' + participants.length + '): ' +
-                       participants.join(', ');
+    vBar.textContent = '👥 В комнате (' + participants.length + '): ' + participants.join(', ');
   }
   if (stBar && !msbStreamHub.isBroadcaster) {
     stBar.textContent = broadcaster
-      ? ('🔴 В эфире: ' + broadcaster)
+      ? ('🔄 Установка WebRTC с ' + broadcaster + '...')
       : 'Ожидание начала трансляции...';
   }
 }
 
 var msbStreamWakeLock = null;
-var msbStreamWatchdogTimer = null;
-var msbLastFrameReceivedTs = 0;
-
 async function acquireStreamWakeLock() {
   try {
     if ('wakeLock' in navigator && !msbStreamWakeLock) {
       msbStreamWakeLock = await navigator.wakeLock.request('screen');
-      msbStreamWakeLock.addEventListener('release', function () {
-        msbStreamWakeLock = null;
-      });
+      msbStreamWakeLock.addEventListener('release', function () { msbStreamWakeLock = null; });
     }
   } catch (e) {}
 }
-
 function releaseStreamWakeLock() {
   if (msbStreamWakeLock) {
     try { msbStreamWakeLock.release(); } catch (e) {}
     msbStreamWakeLock = null;
   }
 }
-
-function startStreamRoomWatchdog() {
-  if (msbStreamWatchdogTimer) clearInterval(msbStreamWatchdogTimer);
-  msbLastFrameReceivedTs = Date.now();
-  msbStreamWatchdogTimer = setInterval(function () {
-    var modal = document.getElementById('msb-sroom-active-modal');
-    if (!msbStreamHub.currentRoom || !modal || modal.style.display !== 'flex') {
-      clearInterval(msbStreamWatchdogTimer);
-      msbStreamWatchdogTimer = null;
-      releaseStreamWakeLock();
-      return;
-    }
-    acquireStreamWakeLock();
-
-    if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) {
-      if (typeof connectWS === 'function') connectWS(true);
-      return;
-    }
-
-    if (!msbStreamHub.isBroadcaster && (Date.now() - msbLastFrameReceivedTs > 5000)) {
-      msbLastFrameReceivedTs = Date.now();
-      msbStreamHub.frameRenderBusy = false;
-      sendMsbStreamWS({
-        type: 'sroom_join',
-        roomId: msbStreamHub.currentRoom.id,
-        user: getActiveChatIdentity()
-      });
-    }
-  }, 3000);
-}
-
-var msbDesktopCapTimer = null;
 
 window.toggleStreamRoomScreenShare = async function () {
   if (msbStreamHub.localScreenStream || msbStreamHub.nativeCaptureActive) {
@@ -6198,120 +6221,57 @@ window.toggleStreamRoomScreenShare = async function () {
 
   try {
     var stream = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        cursor: 'always',
-        width: { ideal: 1280, max: 1280 },
-        height: { ideal: 720, max: 720 },
-        frameRate: { ideal: 12, max: 15 }
-      },
-      audio: false
+      video: { cursor: 'always', width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 24, max: 30 } },
+      audio: true
     });
-    activateLocalBroadcastStream(stream, me, false);
+    activateLocalBroadcastStream(stream, me);
   } catch (err) {
     stBar.textContent = 'Трансляция отменена.';
   }
 };
 
-function activateLocalBroadcastStream(stream, me, isFromNativeApk) {
+function activateLocalBroadcastStream(stream, me) {
   var player = document.getElementById('msb-sroom-player');
-  var imgView = document.getElementById('msb-sroom-canvas-view');
   var stBar = document.getElementById('msb-sroom-status-bar');
   var btn = document.getElementById('msb-sroom-share-btn');
 
   msbStreamHub.localScreenStream = stream;
   msbStreamHub.isBroadcaster = true;
   btn.textContent = '⏹ Стоп';
-  stBar.textContent = '🟢 Вы ведёте прямую трансляцию экрана!';
-  sendMsbStreamWS({
-    type: 'sroom_start_broadcast',
-    roomId: msbStreamHub.currentRoom.id,
-    user: me
-  });
+  stBar.textContent = '🟢 Вы ведёте WebRTC-трансляцию (24 FPS)!';
+  player.srcObject = stream;
+  player.muted = true;
+  player.play().catch(function () {});
 
-  if (isFromNativeApk) {
-    player.style.display = 'none';
-    imgView.style.display = 'block';
-  } else {
-    imgView.style.display = 'none';
-    player.style.display = 'block';
-    player.srcObject = stream;
-    player.muted = true;
-    player.play().catch(function () {});
-
-    var capCanvas = document.createElement('canvas');
-    var capCtx = capCanvas.getContext('2d', { alpha: false });
-    var encBusy = false;
-    if (msbDesktopCapTimer) clearInterval(msbDesktopCapTimer);
-    msbDesktopCapTimer = setInterval(function () {
-      if (encBusy || !msbStreamHub.isBroadcaster ||
-          !msbStreamHub.currentRoom || player.readyState < 2) return;
-      if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 262144) return;
-      var vw = player.videoWidth || 1280;
-      var vh = player.videoHeight || 720;
-      var scale = vw > 720 ? (720 / vw) : 1;
-      var tw = Math.round(vw * scale);
-      var th = Math.round(vh * scale);
-      if (capCanvas.width !== tw || capCanvas.height !== th) {
-        capCanvas.width = tw;
-        capCanvas.height = th;
-      }
-      capCtx.drawImage(player, 0, 0, tw, th);
-      encBusy = true;
-      capCanvas.toBlob(function (blob) {
-        if (!blob || !msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom) {
-          encBusy = false;
-          return;
-        }
-        blob.arrayBuffer().then(function (buf) {
-          encBusy = false;
-          sendBinaryScreenFrame(buf);
-        }).catch(function () { encBusy = false; });
-      }, 'image/jpeg', 0.52);
-    }, 180);
-
-    var vTrack = stream.getVideoTracks()[0];
-    if (vTrack) {
-      vTrack.addEventListener('ended', function () {
-        stopStreamRoomScreenShare(true);
-      });
-    }
+  sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
+  var vTrack = stream.getVideoTracks()[0];
+  if (vTrack) {
+    vTrack.addEventListener('ended', function () { stopStreamRoomScreenShare(true); });
   }
 }
 
 function stopStreamRoomScreenShare(notifyServer) {
   var me = getActiveChatIdentity();
-  if (msbDesktopCapTimer) {
-    clearInterval(msbDesktopCapTimer);
-    msbDesktopCapTimer = null;
-  }
-  if (msbStreamHub.nativeCaptureActive && window.MsbNative &&
-      typeof window.MsbNative.stopScreenShare === 'function') {
+  if (msbStreamHub.nativeCaptureActive && window.MsbNative && typeof window.MsbNative.stopScreenShare === 'function') {
     try { window.MsbNative.stopScreenShare(); } catch (e) {}
   }
   msbStreamHub.nativeCaptureActive = false;
+  closeAllStreamRtcPeers();
   if (msbStreamHub.localScreenStream) {
-    msbStreamHub.localScreenStream.getTracks().forEach(function (t) {
-      try { t.stop(); } catch (e) {}
-    });
+    msbStreamHub.localScreenStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
     msbStreamHub.localScreenStream = null;
   }
-  if (msbStreamHub.isBroadcaster && notifyServer &&
-      msbStreamHub.currentRoom && me) {
-    sendMsbStreamWS({
-      type: 'sroom_stop_broadcast',
-      roomId: msbStreamHub.currentRoom.id,
-      user: me
-    });
+  if (msbStreamHub.isBroadcaster && notifyServer && msbStreamHub.currentRoom && me) {
+    sendMsbStreamWS({ type: 'sroom_stop_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
   }
   msbStreamHub.isBroadcaster = false;
   var player = document.getElementById('msb-sroom-player');
-  if (player) { player.srcObject = null; player.style.display = 'none'; }
-  var imgView = document.getElementById('msb-sroom-canvas-view');
-  if (imgView) { imgView.removeAttribute('src'); imgView.style.display = 'none'; }
+  if (player) player.srcObject = null;
   var btn = document.getElementById('msb-sroom-share-btn');
   if (btn) btn.textContent = '🖥 Экран';
 }
-window.handleMsbStreamRoomWS = function (msg) {
+
+window.handleMsbStreamRoomWS = async function (msg) {
   if (!msg || !msg.type) return;
   var me = getActiveChatIdentity();
   var meLow = String(me || '').trim().toLowerCase();
@@ -6321,10 +6281,7 @@ window.handleMsbStreamRoomWS = function (msg) {
     if (pModal && pModal.style.display === 'flex') refreshStreamPlanetRoomsList();
     return;
   }
-  if (msg.type === 'sroom_denied') {
-    alert('🔒 Доступ закрыт.');
-    return;
-  }
+  if (msg.type === 'sroom_denied') { alert('🔒 Доступ закрыт.'); return; }
   if (msg.type === 'sroom_closed') {
     if (msbStreamHub.currentRoom && msbStreamHub.currentRoom.id === msg.roomId) {
       alert('🎥 Стрим завершён.');
@@ -6333,168 +6290,104 @@ window.handleMsbStreamRoomWS = function (msg) {
     return;
   }
   if (msg.type === 'sroom_joined') {
-    msbStreamHub.currentRoom = {
-      id: msg.roomId,
-      name: msg.name,
-      visibility: msg.visibility
-    };
-    msbStreamHub.frameRenderBusy = false;
+    msbStreamHub.currentRoom = { id: msg.roomId, name: msg.name, visibility: msg.visibility };
     var modal = ensureMsbStreamRoomModal();
-    document.getElementById('msb-sroom-active-title').textContent =
-      '🎥 ' + msg.name;
+    document.getElementById('msb-sroom-active-title').textContent = '🎥 ' + msg.name;
     var visTxt = msg.visibility === 'all' ? '🌍 Видно всем' : '🔒 Закрытая';
-    document.getElementById('msb-sroom-active-sub').textContent =
-      visTxt + ' • ' + msg.creator;
+    document.getElementById('msb-sroom-active-sub').textContent = visTxt + ' • ' + msg.creator;
     var isOwner = (String(msg.creator || '').trim().toLowerCase() === meLow);
-    var shBtn = document.getElementById('msb-sroom-share-btn');
-    var clBtn = document.getElementById('msb-sroom-close-all-btn');
-    shBtn.style.display = isOwner ? 'inline-block' : 'none';
-    clBtn.style.display = isOwner ? 'inline-block' : 'none';
+    document.getElementById('msb-sroom-share-btn').style.display = isOwner ? 'inline-block' : 'none';
+    document.getElementById('msb-sroom-close-all-btn').style.display = isOwner ? 'inline-block' : 'none';
     modal.style.display = 'flex';
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
+    if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
+      msg.participants.forEach(function (p) {
+        if (String(p).trim().toLowerCase() !== meLow) createBroadcasterOfferForViewer(p);
+      });
+    }
+    return;
+  }
+  if (msg.type === 'sroom_viewer_ready' && msg.viewer && msbStreamHub.isBroadcaster) {
+    createBroadcasterOfferForViewer(msg.viewer);
     return;
   }
   if (msg.type === 'sroom_State' || msg.type === 'sroom_broadcaster_started') {
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
+    if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
+      msg.participants.forEach(function (p) {
+        var pk = String(p).trim().toLowerCase();
+        if (pk !== meLow && !msbStreamHub.peers[pk]) createBroadcasterOfferForViewer(p);
+      });
+    }
     return;
   }
   if (msg.type === 'sroom_broadcast_stopped') {
     if (!msbStreamHub.isBroadcaster) {
-      msbStreamHub.frameRenderBusy = false;
-      var imgView = document.getElementById('msb-sroom-canvas-view');
-      if (imgView) {
-        imgView.removeAttribute('src');
-        imgView.style.display = 'none';
-      }
+      if (msbStreamHub.viewerPc) { try { msbStreamHub.viewerPc.close(); } catch (e) {} msbStreamHub.viewerPc = null; }
+      var player = document.getElementById('msb-sroom-player');
+      if (player) player.srcObject = null;
       var stBar = document.getElementById('msb-sroom-status-bar');
       if (stBar) stBar.textContent = 'Трансляция экрана завершена.';
     }
     return;
   }
-  if (msg.type === 'sroom_frame' && msg.b64 && !msbStreamHub.isBroadcaster) {
-    msbStreamHub.latestB64Frame = msg.b64;
-    if (msbStreamHub.frameRenderBusy) return;
-    msbStreamHub.frameRenderBusy = true;
-
-    var safetyUnlock = setTimeout(function () {
-      msbStreamHub.frameRenderBusy = false;
-    }, 800);
-
-    requestAnimationFrame(function drawNext() {
-      var nextB64 = msbStreamHub.latestB64Frame;
-      msbStreamHub.latestB64Frame = null;
-      var imgEl = document.getElementById('msb-sroom-canvas-view');
-      if (!imgEl || !nextB64) {
-        clearTimeout(safetyUnlock);
-        msbStreamHub.frameRenderBusy = false;
-        return;
+  if (msg.type === 'sroom_webrtc_sig' && msg.from) {
+    var fromLow = String(msg.from).trim().toLowerCase();
+    if (msg.sdp) {
+      if (msg.sdp.type === 'offer' && !msbStreamHub.isBroadcaster) {
+        await handleViewerReceiveOffer(msg.from, msg.sdp);
+      } else if (msg.sdp.type === 'answer' && msbStreamHub.isBroadcaster) {
+        var entry = msbStreamHub.peers[fromLow];
+        if (entry && entry.pc) {
+          try {
+            await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            while (entry.iceQueue.length > 0) {
+              var cand = entry.iceQueue.shift();
+              try { await entry.pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
+            }
+          } catch (e) {}
+        }
       }
-      if (imgEl.style.display !== 'block') imgEl.style.display = 'block';
-      imgEl.onload = imgEl.onerror = function () {
-        clearTimeout(safetyUnlock);
-        if (msbStreamHub.latestB64Frame) requestAnimationFrame(drawNext);
-        else msbStreamHub.frameRenderBusy = false;
-      };
-      imgEl.src = 'data:image/jpeg;base64,' + nextB64;
-    });
+    } else if (msg.candidate) {
+      if (msbStreamHub.isBroadcaster) {
+        var peerObj = msbStreamHub.peers[fromLow];
+        if (peerObj && peerObj.pc) {
+          if (peerObj.pc.remoteDescription && peerObj.pc.remoteDescription.type) {
+            try { await peerObj.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
+          } else { peerObj.iceQueue.push(msg.candidate); }
+        }
+      } else if (msbStreamHub.viewerPc) {
+        if (msbStreamHub.viewerPc.remoteDescription && msbStreamHub.viewerPc.remoteDescription.type) {
+          try { await msbStreamHub.viewerPc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
+        } else { msbStreamHub.viewerIceQueue.push(msg.candidate); }
+      }
+    }
   }
 };
-
-function sendBinaryScreenFrame(jpegArrayBuffer) {
-  if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) return;
-  if (ws.bufferedAmount > 262144) return;
-  var srcBytes = new Uint8Array(jpegArrayBuffer);
-  var packet = new Uint8Array(2 + srcBytes.length);
-  packet[0] = 0x53;
-  packet[1] = 0x46;
-  packet.set(srcBytes, 2);
-  try {
-    ws.send(packet.buffer);
-  } catch (e) {}
-}
-
-window.handleMsbBinaryStreamFrame = function (rawData) {
-  if (!msbStreamHub.currentRoom || msbStreamHub.isBroadcaster) return;
-  msbLastFrameReceivedTs = Date.now();
-  if (document.visibilityState === 'hidden') return;
-  var blob = (rawData instanceof Blob)
-    ? rawData.slice(2, rawData.size, 'image/jpeg')
-    : new Blob([new Uint8Array(rawData, 2)], { type: 'image/jpeg' });
-
-  msbStreamHub.latestBlobFrame = blob;
-  if (msbStreamHub.frameRenderBusy) return;
-  msbStreamHub.frameRenderBusy = true;
-
-  var safetyUnlock = setTimeout(function () {
-    msbStreamHub.frameRenderBusy = false;
-  }, 800);
-
-  requestAnimationFrame(function drawNextBlob() {
-    var nextBlob = msbStreamHub.latestBlobFrame;
-    msbStreamHub.latestBlobFrame = null;
-    var imgEl = document.getElementById('msb-sroom-canvas-view');
-    if (!imgEl || !nextBlob) {
-      clearTimeout(safetyUnlock);
-      msbStreamHub.frameRenderBusy = false;
-      return;
-    }
-    if (imgEl.style.display !== 'block') imgEl.style.display = 'block';
-    var nextUrl = URL.createObjectURL(nextBlob);
-    var prevUrl = imgEl.dataset.blobUrl || '';
-
-    imgEl.onload = imgEl.onerror = function () {
-      clearTimeout(safetyUnlock);
-      if (prevUrl) {
-        try { URL.revokeObjectURL(prevUrl); } catch (e) {}
-      }
-      imgEl.dataset.blobUrl = nextUrl;
-      if (msbStreamHub.latestBlobFrame) {
-        requestAnimationFrame(drawNextBlob);
-      } else {
-        msbStreamHub.frameRenderBusy = false;
-      }
-    };
-    imgEl.src = nextUrl;
-  });
-};
-
-var msbLastSelfPreviewTs = 0;
-var msbLastNetSentTs = 0;
 
 window.onNativeScreenFrame = function (b64Jpeg) {
-  if (!msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom || !b64Jpeg) return;
-  var now = Date.now();
-  if (now - msbLastNetSentTs < 180) return;
-  if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 262144) return;
-  msbLastNetSentTs = now;
-
-  var binStr = atob(b64Jpeg);
-  var len = binStr.length;
-  var buf = new ArrayBuffer(len);
-  var view = new Uint8Array(buf);
-  for (var i = 0; i < len; i++) {
-    view[i] = binStr.charCodeAt(i);
-  }
-  sendBinaryScreenFrame(buf);
-
-  if (now - msbLastSelfPreviewTs > 1200) {
-    msbLastSelfPreviewTs = now;
-    var imgView = document.getElementById('msb-sroom-canvas-view');
-    if (imgView) {
-      if (imgView.style.display !== 'block') imgView.style.display = 'block';
-      imgView.src = 'data:image/jpeg;base64,' + b64Jpeg;
-    }
-  }
+  if (!msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom || !b64Jpeg || !msbStreamHub.nativeBridgeCtx) return;
+  var img = new Image();
+  img.onload = function () {
+    var c = msbStreamHub.nativeBridgeCanvas;
+    if (c.width !== img.width || c.height !== img.height) { c.width = img.width; c.height = img.height; }
+    msbStreamHub.nativeBridgeCtx.drawImage(img, 0, 0);
+  };
+  img.src = 'data:image/jpeg;base64,' + b64Jpeg;
 };
 
 window.onNativeScreenShareReady = function (granted) {
   var stBar = document.getElementById('msb-sroom-status-bar');
-  if (!granted) {
-    if (stBar) stBar.textContent = '❌ Запись экрана отклонена.';
-    return;
-  }
+  if (!granted) { if (stBar) stBar.textContent = '❌ Запись экрана отклонена.'; return; }
   msbStreamHub.nativeCaptureActive = true;
-  activateLocalBroadcastStream(new MediaStream(), getActiveChatIdentity(), true);
+  if (!msbStreamHub.nativeBridgeCanvas) {
+    msbStreamHub.nativeBridgeCanvas = document.createElement('canvas');
+    msbStreamHub.nativeBridgeCanvas.width = 720;
+    msbStreamHub.nativeBridgeCanvas.height = 1280;
+    msbStreamHub.nativeBridgeCtx = msbStreamHub.nativeBridgeCanvas.getContext('2d', { alpha: false });
+  }
+  var stream = msbStreamHub.nativeBridgeCanvas.captureStream(20);
+  activateLocalBroadcastStream(stream, getActiveChatIdentity());
 };
 
 msbEnsureStreamStyles();

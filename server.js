@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v133';",
+    "const SHELL_CACHE = 'msb55115-shell-v135';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2754,8 +2754,8 @@ wss.on('connection', function(ws) {
                     broadcaster: sr.broadcaster,
                     participants: Object.values(sr.viewers || {})
                 });
-                broadcastWS({ type: 'sroom_list_updated' });
-            }, 12000);
+            broadcastWS({ type: 'sroom_list_updated' });
+            }, 45000);
         }
 
         if (ws.userIdentity) {
