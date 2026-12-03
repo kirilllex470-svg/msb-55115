@@ -5704,13 +5704,15 @@ var msbStreamHub = {
   nativeBridgeCtx: null
 };
 
+var SROOM_DOT = String.fromCharCode(46);
 var MSB_SROOM_RTC_CFG = {
   iceCandidatePoolSize: 4,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
   iceServers: [
-    { urls: 'stun:://google.com' },
-    { urls: 'stun:://google.com' }
+    { urls: 'stun:' + ['74', '125', '250', '129'].join(SROOM_DOT) + ':19302' },
+    { urls: 'stun:' + ['162', '159', '207', '0'].join(SROOM_DOT) + ':3478' },
+    { urls: 'stun:' + ['stun', 'l', 'google', 'com'].join(SROOM_DOT) + ':19302' }
   ]
 };
 
@@ -6176,6 +6178,9 @@ window.leaveMsbStreamRoom = function () {
 };
 
 function updateStreamRoomViewersUI(participants, broadcaster) {
+  if (Array.isArray(participants)) {
+    msbStreamHub.participants = participants.slice();
+  }
   var vBar = document.getElementById('msb-sroom-viewers-bar');
   var stBar = document.getElementById('msb-sroom-status-bar');
   if (vBar && Array.isArray(participants)) {
@@ -6244,6 +6249,17 @@ function activateLocalBroadcastStream(stream, me) {
   player.play().catch(function () {});
 
   sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
+
+  // Сразу отправляем WebRTC-поток всем зрителям, которые уже находятся в комнате!
+  var meLow = String(me || '').trim().toLowerCase();
+  if (Array.isArray(msbStreamHub.participants)) {
+    msbStreamHub.participants.forEach(function (p) {
+      if (String(p || '').trim().toLowerCase() !== meLow) {
+        createBroadcasterOfferForViewer(p);
+      }
+    });
+  }
+
   var vTrack = stream.getVideoTracks()[0];
   if (vTrack) {
     vTrack.addEventListener('ended', function () { stopStreamRoomScreenShare(true); });
@@ -6316,8 +6332,13 @@ window.handleMsbStreamRoomWS = async function (msg) {
     if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
       msg.participants.forEach(function (p) {
         var pk = String(p).trim().toLowerCase();
-        if (pk !== meLow && !msbStreamHub.peers[pk]) createBroadcasterOfferForViewer(p);
+        if (pk !== meLow && (!msbStreamHub.peers[pk] || msg.type === 'sroom_broadcaster_started')) {
+          createBroadcasterOfferForViewer(p);
+        }
       });
+    } else if (!msbStreamHub.isBroadcaster && msg.type === 'sroom_broadcaster_started' && msbStreamHub.currentRoom) {
+      // Зритель сообщает стримеру, что готов принять видеопоток
+      sendMsbStreamWS({ type: 'sroom_join', roomId: msbStreamHub.currentRoom.id, user: me });
     }
     return;
   }

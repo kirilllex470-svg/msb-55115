@@ -575,7 +575,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v135';",
+    "const SHELL_CACHE = 'msb55115-shell-v137';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2895,12 +2895,15 @@ wss.on('connection', function(ws) {
                 }
 
                 if (msg.type === 'sroom_start_broadcast') {
+                    ws.activeStreamRoomId = r.id;
+                    if (!r.viewers) r.viewers = {};
+                    r.viewers[uKey] = uClean;
                     r.broadcaster = uClean;
                     broadcastToStreamRoom(r.id, {
                         type: 'sroom_broadcaster_started',
                         roomId: r.id,
                         broadcaster: uClean,
-                        participants: Object.values(r.viewers || {})
+                        participants: Object.values(r.viewers)
                     });
                     broadcastWS({ type: 'sroom_list_updated' });
                     return;
