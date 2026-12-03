@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v127';",
+    "const SHELL_CACHE = 'msb55115-shell-v129';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2800,7 +2800,7 @@ wss.on('connection', function(ws) {
                 r.lastBinaryFrame = message;
                 wss.clients.forEach(function(cl) {
                     if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id) {
-                        if (cl.bufferedAmount > 1048576) return;
+                        if (cl.bufferedAmount > 184320) return;
                         try { cl.send(message, { binary: true }); } catch (e) {}
                     }
                 });
@@ -2837,7 +2837,9 @@ wss.on('connection', function(ws) {
                         participants: Object.values(r.viewers),
                         messages: r.messages || []
                     }));
-                    if (r.lastFramePacket && r.broadcaster) {
+                    if (r.lastBinaryFrame && r.broadcaster) {
+                        try { ws.send(r.lastBinaryFrame, { binary: true }); } catch (e) {}
+                    } else if (r.lastFramePacket && r.broadcaster) {
                         try { ws.send(r.lastFramePacket); } catch (e) {}
                     }
                     broadcastToStreamRoom(r.id, {
