@@ -2128,13 +2128,11 @@ function showAlert(target, text, sender, notifId, isNew) {
     stopAlertVisuals();
 
     if (isNew || document.visibilityState === 'hidden') {
-        if (!window.MsbNative) {
+        if (!window.MsbNative || document.visibilityState === 'visible') {
             playSoundById(selectedSoundId, true);
         }
         sendLocalNotification(target, text, sender || ADMIN_NAME, notifId);
     }
-
-
 
     markAlertDismissedLocally(notifId, text, sender);
     if (ws && ws.readyState === WebSocket.OPEN) {

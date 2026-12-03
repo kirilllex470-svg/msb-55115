@@ -231,7 +231,8 @@ function readJSON(filePath, defaultVal) {
     return defaultVal;
 }
 
-let fcmAdmin = null;
+
+
 try {
     const admin = require('firebase-admin');
     const keyPath = fs.existsSync('/data/firebase-key.json')
@@ -862,23 +863,28 @@ const server = http.createServer(function(req, res) {
                         return t.token === data.token || String(t.callsign || '').trim().toLowerCase() !== callLow;
                     });
                 }
+                 const pubOrigin = (baseOrigin && baseOrigin.includes('amvera.tech'))
+                    ? baseOrigin
+                    : 'https://amvera.tech';
                 const idx = fcmTokens.findIndex(function(t) { return t.token === data.token; });
 
                 if (idx !== -1) {
-
                     fcmTokens[idx].user = data.user || 'ГОСТЬ';
                     fcmTokens[idx].callsign = data.callsign || '';
                     fcmTokens[idx].theme = themeName;
-                    if (baseOrigin) fcmTokens[idx].origin = baseOrigin;
+                    fcmTokens[idx].soundId = soundId;
+                    fcmTokens[idx].origin = pubOrigin;
                 } else {
                     fcmTokens.push({
                         user: data.user || 'ГОСТЬ',
                         callsign: data.callsign || '',
                         theme: themeName,
+                        soundId: soundId,
                         token: data.token,
-                        origin: baseOrigin
+                        origin: pubOrigin
                     });
                 }
+
                 writeJSON(FCM_FILE, fcmTokens);
             }
             return sendJsonCompressed(req, res, 200, { ok: true });
@@ -2327,10 +2333,9 @@ function sendChatBackgroundPushOnly(sender, target, text) {
             if (cLow && cLow === sLow) return;
 
             if (cLow === tLow || (!cLow && uLow === tLow)) {
-                const avatarUrl = item.origin
-                    ? (item.origin + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + notifId)
-                    : '';
-                const targetSound = (usersDB[cLow] && usersDB[cLow].soundId) ? usersDB[cLow].soundId : 'nice1';
+                const baseImgHost = item.origin || 'https://amvera.tech';
+                const avatarUrl = baseImgHost + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + notifId;
+                const targetSound = item.soundId || (usersDB[cLow] && usersDB[cLow].soundId) || 'nice1';
 
                 fcmAdmin.messaging().send({
                     token: item.token,
@@ -2602,11 +2607,11 @@ function broadcastAlert(sender, color, timeStr, target, text) {
             const matchCallsign = cLow && cLow === tLow;
             const matchUnit = isUnitTarget && uLow === tLow;
             if (target === 'ВСЕМ' || matchCallsign || matchUnit) {
-                const avatarUrl = item.origin
-                    ? (item.origin + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + Date.now())
-                    : undefined;
+                const baseImgHost = item.origin || 'https://amvera.tech';
+                const avatarUrl = baseImgHost + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + Date.now();
 
-                const targetSound = (usersDB[cLow] && usersDB[cLow].soundId) ? usersDB[cLow].soundId : 'alarm1';
+                const targetSound = item.soundId || (usersDB[cLow] && usersDB[cLow].soundId) || 'alarm1';
+
                 fcmAdmin.messaging().send({
                     token: item.token,
                     data: {
