@@ -89,18 +89,15 @@ function getMessagesDiv() {
 }
 
 function getActiveChatIdentity() {
-    var cs = (typeof currentCallsign !== 'undefined' && currentCallsign)
-        ? currentCallsign
-        : (localStorage.getItem('journal_callsign') || localStorage.getItem('chat_username') || '');
-    cs = String(cs || '').trim();
-    var units = [
-        'шр', 'рота-1', 'рота-2', 'рота-3',
-        '222', 'обоз', 'разведка', 'мин.бат', 'связь', 'бпла', 'мед.пункт', 'огнеметка',
-        'школа-154', 'гость', 'просмотр'
-    ];
-    if (units.includes(cs.toLowerCase())) return null;
-    if (cs.toLowerCase() === 'админ') return 'муравей';
-    return cs || null;
+    if (typeof currentCallsign !== 'undefined' && currentCallsign) {
+        return currentCallsign;
+    }
+    if (typeof currentUser !== 'undefined' && currentUser) {
+        return currentUser;
+    }
+    return localStorage.getItem('journal_callsign') ||
+        localStorage.getItem('chat_username') ||
+        localStorage.getItem('journal_user') || null;
 }
 
 function makeDirectRoomId(u1, u2) {
@@ -204,8 +201,8 @@ function isSameDirectOrRoom(roomA, roomB) {
     return Boolean(baseA && baseB && baseA === baseB);
 }
 
+var activeUserTypers = {};
 var typingCleanupTimers = {};
-
 
 function getActiveTypersForRoom(roomId, partnerName) {
     var result = new Array();
@@ -251,69 +248,6 @@ function getActiveTypersForRoom(roomId, partnerName) {
     return result;
 }
 
-var RU_SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'нояб', 'дек'];
-
-function parseMsbRuDateTime(str) {
-    var m = String(str || '').trim().match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
-    if (!m) return null;
-    var day = parseInt(m[1], 10);
-    var month = parseInt(m[2], 10) - 1;
-    var year = parseInt(m[3], 10);
-    var hour = m[4] ? parseInt(m[4], 10) : 0;
-    var minute = m[5] ? parseInt(m[5], 10) : 0;
-    var dt = new Date(year, month, day, hour, minute, 0);
-    return isNaN(dt.getTime()) ? null : dt;
-}
-
-
-// Формат времени для списка друзей как в MAX: сегодня -> "14:25", вчера -> "вчера", позавчера/раньше -> "28 нояб"
-function formatFriendListTimeMax(rawStr) {
-    var s = String(rawStr || '').trim();
-    if (!s) return '';
-    var dt = parseMsbRuDateTime(s);
-    if (!dt || isNaN(dt.getTime())) {
-        var onlyTime = s.match(/(\d{2}:\d{2})/);
-        return onlyTime ? onlyTime[1] : s;
-    }
-    var now = new Date();
-    var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    var msgDayStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
-    var diffDays = Math.round((todayStart - msgDayStart) / 86400000);
-
-    var hh = String(dt.getHours()).padStart(2, '0');
-    var mm = String(dt.getMinutes()).padStart(2, '0');
-    if (diffDays <= 0) return hh + ':' + mm;
-    if (diffDays === 1) return 'вчера';
-    return dt.getDate() + ' ' + RU_SHORT_MONTHS[dt.getMonth()];
-}
-
-// Формат статуса "был(а)" в шапке чата как в MAX: минуты, сегодня в HH:MM, вчера, недавно (1-6 дней), давно (7+ дней)
-function formatPartnerLastSeenMax(rawStr) {
-    var s = String(rawStr || '').trim();
-    if (!s) return 'был(а) недавно';
-    var dt = parseMsbRuDateTime(s);
-    if (!dt || isNaN(dt.getTime())) return 'был(а) ' + s;
-
-    var now = new Date();
-    var diffMs = now.getTime() - dt.getTime();
-    var diffMin = Math.floor(diffMs / 60000);
-
-    if (diffMin < 1) return 'был(а) только что';
-    if (diffMin < 60) return 'был(а) ' + diffMin + ' мин. назад';
-
-    var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    var seenDayStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
-    var diffDays = Math.round((todayStart - seenDayStart) / 86400000);
-
-    var hh = String(dt.getHours()).padStart(2, '0');
-    var mm = String(dt.getMinutes()).padStart(2, '0');
-
-    if (diffDays <= 0) return 'был(а) сегодня в ' + hh + ':' + mm;
-    if (diffDays === 1) return 'был(а) недавно';
-    if (diffDays < 7) return 'был(а) недавно';
-    return 'был(а) давно';
-}
-
 function renderPartnerPresenceHeader(partnerOnline, partnerLastSeen, typingUsersList) {
     var stEl = document.getElementById('chat-status');
     if (!stEl || !currentRoomId) return;
@@ -341,7 +275,7 @@ function renderPartnerPresenceHeader(partnerOnline, partnerLastSeen, typingUsers
         nextColor = '#4ade80';
     } else {
         var seenText = partnerLastSeen || partnerLastSeenCache || '';
-        nextText = formatPartnerLastSeenMax(seenText);
+        nextText = seenText ? ('⚫ был(а): ' + seenText) : '⚫ не в сети';
         nextColor = '#94a3b8';
     }
 
@@ -351,57 +285,13 @@ function renderPartnerPresenceHeader(partnerOnline, partnerLastSeen, typingUsers
     stEl.classList.toggle('msb-typing-active', isTypingNow);
 }
 
-
-window.handlePresenceUpdateWS = function(msg) {
-    if (!msg || !msg.user) return;
-    var uLow = String(msg.user).trim().toLowerCase();
-    var isOnline = Boolean(msg.online);
-    var seenStr = msg.lastSeen || '';
-    var updated = false;
-
-    friendsList.forEach(function(f) {
-        if (!f.isGroup && String(f.name || '').trim().toLowerCase() === uLow) {
-            f.online = isOnline;
-            if (seenStr) f.lastSeen = seenStr;
-            updated = true;
-        }
-    });
-
-    if (typeof myMessengerFriends !== 'undefined' && Array.isArray(myMessengerFriends)) {
-        myMessengerFriends.forEach(function(f) {
-            if (!f.isGroup && String(f.name || '').trim().toLowerCase() === uLow) {
-                f.online = isOnline;
-                if (seenStr) f.lastSeen = seenStr;
-            }
-        });
-    }
-
-    lastFriendsRenderSig = '';
-    if (updated) {
-        renderFriends();
-        if (typeof populateTargetSelect === 'function') populateTargetSelect();
-    }
-
-    if (currentRoomId && !isCurrentGroup && currentPartner && currentPartner.trim().toLowerCase() === uLow) {
-        if (seenStr) partnerLastSeenCache = seenStr;
-        renderPartnerPresenceHeader(isOnline, partnerLastSeenCache, null);
-    }
-};
-
 window.handleIncomingTypingWS = function(msg) {
     if (!msg || !msg.user) return;
     var me = String(getActiveChatIdentity() || '').trim().toLowerCase();
     var senderLow = String(msg.user).trim().toLowerCase();
     if (!senderLow || senderLow === me) return;
 
-    friendsList.forEach(function(f) {
-        if (!f.isGroup && String(f.name || '').trim().toLowerCase() === senderLow) {
-            f.online = true;
-        }
-    });
-
     var roomKey = msg.room || makeDirectRoomId(me, msg.user);
-
     if (!activeRoomTypers[roomKey]) activeRoomTypers[roomKey] = {};
 
     if (typingCleanupTimers[senderLow]) {
@@ -453,9 +343,8 @@ function notifyServerTyping(isTyping) {
     var me = getActiveChatIdentity();
     if (!me || !currentRoomId) return;
     var now = Date.now();
-    if (isTyping && myLastTypingSentAt > 0 && (now - myLastTypingSentAt < 1200)) return;
+    if (isTyping && (now - myLastTypingSentAt < 1800)) return;
     myLastTypingSentAt = isTyping ? now : 0;
-
 
     var payload = {
         type: 'chat_typing',
@@ -469,7 +358,6 @@ function notifyServerTyping(isTyping) {
         try {
             ws.send(JSON.stringify(payload));
         } catch (e) {}
-        return;
     }
 
     fetch('/api/typing', {
@@ -485,18 +373,6 @@ window.handleIncomingChatWS = function(packet) {
     chatUser = getActiveChatIdentity();
     if (!chatUser) return;
 
-    if (packet.type === 'room_history' && packet.room && Array.isArray(packet.messages)) {
-        var rLow = String(packet.room).trim().toLowerCase();
-        if (currentRoomId && String(currentRoomId).trim().toLowerCase() === rLow) {
-            var mDivH = getMessagesDiv();
-            var modalH = document.getElementById('messenger-modal');
-            var isOpenH = modalH && modalH.style.display === 'flex';
-            if (mDivH) applyMessagesToDOM(mDivH, packet.messages, isOpenH);
-        }
-        return;
-    }
-
-
     if (packet.type === 'avatar_updated' && packet.user) {
         delete avatarLocalMem[String(packet.user).toLowerCase()];
         getCachedUserAvatar(packet.user, 'force_' + Date.now());
@@ -507,61 +383,18 @@ window.handleIncomingChatWS = function(packet) {
         try {
             var rawC = localStorage.getItem('msb_cache_room_' + packet.room);
             if (rawC) {
-                var arrC = JSON.parse(rawC).filter(function(m) {
-                    return m.id !== packet.messageId;
-                });
-                localStorage.setItem(
-                    'msb_cache_room_' + packet.room,
-                    JSON.stringify(arrC)
-                );
+                var arrC = JSON.parse(rawC).filter(function(m) { return m.id !== packet.messageId; });
+                localStorage.setItem('msb_cache_room_' + packet.room, JSON.stringify(arrC));
             }
         } catch (e) {}
         if (currentRoomId === packet.room) {
-            var selDel = '.message-row[data-msg-id="' + packet.messageId + '"]';
-            var rowDel = document.querySelector(selDel);
+            var rowDel = document.querySelector('.message-row[data-msg-id="' + packet.messageId + '"]');
             if (rowDel) rowDel.remove();
             renderedMsgIds.delete(packet.messageId);
         }
         loadFriendsAndRequests(true);
         return;
     }
-
-    if (packet.type === 'chat_msg_edited' && packet.room && packet.messageId) {
-        try {
-            var rawE = localStorage.getItem('msb_cache_room_' + packet.room);
-            if (rawE) {
-                var arrE = JSON.parse(rawE);
-                arrE.forEach(function(m) {
-                    if (m.id === packet.messageId) {
-                        m.text = packet.text;
-                        m.edited = true;
-                    }
-                });
-                localStorage.setItem(
-                    'msb_cache_room_' + packet.room,
-                    JSON.stringify(arrE)
-                );
-            }
-        } catch (e) {}
-        if (currentRoomId === packet.room) {
-            var selEd = '.message-row[data-msg-id="' + packet.messageId + '"]';
-            var rowEd = document.querySelector(selEd);
-            if (rowEd) {
-                rowEd.setAttribute('data-raw-text', String(packet.text || ''));
-                var txtEl = rowEd.querySelector('.msg-text');
-                if (txtEl) txtEl.innerHTML = renderMessageTextWithLiveEmojis(packet.text);
-
-                var timeEl = rowEd.querySelector('.msg-time');
-
-                if (timeEl && timeEl.textContent.indexOf('изм.') === -1) {
-                    var badge = '<span class="msg-edited-tag">(изм.)</span>';
-                    timeEl.insertAdjacentHTML('afterbegin', badge);
-                }
-            }
-        }
-        return;
-    }
-
 
     if (packet.type === 'chat_room_read' && packet.room) {
         if (currentRoomId === packet.room && String(packet.reader || '').toLowerCase() !== chatUser.toLowerCase()) {
@@ -578,28 +411,19 @@ window.handleIncomingChatWS = function(packet) {
         return;
     }
 
-     if (packet.type === 'chat_new_msg' && packet.room && packet.msg) {
+    if (packet.type === 'chat_new_msg' && packet.room && packet.msg) {
         var msg = packet.msg;
         if (msg.sender) {
-            var senderClean = String(msg.sender).trim().toLowerCase();
-            var isMsgFromMe = senderClean === chatUser.toLowerCase();
-            friendsList.forEach(function(f) {
-                if (!f.isGroup && String(f.name || '').trim().toLowerCase() === senderClean) {
-                    f.online = true;
-                }
-            });
             delete activeUserTypers[msg.sender];
-
             Object.keys(activeRoomTypers).forEach(function(rk) {
                 if (activeRoomTypers[rk][msg.sender]) delete activeRoomTypers[rk][msg.sender];
             });
             lastFriendsRenderSig = '';
             renderFriends();
-            if (!isMsgFromMe && currentRoomId && isSameDirectOrRoom(currentRoomId, packet.room)) {
+            if (currentRoomId && isSameDirectOrRoom(currentRoomId, packet.room)) {
                 renderPartnerPresenceHeader(true, partnerLastSeenCache, null);
             }
         }
-
         try {
 
             var rawRoom = localStorage.getItem('msb_cache_room_' + packet.room);
@@ -632,31 +456,15 @@ window.handleIncomingChatWS = function(packet) {
                 }
             }
         }
-
-        // Если открыт другой чат на активном экране — даём только мягкий звук (сам пуш в шторку пришлёт сервер 1 раз!)
-        var isFromOther = String(msg.sender || '').trim().toLowerCase() !== chatUser.toLowerCase();
-        var isWatchingThisChat = isModalOpen && (currentRoomId === packet.room) && (document.visibilityState === 'visible');
-        if (isFromOther && !isWatchingThisChat && document.visibilityState === 'visible') {
-            if (typeof playSoundById === 'function' && !window.MsbNative) {
-                playSoundById('nice1', true);
-            }
-        }
-
-
         loadFriendsAndRequests(true);
     }
 };
-
 function ensureCleanMessengerTopbar() {
     var modal = document.getElementById('messenger-modal');
     if (!modal) return;
 
     Array.from(modal.children).forEach(function(child) {
-        if (child.classList.contains('msg-ticker-wrap')) {
-            child.style.display = 'none';
-            return;
-        }
-        if (child.id === 'app-screen' || child.classList.contains('msb-clean-topbar')) {
+        if (child.id === 'app-screen' || child.classList.contains('msb-clean-topbar') || child.classList.contains('msg-ticker-wrap')) {
             return;
         }
         var txt = child.textContent || '';
@@ -664,7 +472,6 @@ function ensureCleanMessengerTopbar() {
             child.style.display = 'none';
         }
     });
-
 
     if (document.getElementById('msb-unified-topbar')) return;
 
@@ -676,435 +483,42 @@ function ensureCleanMessengerTopbar() {
     var topbar = document.createElement('div');
     topbar.id = 'msb-unified-topbar';
     topbar.className = 'msb-clean-topbar';
-    topbar.innerHTML = [
-        '<button type="button" id="msb-top-back-btn" class="msb-unified-back-btn" onclick="handleUnifiedMessengerBack()">',
-        '<span class="back-arrow-icon">‹</span><span>‹</span>',
-        '</button>',
-        '<button type="button" id="msb-top-update-btn" class="msb-top-update-btn" style="display:none;" onclick="applyPendingInterfaceUpdate()" title="Обновите интерфейс МСБ-55115">',
-        '<span class="msb-upd-triangle">⚠️</span>',
-        '<span id="msb-top-update-count" class="msb-upd-badge">1</span>',
-        '</button>',
-        '<div id="msb-top-partner-bar" class="msb-top-partner-bar" style="display:none;"></div>',
-        '<div id="msb-my-profile-pill" class="msb-owner-cutout-wrap" onclick="openAvatarInViewer(document.getElementById(\'my-avatar\'), chatUser)" title="Нажмите для увеличения фото">',
-        '<div id="my-avatar" class="avatar msb-owner-big-avatar">МС</div>',
-        '</div>'
-    ].join('');
-
+    topbar.innerHTML =
+        '<button type="button" class="msb-unified-back-btn" onclick="handleUnifiedMessengerBack()">' +
+            '<span class="back-arrow-icon">‹</span>' +
+            '<span>Назад</span>' +
+        '</button>' +
+        '<div class="msb-profile-pill">' +
+            '<div id="my-avatar" class="avatar msb-top-avatar" onclick="openAvatarInViewer(this, chatUser)">МС</div>' +
+            '<div class="msb-profile-meta">' +
+                '<span id="msg-my-name" class="msb-profile-callsign">Боец</span>' +
+                '<label for="msb-top-avatar-file" class="msb-avatar-edit-link">📷 Сменить аватарку</label>' +
+                '<input type="file" id="msb-top-avatar-file" accept="image/*" style="display:none;" onchange="uploadMyAvatar(this)">' +
+            '</div>' +
+        '</div>';
 
     modal.insertBefore(topbar, modal.firstChild);
-    mountChatHeaderIntoTopbar();
-    if (typeof window.syncTopUpdateBadgeUI === 'function') window.syncTopUpdateBadgeUI();
-    updateTopBackButtonVisibility();
-
-
 }
-
-
-
-function openUserProfileModal() {
-    chatUser = getActiveChatIdentity();
-    if (!chatUser) return;
-    var modal = document.getElementById('msb-user-profile-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'msb-user-profile-modal';
-        modal.className = 'custom-modal-overlay';
-        modal.style.zIndex = '220000';
-        modal.innerHTML = [
-            '<div class="login-box msb-themed-card" style="max-width:350px;">',
-            '<h3 class="msb-themed-title">👤 Профиль бойца</h3>',
-            '<div id="profile-modal-avatar" class="avatar msb-themed-avatar" ',
-            'style="width:76px;height:76px;border-radius:50%;margin:0 auto 10px;font-size:22px;" ',
-            'onclick="openAvatarInViewer(this, chatUser)"></div>',
-            '<div id="profile-modal-name" class="msb-themed-subname"></div>',
-            '<input type="file" id="my-avatar-input" accept="image/*" style="display:none;" onchange="uploadMyAvatar(this)">',
-            '<button type="button" class="msb-themed-btn" style="margin-bottom:10px;" ',
-            'onclick="var inp=document.getElementById(\'my-avatar-input\'); if(inp){ inp.value=\'\'; inp.click(); }">',
-            '📷 Поменять аватарку/фото',
-            '</button>',
-            '<button type="button" class="msb-themed-btn" style="margin-bottom:10px;" ',
-            'onclick="closeUserProfileModal(); openPinSetupModal();">',
-            '🔐 Установить 4-значный ПИН-код',
-            '</button>',
-            '<button type="button" id="msb-profile-dl-apk-btn" class="msb-themed-btn-alt" style="margin-bottom:10px;" ',
-            'onclick="downloadMsbApkDirect()">',
-            '📥 Скачать и установить APK',
-            '</button>',
-            '<button type="button" id="msb-admin-upload-apk-btn" class="msb-themed-btn" ',
-            'style="display:none; margin-bottom:10px; background:linear-gradient(135deg,#dc2626,#991b1b)!important; border-color:#f87171!important;" ',
-            'onclick="document.getElementById(\'msb-admin-apk-input\').click()">',
-            '📤 Загрузить APK файл для всех',
-            '</button>',
-            '<button type="button" id="msb-admin-clear-chats-btn" class="msb-themed-btn" ',
-            'style="display:none; margin-bottom:10px; background:linear-gradient(135deg,#991b1b,#450a0a)!important; border-color:#ef4444!important;" ',
-            'onclick="adminClearAllChatsEverywhere()">',
-            '🗑️ Очистить ВСЕ чаты у всех',
-            '</button>',
-            '<input type="file" id="msb-admin-apk-input" accept=".apk,application/vnd.android.package-archive" ',
-            'style="display:none;" onchange="adminUploadApkForAll(this)">',
-            '<div id="msb-admin-apk-status" style="display:none; font-size:12px; color:#facc15; font-weight:bold; margin-bottom:8px;"></div>',
-            '<div class="msb-vis-switch-row" style="margin-top:4px; margin-bottom:10px;">',
-            '<div class="msb-vis-switch-info">',
-            '<span class="msb-vis-title">👁️ Виден в «Кто в системе»</span>',
-            '<span id="msb-vis-sub" class="msb-vis-sub">Видно всем бойцам</span>',
-            '</div>',
-            '<label class="msb-toggle-switch">',
-            '<input type="checkbox" id="msb-profile-vis-chk" checked onchange="toggleMyDirectoryVisibility(this.checked)">',
-            '<span class="msb-toggle-slider"></span>',
-            '</label>',
-            '</div>',
-            '<button type="button" class="viewer-btn" onclick="closeUserProfileModal()">',
-            'Закрыть',
-            '</button>',
-            '</div>'
-        ].join('');
-
-
-        modal.onclick = function(e) {
-            if (e.target === modal) closeUserProfileModal();
-        };
-        document.body.appendChild(modal);
-    }
-
-    var isAdm = (typeof currentUser !== 'undefined' && typeof ADMIN_NAME !== 'undefined' && currentUser === ADMIN_NAME) ||
-                (String(chatUser).toLowerCase() === 'муравей');
-    var admBtn = document.getElementById('msb-admin-upload-apk-btn');
-    if (admBtn) admBtn.style.display = isAdm ? 'block' : 'none';
-    var clrBtn = document.getElementById('msb-admin-clear-chats-btn');
-    if (clrBtn) clrBtn.style.display = isAdm ? 'block' : 'none';
-
-
-    var visKey = 'msb_dir_visible_' + chatUser.toLowerCase();
-    var isVisLocal = localStorage.getItem(visKey) !== '0';
-    var visChk = document.getElementById('msb-profile-vis-chk');
-    var visSub = document.getElementById('msb-vis-sub');
-    if (visChk) visChk.checked = isVisLocal;
-    if (visSub) visSub.textContent = isVisLocal ? 'Видно всем бойцам' : 'Скрыто из общего списка';
-
-    document.getElementById('profile-modal-name').textContent = chatUser;
-    var avBox = document.getElementById('profile-modal-avatar');
-    renderAvatarElement(avBox, chatUser, getCachedUserAvatar(chatUser, ''));
-    modal.style.display = 'flex';
-}
-
-function toggleMyDirectoryVisibility(isVisible) {
-    chatUser = getActiveChatIdentity();
-    if (!chatUser) return;
-    localStorage.setItem('msb_dir_visible_' + chatUser.toLowerCase(), isVisible ? '1' : '0');
-    var visSub = document.getElementById('msb-vis-sub');
-    if (visSub) visSub.textContent = isVisible ? 'Видно всем бойцам' : 'Скрыто из общего списка';
-    fetch('/api/user/visibility', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: chatUser, visible: Boolean(isVisible) })
-    }).catch(function() {});
-}
-window.toggleMyDirectoryVisibility = toggleMyDirectoryVisibility;
-
-
-
-function openWorkNewWindow() {
-    closeUserProfileModal();
-    if (document.activeElement && typeof document.activeElement.blur === 'function') {
-
-        document.activeElement.blur();
-    }
-    toggleTgEmojiDrawer(false);
-    toggleMsbRadialToolbar(false);
-    var workModal = document.getElementById('msb-work-window-modal');
-
-    if (!workModal) {
-        workModal = document.createElement('div');
-        workModal.id = 'msb-work-window-modal';
-        workModal.className = 'msb-work-fullscreen-modal';
-        workModal.innerHTML = [
-            '<div class="msb-work-window-header">',
-            '<span style="font-weight:900; font-size:16px; color:#f8fafc;">📊 РАБОТА — МСБ-55115</span>',
-            '<button type="button" class="msb-work-close-btn" onclick="closeWorkNewWindow()">✖ Закрыть</button>',
-            '</div>',
-            '<div id="msb-work-window-body" class="msb-work-window-body"></div>'
-        ].join('');
-        document.body.appendChild(workModal);
-    }
-
-    var bodySlot = document.getElementById('msb-work-window-body');
-    var blocks = [
-        document.getElementById('input-panel'),
-        document.querySelector('.notifications-window'),
-        document.getElementById('journal-table-section'),
-        document.querySelector('.history-container')
-    ];
-
-    blocks.forEach(function(el) {
-        if (el) {
-            el.style.pointerEvents = 'auto';
-        }
-    });
-
-
-    blocks.forEach(function(el) {
-        if (el && el.parentElement !== bodySlot) {
-            el.style.maxWidth = '1400px';
-            el.style.margin = '0 auto 16px auto';
-            bodySlot.appendChild(el);
-        }
-    });
-
-    workModal.style.display = 'flex';
-}
-
-var msbOpenedWorkFromSpace = false;
-
-function closeWorkNewWindow() {
-    var workModal = document.getElementById('msb-work-window-modal');
-    if (workModal) workModal.style.display = 'none';
-    if (msbOpenedWorkFromSpace) {
-        msbOpenedWorkFromSpace = false;
-        openSystemDirectoryModal();
-    }
-}
-
-
-window.openWorkNewWindow = openWorkNewWindow;
-window.closeWorkNewWindow = closeWorkNewWindow;
-
-
-
-var msbOpenedProfileFromSpace = false;
-
-function closeUserProfileModal() {
-    var m = document.getElementById('msb-user-profile-modal');
-    if (m) m.style.display = 'none';
-    if (msbOpenedProfileFromSpace) {
-        msbOpenedProfileFromSpace = false;
-        openSystemDirectoryModal();
-    }
-}
-
-function landOnProfilePlanet() {
-    msbOpenedProfileFromSpace = true;
-    stopMatrixSymbolsRain();
-    var m = document.getElementById('msb-system-directory-modal');
-    if (m) m.style.display = 'none';
-    openUserProfileModal();
-}
-window.landOnProfilePlanet = landOnProfilePlanet;
-window.openUserProfileModal = openUserProfileModal;
-window.closeUserProfileModal = closeUserProfileModal;
-
-function adminClearAllChatsEverywhere() {
-    if (!confirm('⚠️ ВНИМАНИЕ! Удалить ВСЕ сообщения во всех личных чатах и комнатах у ВСЕХ пользователей безвозвратно?')) return;
-    if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-        try { ws.send(JSON.stringify({ type: 'clear_all_chats' })); } catch (e) {}
-    }
-    fetch('/api/admin/clear-all-chats', { method: 'POST' })
-        .then(function() {
-            try {
-                Object.keys(localStorage).forEach(function(k) {
-                    if (k.startsWith('msb_cache_room_') || k === 'msb_edge_q') {
-                        localStorage.removeItem(k);
-                    }
-                });
-            } catch (e) {}
-            if (typeof msbOutboxQueue !== 'undefined') msbOutboxQueue = new Array();
-            if (typeof renderedMsgIds !== 'undefined') renderedMsgIds.clear();
-            if (typeof lastMessagesCount !== 'undefined') lastMessagesCount = 0;
-            var mDiv = document.getElementById('messages');
-            if (mDiv) mDiv.innerHTML = '<div class="chat-placeholder">Все сообщения очищены администратором.</div>';
-            if (typeof loadFriendsAndRequests === 'function') loadFriendsAndRequests(true);
-            closeUserProfileModal();
-            alert('✅ Все сообщения и кэши чатов полностью очищены у всех пользователей!');
-        })
-        .catch(function() { alert('❌ Ошибка связи с сервером'); });
-}
-window.adminClearAllChatsEverywhere = adminClearAllChatsEverywhere;
-
-async function adminUploadApkForAll(inputEl) {
-    if (!inputEl || !inputEl.files || inputEl.files.length === 0) return;
-    var file = inputEl.files[0];
-    var statusEl = document.getElementById('msb-admin-apk-status');
-    var btnEl = document.getElementById('msb-admin-upload-apk-btn');
-
-    if (statusEl) {
-        statusEl.style.display = 'block';
-        statusEl.style.color = '#facc15';
-        statusEl.textContent = '⏳ Подготовка файла: ' + file.name + '...';
-    }
-    if (btnEl) btnEl.disabled = true;
-
-    try {
-        var chunkSize = 1024 * 1024;
-        var totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
-        var verCode = Math.floor(Date.now() / 1000);
-        var verName = '1.0.' + new Date().toLocaleDateString('ru-RU');
-
-        for (var idx = 0; idx < totalChunks; idx++) {
-            var start = idx * chunkSize;
-            var end = Math.min(file.size, start + chunkSize);
-            var chunkBlob = file.slice(start, end);
-
-            var pct = Math.round(((idx + 1) / totalChunks) * 100);
-            if (statusEl) {
-                statusEl.textContent = '📤 Загрузка APK на сервер: ' + pct + '% (' + (idx + 1) + '/' + totalChunks + ')';
-            }
-
-            var res = await fetch('/api/app/upload-apk-chunk', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/octet-stream',
-                    'x-update-secret': 'msb55115_ota_key',
-                    'x-chunk-index': String(idx),
-                    'x-total-chunks': String(totalChunks),
-                    'x-version-code': String(verCode),
-                    'x-version-name': encodeURIComponent(verName)
-                },
-                body: chunkBlob
-            });
-
-            if (!res.ok) {
-                throw new Error('Ошибка сервера: HTTP ' + res.status);
-            }
-        }
-
-        if (statusEl) {
-            statusEl.style.color = '#4ade80';
-            statusEl.textContent = '✅ APK успешно загружен для всех!';
-        }
-        alert('✅ Новый APK-файл успешно загружен на сервер и доступен для скачивания всем пользователям!');
-    } catch (err) {
-        if (statusEl) {
-            statusEl.style.color = '#ef4444';
-            statusEl.textContent = '❌ Ошибка: ' + (err && err.message ? err.message : 'сбой сети');
-        }
-        alert('❌ Не удалось загрузить APK: ' + (err && err.message ? err.message : 'ошибка связи'));
-    } finally {
-        inputEl.value = '';
-        if (btnEl) btnEl.disabled = false;
-    }
-}
-window.adminUploadApkForAll = adminUploadApkForAll;
-
-
-function mountChatHeaderIntoTopbar() {
-    var partnerBar = document.getElementById('msb-top-partner-bar');
-    var origHeader = document.querySelector('#messenger-modal .chat-header');
-    if (!partnerBar || !origHeader) return;
-
-    var pAv = document.getElementById('partner-avatar');
-    var uInfo = origHeader.querySelector('.user-info');
-    if (pAv && pAv.parentElement !== partnerBar) {
-        partnerBar.appendChild(pAv);
-    }
-    if (uInfo && uInfo.parentElement !== partnerBar) {
-        partnerBar.appendChild(uInfo);
-    }
-    origHeader.style.display = 'none';
-}
-
-function updateTopBackButtonVisibility() {
-    var topbar = document.getElementById('msb-unified-topbar');
-    var backBtn = document.getElementById('msb-top-back-btn');
-    var myProfilePill = document.getElementById('msb-my-profile-pill');
-    var partnerBar = document.getElementById('msb-top-partner-bar');
-    var sb = document.getElementById('app-sidebar');
-    if (!topbar) return;
-
-    mountChatHeaderIntoTopbar();
-
-    var isMobile = window.innerWidth <= 768;
-    var isChatActive = Boolean(currentRoomId) && (!isMobile || (sb && sb.classList.contains('hidden')));
-
-    // Стрелка возврата показывается наверху слева, когда открыт чат
-    if (backBtn) {
-        backBtn.style.display = isChatActive ? 'inline-flex' : 'none';
-    }
-    // В чате скрываем профиль бойца и показываем собеседника + аудио/видео/очистку.
-    // В списке друзей (где добавление в друзья) оставляем только профиль бойца!
-    if (myProfilePill) {
-        myProfilePill.style.display = isChatActive ? 'none' : 'flex';
-    }
-    if (partnerBar) {
-        partnerBar.style.display = isChatActive ? 'flex' : 'none';
-    }
-    if (sb) {
-        sb.classList.toggle('owner-av-hidden', isChatActive);
-    }
-
-    topbar.classList.toggle('has-back-btn', isChatActive);
-    topbar.classList.toggle('in-active-chat', isChatActive);
-}
-
-
 
 function handleUnifiedMessengerBack() {
-    if (typeof resetChatArea === 'function') {
-        resetChatArea();
-    }
     var sidebar = document.getElementById('app-sidebar');
-    if (sidebar) {
+    if (window.innerWidth <= 768 && sidebar && sidebar.classList.contains('hidden')) {
         sidebar.classList.remove('hidden');
+        return;
     }
-
-    updateTopBackButtonVisibility();
-    lastFriendsRenderSig = '';
-    loadFriendsAndRequests(true);
+    closeMessengerWindow();
 }
-
-
-window.updateTopBackButtonVisibility = updateTopBackButtonVisibility;
 window.handleUnifiedMessengerBack = handleUnifiedMessengerBack;
-
 
 function enqueueChatPayload(payload) {
     if (!payload.lid) {
         payload.lid = 'c_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-    }
-        if (!payload.blob && (!payload.type || payload.type === 'text' || payload.type === 'gif' || payload.type === 'contact') && payload.room) {
-
-        try {
-            var nowD = new Date();
-            var tStr = String(nowD.getDate()).padStart(2, '0') + '.' +
-                       String(nowD.getMonth() + 1).padStart(2, '0') + '.' +
-                       nowD.getFullYear() + ' ' +
-                       String(nowD.getHours()).padStart(2, '0') + ':' +
-                       String(nowD.getMinutes()).padStart(2, '0');
-            var rawCache = localStorage.getItem('msb_cache_room_' + payload.room);
-            var arrCache = rawCache ? JSON.parse(rawCache) : [];
-            arrCache.push({
-                id: payload.lid,
-                clientMsgId: payload.lid,
-                sender: payload.sender,
-                text: payload.text || '',
-                type: payload.type || 'text',
-                time: tStr,
-                timestamp: Date.now(),
-                quoteId: payload.quoteId || null,
-                quoteText: payload.quoteText || null,
-                quoteSender: payload.quoteSender || null
-            });
-            localStorage.setItem('msb_cache_room_' + payload.room, JSON.stringify(arrCache.slice(-80)));
-        } catch (e) {}
     }
     msbOutboxQueue.push(payload);
     saveTextOutboxToStorage();
     renderPendingBubbles();
     flushOutboxQueue();
 }
-
-function updatePendingBubbleProgress(lid, pct) {
-    var safePct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
-    var item = msbOutboxQueue.find(function(x) { return x && x.lid === lid; });
-    if (item) item._progress = safePct;
-
-    var row = document.querySelector('.msb-pending-row[data-lid="' + lid + '"]');
-    if (!row) return;
-
-    var timeEl = row.querySelector('.msb-pending-status');
-    var barFill = row.querySelector('.msb-upload-prog-fill');
-    if (timeEl) timeEl.textContent = '⏳ Отправка... ' + safePct + '%';
-    if (barFill) barFill.style.width = safePct + '%';
-}
-
 function renderPendingBubbles() {
     var mDiv = getMessagesDiv();
     if (!mDiv || !currentRoomId) return;
@@ -1129,13 +543,7 @@ function renderPendingBubbles() {
         var alreadyDelivered = mDiv.querySelector('.message-row[data-client-id="' + p.lid + '"]');
         if (alreadyDelivered) return;
 
-        var pct = typeof p._progress === 'number' ? p._progress : 0;
         var existing = mDiv.querySelector('.msb-pending-row[data-lid="' + p.lid + '"]');
-        if (existing) {
-            updatePendingBubbleProgress(p.lid, pct);
-            return;
-        }
-
         var contentDesc = '';
         if (p.type === 'audio') {
             contentDesc = '🎙️ <b>Голосовое сообщение</b> (передача...)';
@@ -1147,46 +555,49 @@ function renderPendingBubbles() {
             contentDesc = escapeEdgeHtml(p.text || '');
         }
 
-        var row = document.createElement('div');
-        row.className = 'message-row my-msg msb-pending-row';
-        row.setAttribute('data-lid', p.lid);
-        var quoteHTML = (p.quoteId && p.quoteText)
-            ? ('<div class="msg-quote-block"><div class="msg-quote-author">' + escapeEdgeHtml(p.quoteSender || 'Система') + '</div>' + escapeEdgeHtml(p.quoteText) + '</div>')
-            : '';
-
-        row.innerHTML =
-            '<div class="swipe-container">' +
-                '<div class="bubble" style="opacity:0.95; border:1px dashed #facc15 !important;">' +
-                    quoteHTML +
-                    '<div class="msg-text">' + contentDesc + '</div>' +
-                    '<div class="msb-upload-prog-track">' +
-                        '<div class="msb-upload-prog-fill" style="width:' + pct + '%;"></div>' +
+        if (!existing) {
+            var row = document.createElement('div');
+            row.className = 'message-row my-msg msb-pending-row';
+            row.setAttribute('data-lid', p.lid);
+            var quoteHTML = (p.quoteId && p.quoteText)
+                ? ('<div class="msg-quote-block"><div class="msg-quote-author">' + escapeEdgeHtml(p.quoteSender || 'Система') + '</div>' + escapeEdgeHtml(p.quoteText) + '</div>')
+                : '';
+            row.innerHTML =
+                '<div class="swipe-container">' +
+                    '<div class="bubble" style="opacity:0.9; border:1px dashed #facc15 !important;">' +
+                        quoteHTML +
+                        '<div class="msg-text">' + contentDesc + '</div>' +
+                        '<div class="msg-time" style="color:#facc15; font-weight:bold;">⏳ Отправка...</div>' +
                     '</div>' +
-                    '<div class="msg-time msb-pending-status" style="color:#facc15; font-weight:bold;">⏳ Отправка... ' + pct + '%</div>' +
-                '</div>' +
-            '</div>';
-        mDiv.appendChild(row);
-        added = true;
+                '</div>';
+            mDiv.appendChild(row);
+            added = true;
+        }
     });
 
     if (added) {
         mDiv.scrollTop = mDiv.scrollHeight;
     }
 }
+
 function flushOutboxQueue() {
     renderPendingBubbles();
-    if (msbOutboxQueue.length === 0) return;
+    if (msbIsFlushing || msbOutboxQueue.length === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-    var textItems = msbOutboxQueue.filter(function(it) {
-        return it && !it.blob && (!it.type || it.type === 'text' || it.type === 'gif' || it.type === 'contact');
-    });
+    var item = msbOutboxQueue.at(0);
+    if (!item) return;
 
+    msbIsFlushing = true;
+    var controller = new AbortController();
+    var isPlainText = (!item.blob && (!item.type || item.type === 'text' || item.type === 'gif'));
+    var timeoutMs = isPlainText ? 12000 : 85000;
+    var timer = setTimeout(function() { controller.abort(); }, timeoutMs);
 
-    textItems.forEach(function(item) {
-        if (item._inFlight && (Date.now() - item._inFlight < 15000)) return;
-        item._inFlight = Date.now();
-
-        var payloadObj = {
+    var fetchOpts = { method: 'POST', signal: controller.signal };
+    if (isPlainText) {
+        fetchOpts.headers = { 'Content-Type': 'application/json' };
+        fetchOpts.body = JSON.stringify({
             clientMsgId: item.lid,
             sender: item.sender,
             room: item.room,
@@ -1196,143 +607,54 @@ function flushOutboxQueue() {
             quoteText: item.quoteText || null,
             quoteSender: item.quoteSender || null,
             forwardedFrom: item.forwardedFrom || null
-        };
-
-        if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) {
-            if (typeof connectWS === 'function') connectWS(false);
-        }
-
-
-        var isShortText = (payloadObj.type === 'text') &&
-            !payloadObj.forwardedFrom &&
-            (payloadObj.text.length > 0 && payloadObj.text.length <= 500);
-
-        var controller = new AbortController();
-        var timer = setTimeout(function() { controller.abort(); }, 18000);
-
-        var reqPromise;
-        if (isShortText) {
-            var qs = '/api/fast-txt?c=' + encodeURIComponent(item.lid) +
-                '&s=' + encodeURIComponent(item.sender) +
-                '&r=' + encodeURIComponent(item.room) +
-                '&t=' + encodeURIComponent(item.text) +
-                (item.quoteId ? ('&qid=' + encodeURIComponent(item.quoteId) +
-                                 '&qt=' + encodeURIComponent(item.quoteText || '') +
-                                 '&qs=' + encodeURIComponent(item.quoteSender || '')) : '');
-            reqPromise = fetch(qs, {
-                method: 'GET',
-                cache: 'no-store',
-                keepalive: true,
-                signal: controller.signal
-            });
-        } else {
-            reqPromise = fetch('/api/send', {
-                method: 'POST',
-                keepalive: true,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payloadObj),
-                signal: controller.signal
-            });
-        }
-
-        reqPromise
-        .then(function(res) {
-            clearTimeout(timer);
-            if (!res.ok) throw new Error('HTTP');
-            return res.json().catch(function() { return { ok: true }; });
-        })
-        .then(function(respData) {
-            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
-            saveTextOutboxToStorage();
-            try {
-                var rC = localStorage.getItem('msb_cache_room_' + item.room);
-                if (rC) {
-                    var aC = JSON.parse(rC).filter(function(m) { return m.id !== item.lid; });
-                    localStorage.setItem('msb_cache_room_' + item.room, JSON.stringify(aC));
-                }
-            } catch (e) {}
-            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
-            if (tempEl) tempEl.remove();
-            var oldLocalRow = document.querySelector('.message-row[data-msg-id="' + item.lid + '"]');
-            if (oldLocalRow) oldLocalRow.remove();
-            renderedMsgIds.delete(item.lid);
-            if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
-                window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: respData.msg });
-            }
-            clearNetworkErrorBanner();
-        })
-
-        .catch(function() {
-            clearTimeout(timer);
-            item._inFlight = 0;
         });
-    });
-
-    if (msbIsFlushing) return;
-    var mediaItem = msbOutboxQueue.find(function(it) { return it && it.blob; });
-    if (!mediaItem) return;
-
-    msbIsFlushing = true;
-    updatePendingBubbleProgress(mediaItem.lid, 1);
-
-    var fd = new FormData();
-    fd.append('clientMsgId', mediaItem.lid);
-    fd.append('sender', mediaItem.sender);
-    fd.append('room', mediaItem.room);
-    fd.append('type', mediaItem.type || 'file');
-    fd.append('media', mediaItem.blob, mediaItem.fileName || ('media_' + Date.now()));
-    if (mediaItem.quoteId) {
-        fd.append('quoteId', mediaItem.quoteId);
-        fd.append('quoteText', mediaItem.quoteText || '');
-        fd.append('quoteSender', mediaItem.quoteSender || '');
+    } else {
+        var fd = new FormData();
+        fd.append('clientMsgId', item.lid);
+        fd.append('sender', item.sender);
+        fd.append('room', item.room);
+        fd.append('type', item.type || 'file');
+        if (item.blob) fd.append('media', item.blob, item.fileName || ('media_' + Date.now()));
+        if (item.quoteId) {
+            fd.append('quoteId', item.quoteId);
+            fd.append('quoteText', item.quoteText || '');
+            fd.append('quoteSender', item.quoteSender || '');
+        }
+        if (item.forwardedFrom) fd.append('forwardedFrom', item.forwardedFrom);
+        fetchOpts.body = fd;
     }
-    if (mediaItem.forwardedFrom) fd.append('forwardedFrom', mediaItem.forwardedFrom);
 
-    var mXhr = new XMLHttpRequest();
-    mXhr.timeout = 120000;
+    fetch('/api/send', fetchOpts)
+    .then(function(res) {
+        clearTimeout(timer);
+        if (!res.ok) throw new Error('Send error');
+        return res.json().catch(function() { return { ok: true }; });
+    })
+    .then(function(respData) {
+        msbOutboxQueue.shift();
+        saveTextOutboxToStorage();
+        var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
+        if (tempEl) tempEl.remove();
 
-    mXhr.upload.onprogress = function(ev) {
-        if (ev.lengthComputable && ev.total > 0) {
-            var pct = Math.min(99, Math.max(1, Math.round((ev.loaded / ev.total) * 99)));
-            updatePendingBubbleProgress(mediaItem.lid, pct);
-        }
-    };
-
-    mXhr.onload = function() {
-        if (mXhr.status >= 200 && mXhr.status < 300) {
-            updatePendingBubbleProgress(mediaItem.lid, 100);
-            var respData = { ok: true };
-            try { respData = JSON.parse(mXhr.responseText); } catch (e) {}
-
-            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== mediaItem.lid; });
-            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + mediaItem.lid + '"]');
-            if (tempEl) tempEl.remove();
-            if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
-                window.handleIncomingChatWS({ type: 'chat_new_msg', room: mediaItem.room, msg: respData.msg });
-            }
-            msbIsFlushing = false;
-            if (msbOutboxQueue.some(function(x) { return x && x.blob; })) setTimeout(flushOutboxQueue, 100);
+        if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
+            window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: respData.msg });
         } else {
-            msbIsFlushing = false;
-            updatePendingBubbleProgress(mediaItem.lid, 0);
+            fetchMessages();
         }
-    };
-
-    mXhr.onerror = mXhr.ontimeout = mXhr.onabort = function() {
+        clearNetworkErrorBanner();
         msbIsFlushing = false;
-        updatePendingBubbleProgress(mediaItem.lid, 0);
-    };
-
-    var baseOrig = window.API_ORIGIN || location.origin;
-    mXhr.open('POST', baseOrig + '/api/send', true);
-    mXhr.send(fd);
+        if (msbOutboxQueue.length > 0) setTimeout(flushOutboxQueue, 60);
+    })
+    .catch(function() {
+        clearTimeout(timer);
+        msbIsFlushing = false;
+        renderPendingBubbles();
+    });
 }
-
 
 function flushRetryQueue() {
     flushOutboxQueue();
 }
-
 function syncMessengerAuth() {
     ensureCleanMessengerTopbar();
     chatUser = getActiveChatIdentity();
@@ -1412,17 +734,14 @@ function openMessengerWindow(targetPartnerName) {
             });
             if (foundFriend) {
                 selectChat(foundFriend);
-                return;
             } else if (cleanName && cleanName.toLowerCase() !== chatUser.toLowerCase() && cleanName !== 'АДМИН') {
                 selectChat({ name: cleanName, isGroup: false, avatar: '', online: true });
-                return;
             }
         } catch (err) {}
     }
-    if (currentRoomId) fetchMessages();
+    fetchMessages();
     loadFriendsAndRequests(true);
 }
-
 window.openMessengerWindow = openMessengerWindow;
 
 function closeMessengerWindow() {
@@ -1432,8 +751,6 @@ function closeMessengerWindow() {
         try { media.pause(); } catch (e) {}
     });
 }
-
-
 window.closeMessengerWindow = closeMessengerWindow;
 function renderAvatarElement(el, name, avatarDataUrl) {
     if (!el) return;
@@ -1475,133 +792,32 @@ function uploadMyAvatar(inputEl) {
             ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 140, 140);
             var dataUrl = canvas.toDataURL('image/jpeg', 0.7);
             saveAvatarToLocalMem(chatUser, String(dataUrl.length), dataUrl);
-            renderAvatarElement(document.getElementById('my-avatar'), chatUser, dataUrl);
-            var profAv = document.getElementById('profile-modal-avatar');
-            if (profAv) renderAvatarElement(profAv, chatUser, dataUrl);
-            var legAv = document.getElementById('my-avatar-legacy');
-            if (legAv) renderAvatarElement(legAv, chatUser, dataUrl);
-
             fetch('/api/user/avatar', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ user: chatUser, avatar: dataUrl })
             }).then(function() {
+                renderAvatarElement(document.getElementById('my-avatar'), chatUser, dataUrl);
+                var legAv = document.getElementById('my-avatar-legacy');
+                if (legAv) renderAvatarElement(legAv, chatUser, dataUrl);
                 loadFriendsAndRequests(true);
-            }).catch(function() {});
+            });
         };
         img.src = e.target.result;
     };
     reader.readAsDataURL(file);
-    inputEl.value = '';
 }
 
 document.addEventListener('DOMContentLoaded', function() {
     ensureCleanMessengerTopbar();
     var tInput = document.getElementById('text-input');
     var fInput = document.getElementById('new-friend-name');
-    [fInput, document.getElementById('login-callsign'), document.getElementById('reg-callsign'), document.getElementById('mini-notif-input')].forEach(function(inp) {
-        if (!inp) return;
-        inp.setAttribute('lang', 'ru');
-        inp.setAttribute('autocapitalize', 'sentences');
-        inp.setAttribute('autocorrect', 'on');
-        inp.setAttribute('spellcheck', 'true');
-        inp.removeAttribute('autocomplete');
-        inp.removeAttribute('inputmode');
-    });
-
-    function bindVisualViewportForAndroidKeyboard() {
-        if (!window.visualViewport) return;
-        var vpRaf = null;
-        var lastVpH = window.visualViewport.height;
-
-        var updateVp = function() {
-            if (vpRaf) cancelAnimationFrame(vpRaf);
-            vpRaf = requestAnimationFrame(function() {
-                var modal = document.getElementById('messenger-modal');
-                if (!modal || modal.style.display !== 'flex') return;
-
-                // В APK сдвиг делает сам Android через WindowInsets, а в браузере — visualViewport
-                var isNativeApk = Boolean(window.MsbNative || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
-                if (!isNativeApk) {
-                    var vh = window.visualViewport.height;
-                    modal.style.height = vh + 'px';
-                    modal.style.maxHeight = vh + 'px';
-                    modal.style.top = Math.max(0, window.visualViewport.offsetTop || 0) + 'px';
-                }
-
-                if (window.visualViewport.height < lastVpH - 80) {
-                    var mBox = getMessagesDiv();
-                    if (mBox) mBox.scrollTop = mBox.scrollHeight;
-                }
-                lastVpH = window.visualViewport.height;
-            });
-        };
-        window.visualViewport.addEventListener('resize', updateVp);
-        window.visualViewport.addEventListener('scroll', updateVp);
-    }
-
-    bindVisualViewportForAndroidKeyboard();
-
-    if (tInput && tInput.tagName === 'INPUT') {
-        var ta = document.createElement('textarea');
-        ta.id = tInput.id;
-        ta.placeholder = tInput.placeholder || 'Написать сообщение...';
-        ta.disabled = tInput.disabled;
-        ta.rows = 1;
-        tInput.parentNode.replaceChild(ta, tInput);
-        tInput = ta;
-    }
-
     if (tInput) {
-        // Чистые атрибуты обычного текстового поля, чтобы над буквами ВСЕГДА была панель:
-        // буфер обмена, смайлики, микрофон и шестерёнка настроек
-        tInput.setAttribute('rows', '1');
-        tInput.setAttribute('lang', 'ru');
-        tInput.setAttribute('autocapitalize', 'sentences');
-        tInput.setAttribute('autocorrect', 'on');
-        tInput.setAttribute('spellcheck', 'true');
-        tInput.removeAttribute('autocomplete');
-        tInput.removeAttribute('inputmode');
-        tInput.removeAttribute('data-gramm');
-
-        var isImeComposing = false;
-        tInput.addEventListener('compositionstart', function() { isImeComposing = true; });
-        tInput.addEventListener('compositionend', function() {
-            isImeComposing = false;
-            syncTextareaHeight();
+        tInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') sendMessage();
         });
-
-        var taResizeRaf = null;
-        function syncTextareaHeight() {
-            if (tInput.value.length === 0) {
-                if (tInput.style.height !== '36px') tInput.style.height = '36px';
-                return;
-            }
-            if (taResizeRaf) return;
-            taResizeRaf = requestAnimationFrame(function() {
-                taResizeRaf = null;
-                var sh = tInput.scrollHeight;
-                var targetPx = Math.min(110, Math.max(36, sh));
-                if (Math.abs(tInput.clientHeight - targetPx) > 4) {
-                    tInput.style.height = targetPx + 'px';
-                }
-            });
-        }
-
-
-        tInput.addEventListener('keydown', function(e) {
-            var isMobileScreen = window.innerWidth <= 768 || ('ontouchstart' in window);
-            if (e.key === 'Enter' && !e.shiftKey && !isMobileScreen && !isImeComposing) {
-                e.preventDefault();
-                sendMessage();
-            }
-        });
-
         tInput.addEventListener('input', function() {
-            if (!isImeComposing) syncTextareaHeight();
-            syncSendOrMicButton();
             if (!currentRoomId) return;
-
             var hasVal = tInput.value.trim().length > 0;
             if (hasVal) {
                 notifyServerTyping(true);
@@ -1615,9 +831,6 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
-
-
-
     if (fInput) {
         fInput.addEventListener('keypress', function(e) {
             if (e.key === 'Enter') sendFriendRequest();
@@ -1630,14 +843,12 @@ document.addEventListener('DOMContentLoaded', function() {
     if (pAv && !currentPartner) renderAvatarElement(pAv, '', '');
 });
 function loadFriendsAndRequests(lightweight) {
-    var reqUser = getActiveChatIdentity();
-    if (!reqUser || isFetchingFriends) return;
-    chatUser = reqUser;
-    var reqKey = reqUser.toLowerCase();
+    chatUser = getActiveChatIdentity();
+    if (!chatUser || isFetchingFriends) return;
 
     if (friendsList.length === 0) {
         try {
-            var rawCachedFriends = localStorage.getItem('msb_cache_friends_' + reqKey);
+            var rawCachedFriends = localStorage.getItem('msb_cache_friends_' + chatUser);
             var cachedFriends = rawCachedFriends ? JSON.parse(rawCachedFriends) : new Array();
             if (Array.isArray(cachedFriends) && cachedFriends.length > 0) {
                 friendsList = cachedFriends;
@@ -1650,42 +861,50 @@ function loadFriendsAndRequests(lightweight) {
     }
 
     isFetchingFriends = true;
-    fetch('/api/messenger/sync?user=' + encodeURIComponent(reqUser) + '&t=' + Date.now(), { cache: 'no-store' })
+    fetch('/api/friends/get?noav=1&user=' + encodeURIComponent(chatUser) + '&t=' + Date.now())
         .then(function(res) { return res.json(); })
-        .then(function(payload) {
+        .then(function(data) {
             isFetchingFriends = false;
-            var currentNow = getActiveChatIdentity();
-            if (!currentNow || currentNow.toLowerCase() !== reqKey) return;
-            if (!payload || !Array.isArray(payload.friends)) return;
-
-            payload.friends.forEach(function(item) {
-                if (!item.isGroup) {
-                    item.avatar = getCachedUserAvatar(item.name, item.avatarHash || '');
-                }
-            });
-            friendsList = payload.friends;
-            try {
-                var slim = payload.friends.map(function(x) { return Object.assign({}, x, { avatar: '' }); });
-                localStorage.setItem('msb_cache_friends_' + reqKey, JSON.stringify(slim));
-            } catch (e) {}
-
-            if (typeof myMessengerFriends !== 'undefined') myMessengerFriends = payload.friends;
-            if (typeof populateTargetSelect === 'function') populateTargetSelect();
-            renderFriends();
-
-            if (Array.isArray(payload.requests)) {
-                friendRequests = payload.requests;
-                renderRequests();
+            if (Array.isArray(data)) {
+                data.forEach(function(item) {
+                    if (!item.isGroup) {
+                        item.avatar = getCachedUserAvatar(item.name, item.avatarHash || '');
+                    }
+                });
+                friendsList = data;
+                try {
+                    var slim = data.map(function(x) { return Object.assign({}, x, { avatar: '' }); });
+                    localStorage.setItem('msb_cache_friends_' + chatUser, JSON.stringify(slim));
+                } catch (e) {}
+                if (typeof myMessengerFriends !== 'undefined') myMessengerFriends = data;
+                if (typeof populateTargetSelect === 'function') populateTargetSelect();
+                renderFriends();
+                updateTotalUnreadBadge();
             }
-            if (!lightweight && payload.avatarHash) {
-                var avData = getCachedUserAvatar(reqUser, payload.avatarHash);
-                if (avData) renderAvatarElement(document.getElementById('my-avatar'), reqUser, avData);
-            }
-            if (document.getElementById('msb-system-directory-modal')) {
-                refreshMsbPopulationCounter();
-            }
-            updateTotalUnreadBadge();
         }).catch(function() { isFetchingFriends = false; });
+
+    fetch('/api/friends/requests?user=' + encodeURIComponent(chatUser) + '&t=' + Date.now())
+        .then(function(res) { return res.json(); })
+        .then(function(data) {
+            if (Array.isArray(data)) {
+                friendRequests = data;
+                renderRequests();
+                updateTotalUnreadBadge();
+            }
+        }).catch(function() {});
+
+    if (!lightweight) {
+        fetch('/api/user/me?noav=1&user=' + encodeURIComponent(chatUser) + '&t=' + Date.now())
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d && d.avatarHash) {
+                    var avData = getCachedUserAvatar(chatUser, d.avatarHash);
+                    if (avData) {
+                        renderAvatarElement(document.getElementById('my-avatar'), chatUser, avData);
+                    }
+                }
+            }).catch(function() {});
+    }
 }
 
 function renderRequests() {
@@ -1716,639 +935,12 @@ function renderRequests() {
         box.appendChild(item);
     });
 }
-function getFriendActivityScore(f) {
-    if (!f) return 0;
-    var rId = f.isGroup ? f.id : makeDirectRoomId(chatUser, f.name);
-    var isTyping = getActiveTypersForRoom(rId, f.isGroup ? '' : f.name).length > 0;
-    var isOnline = !f.isGroup && (Boolean(f.online) || isTyping);
-
-    var dtSeen = f.lastSeen ? parseMsbRuDateTime(f.lastSeen) : null;
-    var seenTs = (dtSeen && !isNaN(dtSeen.getTime())) ? dtSeen.getTime() : 0;
-
-    // Сортируем строго по тому, когда человек реально был в сети (lastSeen), а не по старым сообщениям
-    if (isOnline) return 30000000000000 + Date.now();
-    if (f.isGroup) return 20000000000000 + Number(f.lastIncomingTs || 0);
-    return seenTs;
-}
-
-
-
-function setupSidebarSearchAndDotsMenu() {
-    var sContainer = document.querySelector('#app-sidebar .search-container');
-    if (!sContainer || sContainer.getAttribute('data-dots-upgraded') === '1') return;
-
-    var fInput = document.getElementById('new-friend-name');
-    if (!fInput) return;
-
-    sContainer.setAttribute('data-dots-upgraded', '1');
-    sContainer.style.position = 'relative';
-
-    sContainer.querySelectorAll('.create-group-btn').forEach(function(b) {
-        b.style.display = 'none';
-    });
-
-    var sRow = fInput.closest('.search-row') || sContainer;
-    sRow.innerHTML = '';
-    sRow.className = 'search-row msb-friend-add-bar';
-
-    var capsule = document.createElement('div');
-    capsule.className = 'msb-friend-input-capsule';
-
-    fInput.placeholder = 'Добавить позывной для дружбы...';
-    fInput.className = 'msb-friend-capsule-input';
-
-    var insidePlusBtn = document.createElement('button');
-    insidePlusBtn.type = 'button';
-    insidePlusBtn.className = 'msb-friend-inside-plus';
-    insidePlusBtn.textContent = '+';
-    insidePlusBtn.title = 'Отправить заявку в друзья';
-    insidePlusBtn.onclick = function(e) {
-        e.stopPropagation();
-        sendFriendRequest();
-    };
-
-    capsule.appendChild(fInput);
-    capsule.appendChild(insidePlusBtn);
-
-    var dotsBtn = document.createElement('button');
-    dotsBtn.type = 'button';
-    dotsBtn.id = 'msb-sidebar-dots-btn';
-    dotsBtn.className = 'msb-sidebar-dots-btn';
-    dotsBtn.innerHTML = '⋮';
-    dotsBtn.title = 'Меню: Конференция, Группа, Кто в системе';
-    dotsBtn.onclick = function(e) {
-        e.stopPropagation();
-        var menu = document.getElementById('msb-sidebar-dots-menu');
-        if (menu) menu.classList.toggle('open');
-    };
-
-    sRow.appendChild(capsule);
-    sRow.appendChild(dotsBtn);
-
-    var menu = document.createElement('div');
-    menu.id = 'msb-sidebar-dots-menu';
-    menu.className = 'msb-sidebar-dots-menu';
-    menu.innerHTML = [
-        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openCreateGroupModal()">',
-        '  <span>👥</span><span>Создать конференцию</span>',
-        '</div>',
-        '<div class="msb-dots-item" onclick="closeSidebarDotsMenu(); openSystemDirectoryModal()">',
-        '  <span>🪐</span><span>Система МСБ-55115</span>',
-        '</div>'
-    ].join('');
-    sContainer.appendChild(menu);
-
-    document.addEventListener('click', function(ev) {
-        if (menu.classList.contains('open') && !menu.contains(ev.target) && ev.target !== dotsBtn) {
-            menu.classList.remove('open');
-        }
-    });
-}
-
-function closeSidebarDotsMenu() {
-    var menu = document.getElementById('msb-sidebar-dots-menu');
-    if (menu) menu.classList.remove('open');
-}
-
-var msbShipFlightTimer = null;
-var msbShipIsFlying = false;
-var msbMatrixCanvasRaf = null;
-var msbMatrixPaused = false;
-
-function closeSystemDirectoryModal() {
-    stopMatrixSymbolsRain();
-    msbShipIsFlying = false;
-    if (msbShipFlightTimer) {
-        clearTimeout(msbShipFlightTimer);
-        msbShipFlightTimer = null;
-    }
-    var m = document.getElementById('msb-system-directory-modal');
-    if (m) m.style.display = 'none';
-}
-
-var msbShipTrackRaf = null;
-
-function flyShipToPlanetAndOpen(planetWrapEl, onLandedCallback) {
-    if (msbShipIsFlying) return;
-    var stage = document.getElementById('msb-planets-cosmos-box');
-    var ship = document.getElementById('msb-cosmos-spaceship');
-    var statusBanner = document.getElementById('msb-ship-flight-banner');
-
-    if (!stage || !ship || !planetWrapEl) {
-        if (typeof onLandedCallback === 'function') onLandedCallback();
-        return;
-    }
-
-    msbShipIsFlying = true;
-    if (msbShipTrackRaf) {
-        cancelAnimationFrame(msbShipTrackRaf);
-        msbShipTrackRaf = null;
-    }
-
-    // Нацеливаемся именно на круглую сферу планеты, а не на подпись снизу
-    var targetSphere = planetWrapEl.querySelector('.msb-real-planet') || planetWrapEl;
-    var stageRect = stage.getBoundingClientRect();
-    var startX = stageRect.width * 0.5;
-    var startY = stageRect.height - 14;
-    var flightStartTs = performance.now();
-    var totalDurationMs = 5000;
-    var approachMs = 3500;
-
-    if (statusBanner) {
-        statusBanner.textContent = '🚀 Курс задан! Подлёт к планете...';
-        statusBanner.classList.add('show');
-    }
-
-    ship.style.transition = 'none';
-    ship.style.opacity = '1';
-    ship.classList.add('is-flying');
-
-    function trackPlanetFrame(nowTs) {
-        if (!msbShipIsFlying) return;
-        var elapsed = nowTs - flightStartTs;
-        var sRect = stage.getBoundingClientRect();
-        var pRect = targetSphere.getBoundingClientRect();
-
-        // Актуальный центр планеты в текущий кадр (с учётом её движения по кругу!)
-        var curTargetX = (pRect.left - sRect.left) + pRect.width / 2;
-        var curTargetY = (pRect.top - sRect.top) + pRect.height / 2;
-
-        if (elapsed <= approachMs) {
-            // Плавное сближение по дуге к верхней точке посадки над центром планеты
-            var t = Math.min(1, elapsed / approachMs);
-            var ease = 1 - Math.pow(1 - t, 2.4);
-            var hoverY = curTargetY - 14;
-            var curX = startX + (curTargetX - startX) * ease;
-            var curY = startY + (hoverY - startY) * ease;
-
-            var dx = curTargetX - curX;
-            var dy = hoverY - curY;
-            var rawAngle = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
-            var angleDeg = rawAngle * (1 - ease * 0.85);
-            var scaleVal = 1.15 - 0.32 * ease;
-
-            ship.style.left = curX + 'px';
-            ship.style.top = curY + 'px';
-            ship.style.transform = 'translate(-50%, -50%) rotate(' + angleDeg.toFixed(1) + 'deg) scale(' + scaleVal.toFixed(2) + ')';
-            ship.style.opacity = '1';
-        } else {
-            // Снижение и мягкая посадка прямо в центр движущейся сферы
-            if (statusBanner && statusBanner.textContent.indexOf('Посадка') === -1) {
-                statusBanner.textContent = '🛬 Снижение и посадка на поверхность...';
-            }
-            var landT = Math.min(1, (elapsed - approachMs) / (totalDurationMs - approachMs));
-            var landEase = 1 - Math.pow(1 - landT, 2);
-            var curY2 = (curTargetY - 14) + 14 * landEase;
-            var scaleVal2 = 0.83 - 0.58 * landEase;
-            var opVal = landT > 0.78 ? Math.max(0, 1 - (landT - 0.78) / 0.22) : 1;
-
-            ship.style.left = curTargetX + 'px';
-            ship.style.top = curY2 + 'px';
-            ship.style.transform = 'translate(-50%, -50%) rotate(0deg) scale(' + scaleVal2.toFixed(2) + ')';
-            ship.style.opacity = String(opVal.toFixed(2));
-        }
-
-        if (elapsed < totalDurationMs) {
-            msbShipTrackRaf = requestAnimationFrame(trackPlanetFrame);
-        }
-    }
-
-    msbShipTrackRaf = requestAnimationFrame(trackPlanetFrame);
-
-    if (msbShipFlightTimer) clearTimeout(msbShipFlightTimer);
-    msbShipFlightTimer = setTimeout(function() {
-        msbShipIsFlying = false;
-        if (msbShipTrackRaf) {
-            cancelAnimationFrame(msbShipTrackRaf);
-            msbShipTrackRaf = null;
-        }
-        ship.style.opacity = '0';
-        ship.classList.remove('is-flying');
-        if (statusBanner) statusBanner.classList.remove('show');
-        if (typeof onLandedCallback === 'function') onLandedCallback();
-    }, totalDurationMs);
-}
-
-
-function startMatrixSymbolsRain() {
-    stopMatrixSymbolsRain();
-    var canvas = document.getElementById('msb-matrix-canvas');
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d');
-    var parent = canvas.parentElement;
-    canvas.width = (parent && parent.clientWidth) ? parent.clientWidth : 420;
-    canvas.height = (parent && parent.clientHeight) ? parent.clientHeight : 360;
-
-    var chars = 'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩЭЮЯ0123456789МСБ55115XYZ@#$%&*+=-<>ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿ';
-    var fontSize = 14;
-    var columns = Math.max(10, Math.floor(canvas.width / fontSize));
-    var drops = [];
-    for (var i = 0; i < columns; i++) {
-        drops[i] = Math.floor(Math.random() * -30);
-    }
-
-    var lastFrame = 0;
-    function drawMatrix(ts) {
-        msbMatrixCanvasRaf = requestAnimationFrame(drawMatrix);
-        if (msbMatrixPaused) return;
-        if (ts - lastFrame < 48) return;
-        lastFrame = ts;
-
-        ctx.fillStyle = 'rgba(1, 8, 4, 0.14)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        ctx.font = 'bold ' + fontSize + 'px monospace';
-        for (var c = 0; c < drops.length; c++) {
-            var ch = chars.charAt(Math.floor(Math.random() * chars.length));
-            var x = c * fontSize;
-            var y = drops[c] * fontSize;
-            ctx.fillStyle = (Math.random() > 0.85) ? '#dcfce7' : '#22c55e';
-            ctx.fillText(ch, x, y);
-            if (y > canvas.height && Math.random() > 0.972) {
-                drops[c] = 0;
-            }
-            drops[c]++;
-        }
-    }
-    msbMatrixCanvasRaf = requestAnimationFrame(drawMatrix);
-}
-
-function stopMatrixSymbolsRain() {
-    if (msbMatrixCanvasRaf) {
-        cancelAnimationFrame(msbMatrixCanvasRaf);
-        msbMatrixCanvasRaf = null;
-    }
-}
-
-function toggleMatrixCreditsPause() {
-    var roll = document.getElementById('msb-matrix-credits-roll');
-    var badge = document.getElementById('msb-matrix-pause-badge');
-    var isCurrentlyPaused = roll && roll.style.animationPlayState === 'paused';
-    var nextPaused = !isCurrentlyPaused;
-    if (roll) roll.style.animationPlayState = nextPaused ? 'paused' : 'running';
-    if (badge) {
-        badge.textContent = nextPaused ? '⏸ ПАУЗА (нажмите, чтобы продолжить)' : '▶️ ИДЁТ ЭФИР (нажмите для паузы)';
-        badge.classList.toggle('is-paused', nextPaused);
-    }
-}
-
-window.toggleMatrixCreditsPause = toggleMatrixCreditsPause;
-function revealSystemDirectoryList() {
-    var spaceView = document.getElementById('msb-space-stage-view');
-    var infoView = document.getElementById('msb-space-info-view');
-    var listView = document.getElementById('msb-space-list-view');
-    if (spaceView) spaceView.style.display = 'none';
-    if (infoView) infoView.style.display = 'none';
-    if (listView) listView.style.display = 'flex';
-}
-
-function revealSpaceInfoPlanetView() {
-    var spaceView = document.getElementById('msb-space-stage-view');
-    var listView = document.getElementById('msb-space-list-view');
-    var infoView = document.getElementById('msb-space-info-view');
-    if (spaceView) spaceView.style.display = 'none';
-    if (listView) listView.style.display = 'none';
-    if (infoView) infoView.style.display = 'flex';
-
-    msbMatrixPaused = false;
-    var roll = document.getElementById('msb-matrix-credits-roll');
-    var badge = document.getElementById('msb-matrix-pause-badge');
-    if (roll) roll.style.animationPlayState = 'running';
-    if (badge) {
-        badge.textContent = '▶️ ИДЁТ ЭФИР (нажмите для паузы)';
-        badge.classList.remove('is-paused');
-    }
-
-    if (typeof updateBroadcastTicker === 'function') {
-        try { updateBroadcastTicker(); } catch (e) {}
-    }
-}
-
-function landOnWorkPlanet() {
-    msbOpenedWorkFromSpace = true;
-    closeSystemDirectoryModal();
-    if (typeof openWorkNewWindow === 'function') {
-        openWorkNewWindow();
-    }
-}
-window.landOnWorkPlanet = landOnWorkPlanet;
-
-function handleSpaceTopCloseBtn() {
-    var spaceView = document.getElementById('msb-space-stage-view');
-    if (spaceView && spaceView.style.display === 'none') {
-        backToSpacePlanetsView();
-        return;
-    }
-    closeSystemDirectoryModal();
-}
-window.handleSpaceTopCloseBtn = handleSpaceTopCloseBtn;
-
-function backToSpacePlanetsView() {
-    msbShipIsFlying = false;
-    if (msbShipFlightTimer) {
-        clearTimeout(msbShipFlightTimer);
-        msbShipFlightTimer = null;
-    }
-    var ship = document.getElementById('msb-cosmos-spaceship');
-    if (ship) {
-        ship.style.opacity = '0';
-        ship.classList.remove('is-flying');
-    }
-    var statusBanner = document.getElementById('msb-ship-flight-banner');
-    if (statusBanner) statusBanner.classList.remove('show');
-
-    var spaceView = document.getElementById('msb-space-stage-view');
-    var listView = document.getElementById('msb-space-list-view');
-    var infoView = document.getElementById('msb-space-info-view');
-    if (listView) listView.style.display = 'none';
-    if (infoView) infoView.style.display = 'none';
-    if (spaceView) spaceView.style.display = 'flex';
-    setTimeout(startMatrixSymbolsRain, 40);
-}
-window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
-
-var emptyPlanetToastTimer = null;
-function showEmptySectorPlanetToast(sectorTitle) {
-    var box = document.getElementById('msb-empty-planet-toast');
-    if (!box) return;
-    box.innerHTML = '🪐 <b>' + escapeEdgeHtml(sectorTitle || 'Неизведанная планета') + '</b><br>Здесь нет бригады и бойцов';
-    box.style.display = 'block';
-    box.classList.add('show');
-    if (emptyPlanetToastTimer) clearTimeout(emptyPlanetToastTimer);
-    emptyPlanetToastTimer = setTimeout(function() {
-        box.classList.remove('show');
-        setTimeout(function() {
-            if (!box.classList.contains('show')) box.style.display = 'none';
-        }, 250);
-    }, 4500);
-}
-window.showEmptySectorPlanetToast = showEmptySectorPlanetToast;
-
-function updateMsbPopulationBadge(countNum) {
-    var num = parseInt(countNum, 10);
-    if (isNaN(num)) return;
-    try { localStorage.setItem('msb_total_reg_count', String(num)); } catch (e) {}
-    var el = document.getElementById('msb-planet-total-count');
-    if (el) el.textContent = String(num);
-}
-
-function refreshMsbPopulationCounter() {
-    var u = getActiveChatIdentity() || '';
-    fetch('/api/users/directory?user=' + encodeURIComponent(u) + '&t=' + Date.now(), { cache: 'no-store' })
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (!data) return;
-            if (Array.isArray(data.users)) {
-                window._msbLastSystemUsers = data.users;
-                renderSystemDirectoryItems(data.users);
-            }
-            var total = (typeof data.totalRegistered === 'number')
-                ? data.totalRegistered
-                : (Array.isArray(data.users) ? data.users.length : 0);
-            updateMsbPopulationBadge(total);
-        })
-        .catch(function() {});
-}
-
-function openSystemDirectoryModal() {
-    chatUser = getActiveChatIdentity();
-    if (!chatUser) return;
-    var cachedCount = localStorage.getItem('msb_total_reg_count') || '…';
-    var modal = document.getElementById('msb-system-directory-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'msb-system-directory-modal';
-        modal.className = 'msb-space-overlay';
-
-        modal.innerHTML = [
-            '<canvas id="msb-matrix-canvas" class="msb-space-matrix-bg-canvas"></canvas>',
-            '<button type="button" class="msb-space-close-btn" onclick="handleSpaceTopCloseBtn()">✖ Закрыть</button>',
-
-            '<div id="msb-space-stage-view" class="msb-space-stage">',
-            '  <div class="msb-space-hint">Выберите планету для посадки корабля</div>',
-            '  <div id="msb-planets-cosmos-box" class="msb-planets-cosmos-box">',
-            '    <div class="msb-planet-orbit-item planet-left planet-profile-user" onclick="flyShipToPlanetAndOpen(this, landOnProfilePlanet)">',
-            '      <div class="msb-real-planet real-profile-sky">',
-            '        <span class="real-planet-tex"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '      <span class="msb-profile-planet-label">👤 Мой профиль</span>',
-            '    </div>',
-            '    <div class="msb-planet-orbit-item planet-right" onclick="flyShipToPlanetAndOpen(this, function(){ showEmptySectorPlanetToast(\'Дальняя планета\'); })">',
-            '      <div class="msb-real-planet real-saturn">',
-            '        <span class="real-planet-tex"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '    </div>',
-            '    <div class="msb-planet-orbit-item planet-info-msb" onclick="flyShipToPlanetAndOpen(this, revealSpaceInfoPlanetView)">',
-            '      <div class="msb-real-planet real-info-cyber"><span class="real-planet-tex"></span><span class="real-planet-shadow"></span></div>',
-            '      <span class="msb-info-planet-label">Информация МСБ-55115</span>',
-            '    </div>',
-            '    <div class="msb-planet-orbit-item planet-work-user" onclick="flyShipToPlanetAndOpen(this, landOnWorkPlanet)">',
-            '      <div class="msb-real-planet real-work-gold">',
-            '        <span class="real-planet-tex"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '      <span class="msb-work-planet-label">Работа</span>',
-            '    </div>',
-            '    <div class="msb-planet-orbit-item planet-stream-msb" onclick="flyShipToPlanetAndOpen(this, landOnStreamPlanet)">',
-            '      <div class="msb-real-planet real-stream-crimson">',
-            '        <span class="real-planet-tex"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '      </div>',
-            '      <span class="msb-stream-planet-label">🎥 Стрим</span>',
-            '    </div>',
-            '    <div class="msb-planet-main-wrap" onclick="flyShipToPlanetAndOpen(this, revealSystemDirectoryList)">',
-            '      <div class="msb-real-planet real-earth-msb">',
-            '        <span class="real-earth-surface"></span>',
-            '        <span class="real-earth-clouds"></span>',
-            '        <span class="real-earth-atmosphere"></span>',
-            '        <span class="real-planet-shadow"></span>',
-            '        <div class="msb-planet-inside-stat">',
-            '          <span class="msb-stat-caption">Нас уже:</span>',
-            '          <span id="msb-planet-total-count" class="msb-stat-number">' + cachedCount + '</span>',
-            '        </div>',
-            '      </div>',
-            '      <div class="msb-planet-label">МСБ-55115</div>',
-            '    </div>',
-            '    <div id="msb-cosmos-spaceship" class="msb-cosmos-spaceship" style="opacity:0;">',
-            '      <span class="msb-ship-body">🚀</span>',
-            '      <span class="msb-ship-flame"></span>',
-            '    </div>',
-            '  </div>',
-            '  <div id="msb-ship-flight-banner" class="msb-ship-flight-banner">🚀 Полёт к планете...</div>',
-            '  <div id="msb-empty-planet-toast" class="msb-empty-planet-toast" style="display:none;">Здесь нет бригады и бойцов</div>',
-            '</div>',
-
-            '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
-            '  </h3>',
-            '  <div class="msb-sys-search-wrap">',
-            '    <input type="text" id="msb-sys-dir-search" class="msb-sys-search-input" placeholder="🔍 Поиск по позывному или роте..." oninput="filterSystemDirectoryList()">',
-            '  </div>',
-            '  <div id="msb-sys-dir-list" class="modal-list" style="max-height:58vh;"></div>',
-            '</div>',
-
-            '<div id="msb-space-info-view" class="modal-box msb-themed-card msb-space-info-card" style="display:none;">',
-            '  <h3 class="msb-themed-title" style="gap:8px; margin-bottom:8px;">',
-            '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">📡 Информация МСБ-55115</span>',
-            '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
-            '  </h3>',
-            '  <div id="msb-matrix-pause-badge" class="msb-matrix-pause-badge" onclick="toggleMatrixCreditsPause()">▶️ ИДЁТ ЭФИР (нажмите для паузы)</div>',
-            '  <div class="msb-matrix-credits-viewport matrix-transparent-box" onclick="toggleMatrixCreditsPause()">',
-            '    <div id="msb-matrix-credits-roll" class="msb-matrix-credits-roll"></div>',
-            '  </div>',
-            '</div>'
-        ].join('');
-
-        document.body.appendChild(modal);
-    }
-
-    backToSpacePlanetsView();
-    var toastEl = document.getElementById('msb-empty-planet-toast');
-    if (toastEl) {
-        toastEl.classList.remove('show');
-        toastEl.style.display = 'none';
-    }
-    var listEl = document.getElementById('msb-sys-dir-list');
-    var searchInp = document.getElementById('msb-sys-dir-search');
-    if (searchInp) searchInp.value = '';
-    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
-    modal.style.display = 'flex';
-
-    refreshMsbPopulationCounter();
-}
-
-window.closeSystemDirectoryModal = closeSystemDirectoryModal;
-window.revealSystemDirectoryList = revealSystemDirectoryList;
-window.backToSpacePlanetsView = backToSpacePlanetsView;
-
-
-function filterSystemDirectoryList() {
-    var q = String((document.getElementById('msb-sys-dir-search') || {}).value || '').trim().toLowerCase();
-    var all = Array.isArray(window._msbLastSystemUsers) ? window._msbLastSystemUsers : [];
-    if (!q) return renderSystemDirectoryItems(all);
-    var filtered = all.filter(function(u) {
-        return String(u.username || '').toLowerCase().indexOf(q) !== -1 ||
-               String(u.unit || '').toLowerCase().indexOf(q) !== -1;
-    });
-    renderSystemDirectoryItems(filtered);
-}
-
-function renderSystemDirectoryItems(usersArr) {
-    var listEl = document.getElementById('msb-sys-dir-list');
-    if (!listEl) return;
-    listEl.innerHTML = '';
-    var meLow = String(chatUser || '').trim().toLowerCase();
-    var myFriendKeys = new Set(
-        (Array.isArray(friendsList) ? friendsList : [])
-            .filter(function(f) { return f && !f.isGroup; })
-            .map(function(f) { return String(f.name || '').trim().toLowerCase(); })
-    );
-
-    var sorted = usersArr.slice().sort(function(a, b) {
-        if (a.online !== b.online) return a.online ? -1 : 1;
-        return Number(b.lastSeenTs || 0) - Number(a.lastSeenTs || 0);
-    });
-
-    if (sorted.length === 0) {
-        listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Никого не найдено</div>';
-        return;
-    }
-
-    sorted.forEach(function(u) {
-        var uLow = String(u.username || '').trim().toLowerCase();
-        var isMe = (uLow === meLow);
-        var isFriend = myFriendKeys.has(uLow);
-        var safeName = String(u.username || '').replace(/'/g, "\\'");
-        var unitBadge = u.unit ? (' <span class="friend-unit-pill">' + escapeEdgeHtml(u.unit) + '</span>') : '';
-        var statusTxt = u.online ? '<span style="color:#4ade80;font-weight:700;">🟢 в сети</span>' : '<span style="color:#94a3b8;">⚫ не в сети</span>';
-
-        var actionBtn = '';
-        if (isMe) {
-            actionBtn = '<span style="font-size:12px;color:#facc15;font-weight:800;">Это вы</span>';
-        } else if (isFriend) {
-            actionBtn = '<button type="button" class="msb-dir-act-btn chat" onclick="document.getElementById(\'msb-system-directory-modal\').style.display=\'none\'; openMessengerWindow(\'' + safeName + '\')">💬 Чат</button>';
-        } else {
-            actionBtn = '<button type="button" class="msb-dir-act-btn add" onclick="sendFriendRequestDirect(\'' + safeName + '\', this)">➕ Друзья</button>';
-        }
-
-        var row = document.createElement('div');
-        row.className = 'modal-item';
-        row.style.cursor = 'default';
-        row.innerHTML =
-            '<div style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;">' +
-                '<div style="font-weight:700;font-size:15px;color:#f8fafc;">' + escapeEdgeHtml(u.username) + unitBadge + '</div>' +
-                '<div style="font-size:12px;">' + statusTxt + '</div>' +
-            '</div>' +
-            actionBtn;
-        listEl.appendChild(row);
-    });
-}
-
-function sendFriendRequestDirect(targetName, btnEl) {
-    chatUser = getActiveChatIdentity();
-    if (!chatUser || !targetName) return;
-    if (btnEl) {
-        btnEl.disabled = true;
-        btnEl.textContent = '⏳...';
-    }
-    fetch('/api/friends/request/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: chatUser, to: targetName })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-        if (d && d.success) {
-            if (btnEl) btnEl.textContent = '✅ Отправлено';
-            loadFriendsAndRequests(true);
-        } else {
-            if (btnEl) { btnEl.disabled = false; btnEl.textContent = '➕ Друзья'; }
-            alert('❌ ' + (d && d.message ? d.message : 'Ошибка'));
-        }
-    }).catch(function() {
-        if (btnEl) { btnEl.disabled = false; btnEl.textContent = '➕ Друзья'; }
-    });
-}
-
-window.closeSidebarDotsMenu = closeSidebarDotsMenu;
-window.openSystemDirectoryModal = openSystemDirectoryModal;
-window.filterSystemDirectoryList = filterSystemDirectoryList;
-window.sendFriendRequestDirect = sendFriendRequestDirect;
-
-function ensureContactsDirectoryBanner() {
-    setupSidebarSearchAndDotsMenu();
-    var box = document.getElementById('friends-box');
-    if (!box || !box.parentElement) return;
-    if (document.getElementById('msb-contacts-directory-title')) return;
-
-    var banner = document.createElement('div');
-    banner.id = 'msb-contacts-directory-title';
-    banner.className = 'msb-directory-header';
-    banner.innerHTML =
-        '<span class="msb-dir-line"></span>' +
-        '<span class="msb-dir-pill">📖 Мой справочник контактов</span>' +
-        '<span class="msb-dir-line"></span>';
-
-    box.parentElement.insertBefore(banner, box);
-}
-
 function renderFriends() {
     chatUser = getActiveChatIdentity();
     var box = document.getElementById('friends-box');
     if (!box || !chatUser) return;
-    ensureContactsDirectoryBanner();
 
-    var sortedFriends = friendsList.slice().sort(function(a, b) {
-        return getFriendActivityScore(b) - getFriendActivityScore(a);
-    });
-
-    var sig = String(currentRoomId || '') + '||' + sortedFriends.map(function(f) {
+    var sig = String(currentRoomId || '') + '||' + friendsList.map(function(f) {
         var rId = f.isGroup ? f.id : makeDirectRoomId(chatUser, f.name);
         var typersCount = getActiveTypersForRoom(rId, f.isGroup ? '' : f.name).length;
         return [
@@ -2358,7 +950,6 @@ function renderFriends() {
             typersCount,
             f.lastMessage || f.lastMsg || '',
             f.time || f.lastTime || '',
-            f.lastSeen || '',
             f.avatar ? f.avatar.length : 0
         ].join(':');
     }).join(';');
@@ -2367,13 +958,12 @@ function renderFriends() {
     lastFriendsRenderSig = sig;
 
     box.innerHTML = '';
-    if (sortedFriends.length === 0) {
+    if (friendsList.length === 0) {
         box.innerHTML = '<div style="padding:20px; text-align:center; color:#64748b; font-size:13px;">Список друзей пуст</div>';
         return;
     }
     var frag = document.createDocumentFragment();
-    sortedFriends.forEach(function(friend) {
-
+    friendsList.forEach(function(friend) {
         var activeId = friend.isGroup ? friend.id : makeDirectRoomId(chatUser, friend.name);
         var isActive = currentRoomId && currentRoomId === activeId;
         var item = document.createElement('div');
@@ -2381,36 +971,9 @@ function renderFriends() {
         item.onclick = function() { selectChat(friend); };
         var lastTextVal = friend.lastMessage || friend.lastMsg || '';
         var lastTimeVal = friend.time || friend.lastTime || '';
-        if (!lastTextVal || lastTextVal === 'Нет сообщений') {
-            if (!window._msbLastMsgMem) window._msbLastMsgMem = {};
-            var memHit = window._msbLastMsgMem[activeId];
-            if (!memHit) {
-                try {
-                    var locRaw = localStorage.getItem('msb_cache_room_' + activeId);
-                    var locArr = locRaw ? JSON.parse(locRaw) : [];
-                    if (locArr.length > 0) {
-                        var lm = locArr[locArr.length - 1];
-                        memHit = {
-                            txt: lm.type === 'audio' ? '🎙️ Голосовое' :
-                                 lm.type === 'video' ? '🎥 Кружок' :
-                                 lm.type === 'file' ? '📎 Файл' : (lm.text || ''),
-                            tm: lm.time || ''
-                        };
-                        window._msbLastMsgMem[activeId] = memHit;
-                    } else {
-                        window._msbLastMsgMem[activeId] = { empty: true };
-                    }
-                } catch (e) {}
-            }
-            if (memHit && !memHit.empty) {
-                lastTextVal = memHit.txt || lastTextVal;
-                lastTimeVal = memHit.tm || lastTimeVal;
-            }
-        }
-
-
         var hasUnread = (friend.unread > 0 && !isActive);
         var badgeHTML = hasUnread ? ('<div class="unread-badge">' + friend.unread + '</div>') : '';
+        var timeHTML = lastTimeVal ? ('<div class="friend-time-label">' + escapeEdgeHtml(lastTimeVal) + '</div>') : '';
         var unitTag = (!friend.isGroup && friend.unit) ? (' <span class="friend-unit-pill">' + escapeEdgeHtml(friend.unit) + '</span>') : '';
         var groupIcon = friend.isGroup ? '👥 ' : '';
         var displayName = groupIcon + escapeEdgeHtml(friend.name) + unitTag;
@@ -2422,46 +985,12 @@ function renderFriends() {
                 ? ('✍️ ' + escapeEdgeHtml(activeTypers.join(', ')) + ' набирает...')
                 : '✍️ набирает сообщение...';
             subLineHTML = '<div class="friend-typing-green">' + typingText + '</div>';
-        } else {
-            var previewMsg = lastTextVal || 'Нет сообщений';
+        } else if (lastTextVal) {
             var msgColorStyle = hasUnread ? ' style="color:#4ade80; font-weight:700;"' : '';
-            subLineHTML = '<div class="friend-last-msg"' + msgColorStyle + '>' + escapeEdgeHtml(previewMsg) + '</div>';
+            subLineHTML = '<div class="friend-last-msg"' + msgColorStyle + '>' + escapeEdgeHtml(lastTextVal) + '</div>';
         }
 
         var isOnline = !friend.isGroup && (Boolean(friend.online) || activeTypers.length > 0);
-
-        // Справа под звонками показываем по факту активность самого собеседника (независимо от ваших сообщений)
-        var timeHTML = '';
-        if (friend.isGroup) {
-            var grpTime = formatFriendListTimeMax(lastTimeVal);
-            timeHTML = grpTime ? ('<span class="friend-time-label">' + escapeEdgeHtml(grpTime) + '</span>') : '';
-        } else if (isOnline) {
-            timeHTML = '<span class="friend-time-label is-online-now">в сети</span>';
-        } else {
-            var dtSeen = (Number(friend.lastSeenTs || 0) > 0)
-                ? new Date(Number(friend.lastSeenTs))
-                : (friend.lastSeen ? parseMsbRuDateTime(friend.lastSeen) : null);
-            var partnerSeenLabel = '';
-            if (dtSeen && !isNaN(dtSeen.getTime())) {
-                var nowD = new Date();
-                var todayMidnight = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate()).getTime();
-                var seenMidnight = new Date(dtSeen.getFullYear(), dtSeen.getMonth(), dtSeen.getDate()).getTime();
-                var diffDays = Math.round((todayMidnight - seenMidnight) / 86400000);
-
-                if (diffDays <= 0) {
-                    partnerSeenLabel = String(dtSeen.getHours()).padStart(2, '0') + ':' + String(dtSeen.getMinutes()).padStart(2, '0');
-                } else if (diffDays === 1) {
-                    partnerSeenLabel = 'вчера';
-                } else if (diffDays < 7) {
-                    partnerSeenLabel = dtSeen.getDate() + ' ' + RU_SHORT_MONTHS[dtSeen.getMonth()];
-                } else {
-                    partnerSeenLabel = 'давно';
-                }
-            } else {
-                partnerSeenLabel = 'давно';
-            }
-            timeHTML = '<span class="friend-time-label">' + escapeEdgeHtml(partnerSeenLabel) + '</span>';
-        }
         var dotHTML = !friend.isGroup ? ('<span class="online-dot ' + (isOnline ? 'online' : 'offline') + '"></span>') : '';
         var avClass = 'avatar friend-list-avatar' + (isOnline ? ' friend-avatar-online' : '');
         var avInner = (friend.avatar ? ('<img src="' + friend.avatar + '" alt="av">') : escapeEdgeHtml(friend.name.substring(0, 2).toUpperCase())) + dotHTML;
@@ -2477,12 +1006,9 @@ function renderFriends() {
 
         var safeNameJs = String(friend.name || '').replace(/'/g, "\\'");
         var callBtnsHTML =
-            '<div class="friend-calls-row">' +
-                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Аудиозвонок\', \'' + safeNameJs + '\')" title="Аудиозвонок">📞</button>' +
-                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Видеозвонок\', \'' + safeNameJs + '\')" title="Видеозвонок">🎥</button>' +
-            '</div>';
+            '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Аудиозвонок\', \'' + safeNameJs + '\')" title="Аудиозвонок">📞</button>' +
+            '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Видеозвонок\', \'' + safeNameJs + '\')" title="Видеозвонок">🎥</button>';
         var delBtnHTML = '<button class="delete-friend-btn" onclick="deleteFriend(' + friendDataEscaped + ', event)">&times;</button>';
-
         item.innerHTML =
             '<div class="friend-info">' +
                 '<div class="' + avClass + '" onclick="event.stopPropagation(); openAvatarInViewer(this, \'' + safeNameJs + '\')">' + avInner + '</div>' +
@@ -2490,14 +1016,9 @@ function renderFriends() {
                     '<div class="friend-name">' + displayName + '</div>' +
                     subLineHTML +
                 '</div>' +
-            '</div>' +
-            '<div class="friend-right-col">' +
-                callBtnsHTML +
-                '<div class="friend-time-badge-row">' + timeHTML + badgeHTML + '</div>' +
-            '</div>' +
-            delBtnHTML;
+                '<div class="friend-status-box">' + timeHTML + badgeHTML + '</div>' +
+            '</div>' + callBtnsHTML + delBtnHTML;
         frag.appendChild(item);
-
     });
     box.appendChild(frag);
 }
@@ -2545,7 +1066,6 @@ function submitCreateGroup() {
 function deleteFriend(friendObj, event) {
     chatUser = getActiveChatIdentity();
     if (event) event.stopPropagation();
-    if (!chatUser) return;
     if (friendObj.isGroup) {
         if (!confirm('Покинуть и удалить конференцию "' + friendObj.name + '" у себя из списка?')) return;
         fetch('/api/groups/delete', {
@@ -2559,24 +1079,16 @@ function deleteFriend(friendObj, event) {
         return;
     }
     if (!confirm('Удалить ' + friendObj.name + ' из контактов?')) return;
-    var targetLow = String(friendObj.name || '').trim().toLowerCase();
-    friendsList = friendsList.filter(function(f) {
-        return f.isGroup || String(f.name || '').trim().toLowerCase() !== targetLow;
-    });
-    try {
-        var slim = friendsList.map(function(x) { return Object.assign({}, x, { avatar: '' }); });
-        localStorage.setItem('msb_cache_friends_' + chatUser.toLowerCase(), JSON.stringify(slim));
-    } catch (e) {}
-    lastFriendsRenderSig = '';
-    renderFriends();
-
-    if (!isCurrentGroup && currentPartner && currentPartner.toLowerCase() === targetLow) {
+    var cleanNames = friendsList.filter(function(f) {
+        return !f.isGroup && f.name.toLowerCase() !== friendObj.name.toLowerCase();
+    }).map(function(f) { return f.name; });
+    if (!isCurrentGroup && currentPartner && currentPartner.toLowerCase() === friendObj.name.toLowerCase()) {
         resetChatArea();
     }
-    fetch('/api/friends/remove', {
+    fetch('/api/friends/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: chatUser, target: friendObj.name })
+        body: JSON.stringify({ user: chatUser, friends: cleanNames })
     }).then(function() {
         loadFriendsAndRequests(true);
     });
@@ -2609,10 +1121,7 @@ function resetChatArea() {
     if (mDiv) {
         mDiv.innerHTML = '<div class="chat-placeholder">Выберите контакт или конференцию слева.</div>';
     }
-    ensureChatClearTrashBtn();
-    updateTopBackButtonVisibility();
 }
-
 function selectChat(itemObj) {
     chatUser = getActiveChatIdentity();
     if (msgFetchAbortCtrl) {
@@ -2623,22 +1132,20 @@ function selectChat(itemObj) {
 
     if (itemObj.isGroup) {
         currentPartner = itemObj.name;
-        currentRoomId = String(itemObj.id || '').trim().toLowerCase();
+        currentRoomId = itemObj.id;
         isCurrentGroup = true;
     } else {
         currentPartner = itemObj.name;
         isCurrentGroup = false;
         currentRoomId = makeDirectRoomId(chatUser, currentPartner);
     }
-
     document.getElementById('partner-display-name').textContent = currentPartner;
     var avUrl = itemObj.avatar || (!itemObj.isGroup ? getCachedUserAvatar(currentPartner, itemObj.avatarHash || '') : '');
     renderAvatarElement(document.getElementById('partner-avatar'), currentPartner, avUrl);
     partnerLastSeenCache = itemObj.lastSeen || '';
     renderPartnerPresenceHeader(Boolean(itemObj.online), partnerLastSeenCache, null);
-    ensureChatClearTrashBtn();
     syncMessengerWeakBanner(Boolean(window.msbIsWeakNetwork));
-    chatVisibleLimit = 45;
+
     lastMessagesCount = -1;
     renderedMsgIds.clear();
     cancelReply();
@@ -2653,7 +1160,6 @@ function selectChat(itemObj) {
         var sb = document.getElementById('app-sidebar');
         if (sb) sb.classList.add('hidden');
     }
-    updateTopBackButtonVisibility();
     var mDiv = getMessagesDiv();
     if (mDiv) mDiv.innerHTML = '';
 
@@ -2664,59 +1170,15 @@ function selectChat(itemObj) {
     updateTotalUnreadBadge();
     renderFriends();
 
-    requestAnimationFrame(function() {
-        renderPendingBubbles();
-        fetchMessages();
-        markChatAsRead(currentRoomId);
-    });
+    fetchMessages();
+    markChatAsRead(currentRoomId);
+    setTimeout(renderPendingBubbles, 30);
 }
-
-
 
 function closeChatMobile() {
-    resetChatArea();
     var sb = document.getElementById('app-sidebar');
     if (sb) sb.classList.remove('hidden');
-    updateTopBackButtonVisibility();
-    lastFriendsRenderSig = '';
-    loadFriendsAndRequests(true);
 }
-
-(function initChatLeftSwipeToFriends() {
-    var touchStartX = 0;
-    var touchStartY = 0;
-    var isLeftSwipeAllowed = false;
-
-    document.addEventListener('touchstart', function(e) {
-        if (window.innerWidth > 768) return;
-        var modal = document.getElementById('messenger-modal');
-        var sb = document.getElementById('app-sidebar');
-        if (!modal || modal.style.display !== 'flex') return;
-        if (!sb || !sb.classList.contains('hidden')) return;
-
-        var t = e.touches.item(0);
-        touchStartX = t.clientX;
-        touchStartY = t.clientY;
-        var isNearRightEdge = (window.innerWidth - touchStartX) <= 55;
-        var isOnBubble = e.target && e.target.closest && e.target.closest('.swipe-container');
-        isLeftSwipeAllowed = isNearRightEdge || !isOnBubble;
-    }, { passive: true });
-
-    document.addEventListener('touchend', function(e) {
-        if (!isLeftSwipeAllowed || window.innerWidth > 768) return;
-        isLeftSwipeAllowed = false;
-
-        var t = e.changedTouches.item(0);
-        var diffX = t.clientX - touchStartX;
-        var diffY = Math.abs(t.clientY - touchStartY);
-
-        if (diffX < -75 && diffY < 60) {
-            closeChatMobile();
-        }
-    }, { passive: true });
-})();
-
-
 
 function markChatAsRead(roomId) {
     chatUser = getActiveChatIdentity();
@@ -2732,9 +1194,6 @@ function markChatAsRead(roomId) {
     }).catch(function() {});
 }
 
-var editingMessageId = null;
-var lastKnownScrollH = 36;
-
 function sendMessage() {
     chatUser = getActiveChatIdentity();
     var textInput = document.getElementById('text-input');
@@ -2742,77 +1201,12 @@ function sendMessage() {
     var text = textInput.value.trim();
     if (text === '' || !chatUser || !currentRoomId) return;
 
-    if (editingMessageId) {
-        var editId = editingMessageId;
-        var editRoom = currentRoomId;
-        editingMessageId = null;
-        textInput.value = '';
-        textInput.style.height = '36px';
-        lastKnownScrollH = 36;
-        if (stopTypingDebounce) clearTimeout(stopTypingDebounce);
-        notifyServerTyping(false);
-        cancelReply();
-
-        // 1. Сразу обновляем сообщение на экране и в локальном кэше без ожидания сети
-        if (typeof window.handleIncomingChatWS === 'function') {
-            window.handleIncomingChatWS({
-                type: 'chat_msg_edited',
-                room: editRoom,
-                messageId: editId,
-                text: text
-            });
-        }
-
-        // 2. Дублируем по WebSocket для мгновенной доставки собеседнику
-        if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-            try {
-                ws.send(JSON.stringify({
-                    type: 'chat_edit_ws',
-                    room: editRoom,
-                    messageId: editId,
-                    sender: chatUser,
-                    text: text
-                }));
-            } catch (e) {}
-        }
-
-        // 3. Отправляем по HTTP с автоповтором при слабой сети
-        var sendEditHttp = function(attempt) {
-            fetch('/api/messages/edit', {
-                method: 'POST',
-                keepalive: true,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    room: editRoom,
-                    messageId: editId,
-                    sender: chatUser,
-                    text: text
-                })
-            }).then(function(r) {
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                loadFriendsAndRequests(true);
-            }).catch(function() {
-                if (attempt < 5) {
-                    setTimeout(function() { sendEditHttp(attempt + 1); }, 2500);
-                }
-            });
-        };
-        sendEditHttp(1);
-        return;
-    }
-
-
     var qId = quotedMessageId || null;
     var qTxt = quotedMessageText || null;
     var qSnd = quotedMessageSender || null;
 
     textInput.value = '';
-    textInput.style.height = '36px';
-    lastKnownScrollH = 36;
-    syncSendOrMicButton();
     if (stopTypingDebounce) clearTimeout(stopTypingDebounce);
-
-
     notifyServerTyping(false);
     cancelReply();
 
@@ -2827,661 +1221,99 @@ function sendMessage() {
     });
     textInput.focus();
 }
-var voiceRecTimer = null;
-var voiceRecStartTs = 0;
-var voiceRecDurationSec = 0;
-var voiceRecCanceled = false;
-
-function formatVoiceSec(sec) {
-    var total = Math.max(0, Math.round(Number(sec) || 0));
-    var m = Math.floor(total / 60);
-    var s = total % 60;
-    return m + ':' + String(s).padStart(2, '0');
-}
-
-var voiceRecPaused = false;
-var voiceRecAccMs = 0;
-var tgRecLockedOrPaused = false;
-
-function showInlineComposerRecordUI(show) {
-    var capsule = document.getElementById('tg-capsule-wrap');
-    var inputContainer = document.querySelector('#messenger-modal .input-container');
-    var sendBtn = document.getElementById('send-btn');
-    if (!capsule) return;
-
-    var inlineRec = document.getElementById('tg-inline-voice-timer');
-    if (!inlineRec) {
-        inlineRec = document.createElement('div');
-        inlineRec.id = 'tg-inline-voice-timer';
-        inlineRec.className = 'tg-inline-voice-timer';
-        inlineRec.innerHTML =
-            '<div class="tg-rec-left-time">' +
-                '<span id="tg-rec-live-dot" class="voice-rec-dot"></span>' +
-                '<span id="voice-rec-clock" class="voice-rec-clock">0:00</span>' +
-            '</div>' +
-            '<button type="button" id="tg-rec-center-cancel" class="tg-rec-center-cancel">✖</button>';
-        capsule.insertBefore(inlineRec, sendBtn || null);
-
-        document.getElementById('tg-rec-center-cancel').onclick = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            cancelActiveMediaRecording();
-        };
-    }
-
-    var pauseDock = document.getElementById('tg-above-send-dock');
-    if (!pauseDock && inputContainer) {
-        inputContainer.style.position = 'relative';
-        pauseDock = document.createElement('div');
-        pauseDock.id = 'tg-above-send-dock';
-        pauseDock.className = 'tg-above-send-dock';
-        pauseDock.innerHTML =
-            '<button type="button" id="tg-above-pause-btn" class="tg-above-pause-btn">⏸</button>';
-        inputContainer.appendChild(pauseDock);
-
-        document.getElementById('tg-above-pause-btn').onclick = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            toggleActiveRecordingPause();
-        };
-    }
-
-    var camDock = document.getElementById('tg-above-cam-dock');
-    if (!camDock && inputContainer) {
-        inputContainer.style.position = 'relative';
-        camDock = document.createElement('div');
-        camDock.id = 'tg-above-cam-dock';
-        camDock.className = 'tg-above-cam-dock';
-        camDock.innerHTML =
-            '<button type="button" id="tg-above-cam-btn" class="tg-above-cam-btn">🔄</button>';
-        inputContainer.appendChild(camDock);
-
-        document.getElementById('tg-above-cam-btn').onclick = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            switchRoundCameraLive();
-        };
-    }
-
-    var isVideoModeNow = Boolean(
-        show && (
-            (videoRecorder && videoRecorder.state !== 'inactive') ||
-            (document.getElementById('msb-round-stage') &&
-             document.getElementById('msb-round-stage').style.display === 'block')
-        )
-    );
-
-    capsule.classList.toggle('is-recording-now', Boolean(show));
-    inlineRec.style.display = show ? 'flex' : 'none';
-    if (pauseDock) {
-        pauseDock.style.display = show ? 'flex' : 'none';
-    }
-    if (camDock) {
-        camDock.style.display = isVideoModeNow ? 'flex' : 'none';
-    }
-
-    if (show) {
-        var tInput = document.getElementById('text-input');
-        if (tInput) tInput.blur();
-    } else {
-        tgRecLockedOrPaused = false;
-        voiceRecPaused = false;
-        voiceRecAccMs = 0;
-        var pBtn = document.getElementById('tg-above-pause-btn');
-        if (pBtn) {
-            pBtn.textContent = '⏸';
-            pBtn.classList.remove('is-paused');
-        }
-        var dot = document.getElementById('tg-rec-live-dot');
-        if (dot) dot.classList.remove('paused');
-    }
-}
-
-function finishAndSendActiveRecording() {
-    window.__msbHoldFingerDown = false;
-    tgRecLockedOrPaused = false;
-    if (audioRecorder && audioRecorder.state !== 'inactive') {
-        toggleVoiceRecord();
-    }
-    if (videoRecorder && videoRecorder.state !== 'inactive') {
-        toggleVideoRecord();
-    }
-    showInlineComposerRecordUI(false);
-    syncSendOrMicButton(true);
-}
-
-function showVoiceRecordBar(show) {
-    showInlineComposerRecordUI(show);
-}
-
-function cancelActiveMediaRecording() {
-    window.__msbHoldFingerDown = false;
-    tgRecLockedOrPaused = false;
-    if (audioRecorder && audioRecorder.state !== 'inactive') {
-        cancelVoiceRecord();
-    }
-    if (videoRecorder && videoRecorder.state !== 'inactive') {
-        discardRoundRecording();
-    }
-    showInlineComposerRecordUI(false);
-    syncSendOrMicButton(true);
-}
-
-function toggleActiveRecordingPause() {
-    var pBtn = document.getElementById('tg-above-pause-btn');
-    var dot = document.getElementById('tg-rec-live-dot');
-    tgRecLockedOrPaused = true;
-
-    if (audioRecorder && audioRecorder.state !== 'inactive') {
-        if (audioRecorder.state === 'recording') {
-            try { audioRecorder.pause(); } catch (e) {}
-            voiceRecAccMs += (Date.now() - voiceRecStartTs);
-            voiceRecPaused = true;
-            if (pBtn) { pBtn.textContent = '▶️'; pBtn.classList.add('is-paused'); }
-            if (dot) dot.classList.add('paused');
-        } else if (audioRecorder.state === 'paused') {
-            try { audioRecorder.resume(); } catch (e) {}
-            voiceRecStartTs = Date.now();
-            voiceRecPaused = false;
-            if (pBtn) { pBtn.textContent = '⏸'; pBtn.classList.remove('is-paused'); }
-            if (dot) dot.classList.remove('paused');
-        }
-        syncSendOrMicButton();
-        return;
-    }
-
-    if (videoRecorder && videoRecorder.state !== 'inactive') {
-        toggleRoundPausePlay();
-        var isVidPaused = roundRecPaused;
-        if (pBtn) {
-            pBtn.textContent = isVidPaused ? '▶️' : '⏸';
-            pBtn.classList.toggle('is-paused', isVidPaused);
-        }
-        if (dot) dot.classList.toggle('paused', isVidPaused);
-        syncSendOrMicButton();
-    }
-}
-
-function cancelVoiceRecord() {
-    voiceRecCanceled = true;
-    if (voiceRecTimer) {
-        clearInterval(voiceRecTimer);
-        voiceRecTimer = null;
-    }
-    showVoiceRecordBar(false);
-    var btn = document.getElementById('voice-btn');
-        if (btn) {
-            btn.classList.remove('recording');
-            btn.textContent = '🎙️';
-        }
-        syncSendOrMicButton();
-    if (audioRecorder && audioRecorder.state === 'recording') {
-        try { audioRecorder.stop(); } catch (e) {}
-    }
-}
-
 function toggleVoiceRecord() {
     chatUser = getActiveChatIdentity();
-    if (!currentRoomId) return alert('Сначала выберите чат слева!');
+    if (!currentRoomId) return alert("Сначала выберите чат слева!");
     var btn = document.getElementById('voice-btn');
-
-    if (audioRecorder && audioRecorder.state !== 'inactive') {
-        var totalRecMs = voiceRecAccMs + (voiceRecPaused ? 0 : (Date.now() - voiceRecStartTs));
-        voiceRecDurationSec = Math.max(1, Math.round(totalRecMs / 1000));
-        if (voiceRecTimer) {
-            clearInterval(voiceRecTimer);
-            voiceRecTimer = null;
-        }
-        showVoiceRecordBar(false);
+    if (audioRecorder && audioRecorder.state === "recording") {
         audioRecorder.stop();
-        if (btn) {
-            btn.classList.remove('recording');
-            btn.textContent = '🎙️';
-        }
-        syncSendOrMicButton();
+        btn.classList.remove('recording');
+        btn.textContent = "🎙️";
     } else {
-        voiceRecCanceled = false;
         navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 }
         }).then(function(stream) {
-            if (!window.__msbHoldFingerDown) {
-                stream.getTracks().forEach(function(t) { t.stop(); });
-                showVoiceRecordBar(false);
-                syncSendOrMicButton(true);
-                return;
-            }
             audioChunks = new Array();
             var options = { audioBitsPerSecond: 18000 };
             if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) options.mimeType = 'audio/webm;codecs=opus';
             else if (MediaRecorder.isTypeSupported('audio/mp4')) options.mimeType = 'audio/mp4';
-
             audioRecorder = new MediaRecorder(stream, options);
             audioRecorder.ondataavailable = function(e) {
                 if (e.data && e.data.size > 0) audioChunks.push(e.data);
             };
             audioRecorder.onstop = function() {
-                stream.getTracks().forEach(function(track) { track.stop(); });
-                if (voiceRecCanceled) {
-                    voiceRecCanceled = false;
-                    audioChunks = new Array();
-                    return;
-                }
                 var mimeUsed = audioRecorder.mimeType || 'audio/webm';
                 var ext = mimeUsed.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
                 var blob = new Blob(audioChunks, { type: mimeUsed });
                 var qId = quotedMessageId || null, qTxt = quotedMessageText || null, qSnd = quotedMessageSender || null;
                 cancelReply();
-
                 enqueueChatPayload({
-                    sender: chatUser,
-                    room: currentRoomId,
-                    type: 'audio',
-                    blob: blob,
-                    fileName: 'voice_' + voiceRecDurationSec + 's.' + ext,
-                    duration: voiceRecDurationSec,
-                    quoteId: qId,
-                    quoteText: qTxt,
-                    quoteSender: qSnd
+                    sender: chatUser, room: currentRoomId, type: 'audio',
+                    blob: blob, fileName: 'voice.' + ext,
+                    quoteId: qId, quoteText: qTxt, quoteSender: qSnd
                 });
+                stream.getTracks().forEach(function(track) { track.stop(); });
             };
-
-            voiceRecStartTs = Date.now();
-            voiceRecAccMs = 0;
-            voiceRecPaused = false;
-            voiceRecDurationSec = 0;
-            showVoiceRecordBar(true);
-            var clockEl = document.getElementById('voice-rec-clock');
-            if (clockEl) clockEl.textContent = '0:00';
-
-            if (voiceRecTimer) clearInterval(voiceRecTimer);
-            voiceRecTimer = setInterval(function() {
-                if (voiceRecPaused) return;
-                var curMs = voiceRecAccMs + (Date.now() - voiceRecStartTs);
-                var sec = Math.floor(curMs / 1000);
-                voiceRecDurationSec = sec;
-                var cEl = document.getElementById('voice-rec-clock');
-                if (cEl) cEl.textContent = formatVoiceSec(sec);
-            }, 250);
-
-
             audioRecorder.start(400);
-            if (btn) {
-                btn.classList.add('recording');
-                btn.textContent = '🛑';
-            }
-            syncSendOrMicButton();
-        }).catch(function() {
-
-            alert('Нет доступа к микрофону!');
-        });
+            btn.classList.add('recording');
+            btn.textContent = "🛑";
+        }).catch(function() { alert("Нет доступа к микрофону!"); });
     }
-}
-window.cancelVoiceRecord = cancelVoiceRecord;
-
-
-var roundCamFacing = 'user';
-var roundRecCanvas = null;
-var roundRecRaf = null;
-var roundRecAccMs = 0;
-var roundRecSegTs = 0;
-var roundRecPaused = false;
-var roundRecTrash = false;
-var roundAudioStream = null;
-var MAX_ROUND_SEC = 60;
-
-function ensureRoundVideoStage() {
-    var st = document.getElementById('msb-round-stage');
-    if (st) return st;
-
-    st = document.createElement('div');
-    st.id = 'msb-round-stage';
-    st.innerHTML = [
-        '<svg class="msb-round-ring-svg" viewBox="0 0 120 120">',
-        '  <circle class="msb-round-ring-bg" cx="60" cy="60" r="57"></circle>',
-        '  <circle id="msb-round-ring-prog" class="msb-round-ring-prog" cx="60" cy="60" r="57"></circle>',
-        '</svg>',
-        '<div id="msb-round-time-pill" class="msb-round-time-pill">',
-        '  <span class="msb-rec-dot"></span>',
-        '  <span id="msb-round-time-text">0:00</span>',
-        '</div>',
-        '<div class="msb-round-controls-bar">',
-        '  <button type="button" id="msb-round-discard" class="msb-round-ctrl-btn trash-round-btn" title="Удалить"><span class="rc-ico">🗑️</span></button>',
-        '  <button type="button" id="msb-round-cam-flip" class="msb-round-ctrl-btn flip-round-btn" title="Камера"><span class="rc-ico">🔄</span></button>',
-        '  <button type="button" id="msb-round-pause-play" class="msb-round-ctrl-btn pause-round-btn" title="Пауза"><span class="rc-ico">⏸</span></button>',
-        '  <button type="button" id="msb-round-stop-send" class="msb-round-ctrl-btn send-round-btn" title="Отправить"><span class="rc-ico">➤</span></button>',
-        '</div>'
-    ].join('');
-
-    document.body.appendChild(st);
-
-    document.getElementById('msb-round-discard').onclick = function(e) {
-        e.stopPropagation();
-        discardRoundRecording();
-    };
-    document.getElementById('msb-round-cam-flip').onclick = function(e) {
-        e.stopPropagation();
-        switchRoundCameraLive();
-    };
-    document.getElementById('msb-round-pause-play').onclick = function(e) {
-        e.stopPropagation();
-        toggleRoundPausePlay();
-    };
-    document.getElementById('msb-round-stop-send').onclick = function(e) {
-        e.stopPropagation();
-        if (videoRecorder && videoRecorder.state !== 'inactive') {
-            toggleVideoRecord();
-        }
-    };
-    return st;
-}
-function setRoundRingProgress(frac, sec, isRec) {
-    var prog = document.getElementById('msb-round-ring-prog');
-    var pill = document.getElementById('msb-round-time-pill');
-    var txt = document.getElementById('msb-round-time-text');
-    var circ = 358.14;
-    var cl = Math.max(0, Math.min(1, frac || 0));
-
-    if (prog) {
-        prog.style.strokeDashoffset = String(circ * (1 - cl));
-        prog.classList.toggle('is-rec-active', Boolean(isRec && !roundRecPaused));
-    }
-    if (pill) {
-        pill.classList.toggle('is-rec-blinking', Boolean(isRec && !roundRecPaused));
-        pill.classList.toggle('is-rec-paused', Boolean(isRec && roundRecPaused));
-    }
-    var tot = Math.max(0, Math.floor(sec || 0));
-    var mm = Math.floor(tot / 60);
-    var ss = String(tot % 60).padStart(2, '0');
-    if (txt) {
-        txt.textContent = mm + ':' + ss;
-    } else if (pill) {
-        pill.innerHTML = (isRec ? '<span class="msb-rec-dot"></span>' : '') + mm + ':' + ss;
-    }
-}
-
-function toggleRoundPausePlay() {
-    if (!videoRecorder || videoRecorder.state === 'inactive') return;
-    var pp = document.getElementById('msb-round-pause-play');
-
-    if (videoRecorder.state === 'recording') {
-        try { videoRecorder.pause(); } catch (e) {}
-        roundRecAccMs += (Date.now() - roundRecSegTs);
-        roundRecPaused = true;
-        if (pp) pp.textContent = '▶️';
-        setRoundRingProgress((roundRecAccMs / 1000) / MAX_ROUND_SEC, roundRecAccMs / 1000, true);
-    } else if (videoRecorder.state === 'paused') {
-        try { videoRecorder.resume(); } catch (e) {}
-        roundRecSegTs = Date.now();
-        roundRecPaused = false;
-        if (pp) pp.textContent = '⏸';
-    }
-}
-
-function discardRoundRecording() {
-    roundRecTrash = true;
-    var btn = document.getElementById('video-btn');
-    if (btn) {
-        btn.classList.remove('recording');
-        btn.textContent = '🎥';
-    }
-    if (videoRecorder && videoRecorder.state !== 'inactive') {
-        try { videoRecorder.stop(); } catch (e) {}
-    }
-    cleanupRoundRecordingUI();
-}
-async function openCameraByFacing(facing) {
-    var base = {
-        width: { ideal: 360, max: 480 },
-        height: { ideal: 360, max: 480 },
-        frameRate: { ideal: 24, max: 30 }
-    };
-    try {
-        return await navigator.mediaDevices.getUserMedia({
-            video: Object.assign({}, base, { facingMode: { exact: facing } }),
-            audio: false
-        });
-    } catch (e1) {}
-
-    try {
-        var devs = await navigator.mediaDevices.enumerateDevices();
-        var cams = devs.filter(function(d) { return d.kind === 'videoinput'; });
-        if (cams.length > 1) {
-            var wantFront = (facing === 'user');
-            var found = cams.find(function(d) {
-                var l = String(d.label || '').toLowerCase();
-                return wantFront
-                    ? (l.indexOf('front') !== -1 || l.indexOf('user') !== -1 || l.indexOf('передн') !== -1)
-                    : (l.indexOf('back') !== -1 || l.indexOf('rear') !== -1 || l.indexOf('environment') !== -1 || l.indexOf('задн') !== -1);
-            });
-            var pick = found || (wantFront ? cams : cams[cams.length - 1]);
-            if (pick && pick.deviceId) {
-                return await navigator.mediaDevices.getUserMedia({
-                    video: Object.assign({}, base, { deviceId: { exact: pick.deviceId } }),
-                    audio: false
-                });
-            }
-        }
-    } catch (e2) {}
-
-    return await navigator.mediaDevices.getUserMedia({
-        video: Object.assign({}, base, { facingMode: facing }),
-        audio: false
-    });
-}
-
-async function switchRoundCameraLive() {
-    if (!videoRecorder || videoRecorder.state === 'inactive') return;
-    var flip = document.getElementById('msb-round-cam-flip');
-    var leftFlip = document.getElementById('tg-above-cam-btn');
-    if (flip) flip.disabled = true;
-    if (leftFlip) leftFlip.disabled = true;
-
-
-    var next = (roundCamFacing === 'user') ? 'environment' : 'user';
-    var prev = document.getElementById('video-preview');
-
-    if (videoStreamRef) {
-        videoStreamRef.getVideoTracks().forEach(function(t) { t.stop(); });
-        videoStreamRef = null;
-    }
-
-    try {
-        var ns = await openCameraByFacing(next);
-        roundCamFacing = next;
-        videoStreamRef = ns;
-        if (prev) {
-            prev.srcObject = ns;
-            prev.classList.toggle('rear-cam', roundCamFacing === 'environment');
-            await prev.play().catch(function() {});
-        }
-    } catch (err) {
-        try {
-            var fb = await openCameraByFacing(roundCamFacing);
-            videoStreamRef = fb;
-            if (prev) {
-                prev.srcObject = fb;
-                await prev.play().catch(function() {});
-            }
-        } catch (e) {}
-    } finally {
-        if (flip) flip.disabled = false;
-        if (leftFlip) leftFlip.disabled = false;
-    }
-}
-
-
-function cleanupRoundRecordingUI() {
-    if (roundRecRaf) {
-        cancelAnimationFrame(roundRecRaf);
-        roundRecRaf = null;
-    }
-    roundRecPaused = false;
-    roundRecAccMs = 0;
-
-    var pp = document.getElementById('msb-round-pause-play');
-    if (pp) pp.textContent = '⏸';
-
-    var prev = document.getElementById('video-preview');
-    if (prev) {
-        prev.style.display = 'none';
-        prev.srcObject = null;
-    }
-    var st = document.getElementById('msb-round-stage');
-    if (st) {
-        st.style.display = 'none';
-        st.classList.remove('mode-rec', 'is-hold-mode');
-    }
-    if (videoStreamRef) {
-        videoStreamRef.getTracks().forEach(function(t) { t.stop(); });
-        videoStreamRef = null;
-    }
-    if (roundAudioStream) {
-        roundAudioStream.getTracks().forEach(function(t) { t.stop(); });
-        roundAudioStream = null;
-    }
-    syncSendOrMicButton(true);
 }
 
 function toggleVideoRecord() {
     chatUser = getActiveChatIdentity();
-    if (!currentRoomId) return alert('Сначала выберите чат слева!');
+    if (!currentRoomId) return alert("Сначала выберите чат слева!");
     var btn = document.getElementById('video-btn');
-    var prev = document.getElementById('video-preview');
-
-    if (videoRecorder && videoRecorder.state !== 'inactive') {
-        try { videoRecorder.stop(); } catch (e) {}
-        if (btn) {
-            btn.classList.remove('recording');
-            btn.textContent = '🎥';
-        }
-        cleanupRoundRecordingUI();
-        return;
-    }
-
-    closeBigVideoRoundOverlay();
-    roundCamFacing = 'user';
-    roundRecPaused = false;
-    roundRecTrash = false;
-    roundRecAccMs = 0;
-
-    navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1, sampleRate: 16000 },
-        video: { width: { ideal: 360, max: 480 }, height: { ideal: 360, max: 480 }, frameRate: { ideal: 24, max: 30 }, facingMode: 'user' }
-    }).then(function(stream) {
-        if (!window.__msbHoldFingerDown) {
-            stream.getTracks().forEach(function(t) { t.stop(); });
-            cleanupRoundRecordingUI();
-            return;
-        }
-        videoChunks = new Array();
-        videoStreamRef = new MediaStream(stream.getVideoTracks());
-        roundAudioStream = new MediaStream(stream.getAudioTracks());
-
-        var st = ensureRoundVideoStage();
-        st.classList.add('mode-rec', 'is-hold-mode');
-        st.style.display = 'block';
-        showInlineComposerRecordUI(true);
-
-        var pp = document.getElementById('msb-round-pause-play');
-        if (pp) pp.textContent = '⏸';
-        setRoundRingProgress(0, 0, true);
-
-        if (prev) {
-            if (prev.parentElement !== st) st.insertBefore(prev, st.firstChild);
-            prev.classList.remove('rear-cam');
-            prev.muted = true;
-            prev.setAttribute('playsinline', '');
-            prev.srcObject = videoStreamRef;
-            prev.style.display = 'block';
-            prev.play().catch(function() {});
-        }
-
-        if (!roundRecCanvas) {
-            roundRecCanvas = document.createElement('canvas');
-            roundRecCanvas.width = 360;
-            roundRecCanvas.height = 360;
-        }
-        var ctx = roundRecCanvas.getContext('2d');
-        roundRecSegTs = Date.now();
-
-        function drawFrameLoop() {
-            if (!roundRecPaused) {
-                if (prev && prev.readyState >= 2) {
-                    var vw = prev.videoWidth || 360;
-                    var vh = prev.videoHeight || 360;
-                    var minS = Math.min(vw, vh);
-                    var sx = (vw - minS) / 2;
-                    var sy = (vh - minS) / 2;
-                    ctx.save();
-                    if (roundCamFacing === 'user') {
-                        ctx.translate(360, 0);
-                        ctx.scale(-1, 1);
-                    }
-                    ctx.drawImage(prev, sx, sy, minS, minS, 0, 0, 360, 360);
-                    ctx.restore();
-                }
-                var totMs = roundRecAccMs + (Date.now() - roundRecSegTs);
-                var elap = totMs / 1000;
-                setRoundRingProgress(elap / MAX_ROUND_SEC, elap, true);
-                var inlineClock = document.getElementById('voice-rec-clock');
-                if (inlineClock) inlineClock.textContent = formatVoiceSec(Math.floor(elap));
-                if (elap >= MAX_ROUND_SEC && videoRecorder && videoRecorder.state !== 'inactive') {
-                    toggleVideoRecord();
-                    return;
-                }
+    var preview = document.getElementById('video-preview');
+    if (videoRecorder && videoRecorder.state === "recording") {
+        videoRecorder.stop();
+        btn.classList.remove('recording');
+        btn.textContent = "🎥";
+        if (preview) {
+            preview.style.display = 'none';
+            if (preview.srcObject) {
+                preview.srcObject.getTracks().forEach(function(t) { t.stop(); });
+                preview.srcObject = null;
             }
-            roundRecRaf = requestAnimationFrame(drawFrameLoop);
         }
-        roundRecRaf = requestAnimationFrame(drawFrameLoop);
-
-        var comb = new MediaStream();
-        var cStr = roundRecCanvas.captureStream(24);
-        cStr.getVideoTracks().forEach(function(t) { comb.addTrack(t); });
-        roundAudioStream.getAudioTracks().forEach(function(t) { comb.addTrack(t); });
-
-        var mime = '';
-        if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) mime = 'video/mp4;codecs=avc1,mp4a.40.2';
-        else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
-        else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) mime = 'video/webm;codecs=vp8,opus';
-        else if (MediaRecorder.isTypeSupported('video/webm')) mime = 'video/webm';
-
-        var opts = { videoBitsPerSecond: 380000, audioBitsPerSecond: 24000 };
-        if (mime) opts.mimeType = mime;
-
-        videoRecorder = new MediaRecorder(comb, opts);
-        videoRecorder.ondataavailable = function(e) {
-            if (e.data && e.data.size > 0) videoChunks.push(e.data);
-        };
-        videoRecorder.onstop = function() {
-            if (roundRecTrash) {
-                roundRecTrash = false;
-                videoChunks = new Array();
-                cleanupRoundRecordingUI();
-                return;
-            }
-            var blob = new Blob(videoChunks, { type: videoRecorder.mimeType || 'video/mp4' });
-            var ext = (videoRecorder.mimeType && videoRecorder.mimeType.indexOf('mp4') !== -1) ? 'mp4' : 'webm';
-            var qId = quotedMessageId || null;
-            var qTxt = quotedMessageText || null;
-            var qSnd = quotedMessageSender || null;
-            cancelReply();
-            cleanupRoundRecordingUI();
-            enqueueChatPayload({
-                sender: chatUser, room: currentRoomId, type: 'video',
-                blob: blob, fileName: 'video.' + ext,
-                quoteId: qId, quoteText: qTxt, quoteSender: qSnd
-            });
-        };
-        videoRecorder.start(400);
-        if (btn) {
+    } else {
+        navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1, sampleRate: 16000 },
+            video: { width: { ideal: 160, max: 200 }, height: { ideal: 160, max: 200 }, frameRate: { ideal: 14, max: 16 }, facingMode: "user" }
+        }).then(function(stream) {
+            videoChunks = new Array();
+            videoStreamRef = stream;
+            if (preview) { preview.srcObject = stream; preview.style.display = 'block'; }
+            var mime = '';
+            if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) mime = 'video/mp4;codecs=avc1,mp4a.40.2';
+            else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
+            else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) mime = 'video/webm;codecs=vp8,opus';
+            else if (MediaRecorder.isTypeSupported('video/webm')) mime = 'video/webm';
+            var recOptions = { videoBitsPerSecond: 115000, audioBitsPerSecond: 18000 };
+            if (mime) recOptions.mimeType = mime;
+            videoRecorder = new MediaRecorder(stream, recOptions);
+            videoRecorder.ondataavailable = function(e) {
+                if (e.data && e.data.size > 0) videoChunks.push(e.data);
+            };
+            videoRecorder.onstop = function() {
+                var blob = new Blob(videoChunks, { type: videoRecorder.mimeType || 'video/mp4' });
+                var fileExt = (videoRecorder.mimeType && videoRecorder.mimeType.indexOf('mp4') !== -1) ? 'mp4' : 'webm';
+                var qId = quotedMessageId || null, qTxt = quotedMessageText || null, qSnd = quotedMessageSender || null;
+                cancelReply();
+                enqueueChatPayload({
+                    sender: chatUser, room: currentRoomId, type: 'video',
+                    blob: blob, fileName: 'video.' + fileExt,
+                    quoteId: qId, quoteText: qTxt, quoteSender: qSnd
+                });
+                if (videoStreamRef) videoStreamRef.getTracks().forEach(function(t) { t.stop(); });
+            };
+            videoRecorder.start(400);
             btn.classList.add('recording');
-            btn.textContent = '🛑';
-        }
-        syncSendOrMicButton();
-    }).catch(function() { alert('Нет доступа к камере или микрофону!'); });
+            btn.textContent = "🛑";
+        }).catch(function() { alert("Нет доступа к камере!"); });
+    }
 }
-
-
 
 function uploadAnyFile(inputElement) {
     chatUser = getActiveChatIdentity();
@@ -3500,12 +1332,11 @@ function setupSwipe(rowElement, msgId, rawText, msgType, sender) {
     var container = rowElement.querySelector('.swipe-container');
     var leftIndicator = rowElement.querySelector('.left-indicator');
     var rightIndicator = rowElement.querySelector('.right-indicator');
-    var startX = 0, startY = 0, currentX = 0, isSwiping = false, isHorizontal = false, swipeLockedVertical = false;
+    var startX = 0, startY = 0, currentX = 0, isSwiping = false, isHorizontal = false;
     var displayStr = rawText;
     if (msgType === 'audio') displayStr = "🎙️ Голосовое сообщение";
     if (msgType === 'video') displayStr = "🎥 Видео-кружок";
     if (msgType === 'gif') displayStr = "🎬 GIF-анимация";
-    if (msgType === 'contact') displayStr = "👤 Контакт";
     if (msgType === 'file') {
         try { displayStr = '📎 Файл: ' + JSON.parse(rawText).name; } catch (e) {}
     }
@@ -3513,47 +1344,35 @@ function setupSwipe(rowElement, msgId, rawText, msgType, sender) {
     container.addEventListener('touchstart', function(e) {
         var touch = e.touches.item(0);
         startX = touch.clientX; startY = touch.clientY;
-        isSwiping = true; isHorizontal = false; swipeLockedVertical = false;
+        isSwiping = true; isHorizontal = false;
         container.style.transition = 'none';
     }, { passive: true });
 
     container.addEventListener('touchmove', function(e) {
-        if (!isSwiping || swipeLockedVertical) return;
+        if (!isSwiping) return;
         var touch = e.touches.item(0);
         var diffX = touch.clientX - startX;
         var diffY = touch.clientY - startY;
-        if (!isHorizontal) {
-            if (Math.abs(diffY) > 10 && Math.abs(diffY) >= Math.abs(diffX)) {
-                swipeLockedVertical = true;
-                return;
-            }
-            if (Math.abs(diffX) > 14 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
-                isHorizontal = true;
-            } else {
-                return;
-            }
+        if (!isHorizontal && Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 8) isHorizontal = true;
+        if (isHorizontal) {
+            if (e.cancelable) e.preventDefault();
+            currentX = Math.max(-80, Math.min(80, diffX * 0.6));
+            container.style.transform = 'translateX(' + currentX + 'px)';
+            leftIndicator.style.opacity = (currentX > 35) ? '1' : '0';
+            rightIndicator.style.opacity = (currentX < -35) ? '1' : '0';
         }
-        currentX = Math.max(-80, Math.min(80, diffX * 0.6));
-        container.style.transform = 'translate3d(' + currentX + 'px, 0, 0)';
-        leftIndicator.style.opacity = (currentX > 35) ? '1' : '0';
-        rightIndicator.style.opacity = (currentX < -35) ? '1' : '0';
-    }, { passive: true });
+    }, { passive: false });
 
     container.addEventListener('touchend', function() {
         isSwiping = false;
-        swipeLockedVertical = false;
-        if (currentX !== 0) {
-            container.style.transition = 'transform 0.2s cubic-bezier(0.1, 0.8, 0.3, 1)';
-            container.style.transform = 'translate3d(0px, 0, 0)';
-            leftIndicator.style.opacity = '0';
-            rightIndicator.style.opacity = '0';
-            if (currentX > 50) handleQuoteTrigger(msgId, displayStr, sender);
-            else if (currentX < -50) handleForwardTrigger(msgId, rawText, msgType, sender);
-            currentX = 0;
-        }
-    }, { passive: true });
+        container.style.transition = 'transform 0.2s cubic-bezier(0.1, 0.8, 0.3, 1)';
+        container.style.transform = 'translateX(0px)';
+        leftIndicator.style.opacity = '0'; rightIndicator.style.opacity = '0';
+        if (currentX > 50) handleQuoteTrigger(msgId, displayStr, sender);
+        else if (currentX < -50) handleForwardTrigger(msgId, rawText, msgType, sender);
+        currentX = 0;
+    });
 }
-
 
 function handleQuoteTrigger(id, text, sender) {
     quotedMessageId = id; quotedMessageText = text; quotedMessageSender = sender;
@@ -3566,24 +1385,10 @@ function handleQuoteTrigger(id, text, sender) {
 }
 
 function cancelReply() {
-    var wasEditing = Boolean(editingMessageId);
-    editingMessageId = null;
-    quotedMessageId = null;
-    quotedMessageText = null;
-    quotedMessageSender = null;
+    quotedMessageId = null; quotedMessageText = null; quotedMessageSender = null;
     var bar = document.getElementById('reply-bar');
     if (bar) bar.style.display = 'none';
-    if (wasEditing) {
-        var input = document.getElementById('text-input');
-        if (input) {
-            input.value = '';
-            input.style.height = '36px';
-        }
-    }
 }
-
-
-
 
 function handleForwardTrigger(id, text, type, sender) {
     activeMessageId = id; activeMessageText = text; activeMessageType = type; activeMessageOriginalSender = sender;
@@ -3635,52 +1440,17 @@ function executeForward(targetObj) {
 }
 
 function inlineDeleteMessage(msgId) {
-    var row = document.querySelector('.message-row[data-msg-id="' + msgId + '"]');
-    if (!row) return;
-    if (row.getAttribute('data-ant-eating') === '1') return;
-
-    row.setAttribute('data-ant-eating', '1');
-    var roomToDel = currentRoomId;
-    var container = row.querySelector('.swipe-container');
-    var bubble = row.querySelector('.bubble');
-
-    if (bubble) {
-        bubble.classList.add('ant-being-eaten-both');
-    }
-
-    if (container) {
-        container.classList.add('ant-stage-wrap');
-
-        // Муравей слева (ползёт снаружи слева к центру и грызёт)
-        var antLeft = document.createElement('div');
-        antLeft.className = 'ant-dual-eater ant-from-left';
-        antLeft.innerHTML = '<span class="ant-crumbs">✦ ‧</span><span class="ant-bug">🐜</span>';
-        container.appendChild(antLeft);
-
-        // Муравей справа (ползёт снаружи справа к центру и грызёт)
-        var antRight = document.createElement('div');
-        antRight.className = 'ant-dual-eater ant-from-right';
-        antRight.innerHTML = '<span class="ant-bug">🐜</span><span class="ant-crumbs">‧ ✦</span>';
-        container.appendChild(antRight);
-    }
-
-    // Через 10 секунд оба муравья доедают сообщение в центре -> строка схлопывается и удаляется
-    setTimeout(function() {
-        row.classList.add('ant-row-collapse');
-        setTimeout(function() {
-            if (row && row.parentNode) row.remove();
-            renderedMsgIds.delete(msgId);
-        }, 350);
-
-        fetch('/api/messages/delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ room: roomToDel, messageId: msgId })
-        }).catch(function() {});
-    }, 10000);
+    if (!confirm("Удалить это сообщение?")) return;
+    fetch('/api/messages/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room: currentRoomId, messageId: msgId })
+    }).then(function() {
+        var existingRow = document.querySelector('.message-row[data-msg-id="' + msgId + '"]');
+        if (existingRow) existingRow.remove();
+        renderedMsgIds.delete(msgId);
+    });
 }
-
-
 
 function fetchMessages() {
     chatUser = getActiveChatIdentity();
@@ -3711,13 +1481,9 @@ function fetchMessages() {
                 mDiv.appendChild(fragC);
                 lastMessagesCount = cachedMsgs.length;
                 mDiv.scrollTop = mDiv.scrollHeight;
-                requestAnimationFrame(function() { mDiv.scrollTop = mDiv.scrollHeight; });
-                setTimeout(function() { if (currentRoomId === requestedRoom) mDiv.scrollTop = mDiv.scrollHeight; }, 80);
-                setTimeout(function() { if (currentRoomId === requestedRoom) mDiv.scrollTop = mDiv.scrollHeight; }, 240);
             }
         } catch (e) {}
     }
-
 
     isFetchingMessages = true;
     msgFetchAbortCtrl = new AbortController();
@@ -3729,24 +1495,7 @@ function fetchMessages() {
         isFetchingMessages = false;
         if (requestedRoom !== currentRoomId) return;
         var data = Array.isArray(resp) ? resp : (resp && Array.isArray(resp.messages) ? resp.messages : new Array());
-        if (data.length > 0) {
-            setTimeout(function() {
-                try {
-                    var oldRaw = localStorage.getItem('msb_cache_room_' + requestedRoom);
-                    var oldArr = oldRaw ? JSON.parse(oldRaw) : [];
-                    var byId = {};
-                    oldArr.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
-                    data.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
-                    var combined = Object.values(byId).sort(function(a, b) {
-                        return Number(a.timestamp || 0) - Number(b.timestamp || 0);
-                    }).slice(-100);
-                    localStorage.setItem('msb_cache_room_' + requestedRoom, JSON.stringify(combined));
-                } catch (e) {}
-            }, 50);
-        }
-
-
-
+        try { localStorage.setItem('msb_cache_room_' + requestedRoom, JSON.stringify(data)); } catch (e) {}
         var partnerOnline = (resp && typeof resp.partnerOnline === 'boolean') ? resp.partnerOnline : false;
         if (resp && typeof resp.partnerLastSeen === 'string' && resp.partnerLastSeen) partnerLastSeenCache = resp.partnerLastSeen;
         var typingUsers = (resp && Array.isArray(resp.typingUsers)) ? resp.typingUsers : new Array();
@@ -3754,29 +1503,27 @@ function fetchMessages() {
         applyMessagesToDOM(mDiv, data, isModalOpen);
     }).catch(function() { isFetchingMessages = false; });
 }
-var chatVisibleLimit = 45;
-
 function applyMessagesToDOM(mDiv, data, isModalOpen) {
-    data = data.slice().sort(function(a, b) {
-        return Number(a.timestamp || 0) - Number(b.timestamp || 0);
-    }).slice(-50);
-
     if (data.length === 0) {
         var hasLocalPending = msbOutboxQueue.some(function(p) { return p && p.room === currentRoomId; });
-        if (!hasLocalPending) {
-            try { localStorage.removeItem('msb_cache_room_' + currentRoomId); } catch (e) {}
-            if (renderedMsgIds.size > 0 || lastMessagesCount !== 0) {
-                renderedMsgIds.clear();
-                lastMessagesCount = 0;
-                mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
-            }
+        if (lastMessagesCount !== 0 && !hasLocalPending) {
+            renderedMsgIds.clear();
+            lastMessagesCount = 0;
+            mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
         }
         renderPendingBubbles();
         return;
     }
-
     var placeholder = mDiv.querySelector('.chat-placeholder');
     if (placeholder) placeholder.remove();
+    var serverIds = new Set(data.map(function(m) { return m.id; }));
+    renderedMsgIds.forEach(function(id) {
+        if (!serverIds.has(id)) {
+            var el = mDiv.querySelector('.message-row[data-msg-id="' + id + '"]');
+            if (el) el.remove();
+            renderedMsgIds.delete(id);
+        }
+    });
     var addedNew = false, hasUnreadIncoming = false;
     var frag = document.createDocumentFragment();
     data.forEach(function(msg) {
@@ -3788,57 +1535,28 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
                 : ' <span class="msg-check" style="color:rgba(255,255,255,0.6);font-weight:bold;margin-left:5px;font-size:13px;" title="Доставлено">✓</span>')
             : '';
         if (renderedMsgIds.has(msg.id)) {
-            var existingRow = mDiv.querySelector('.message-row[data-msg-id="' + msg.id + '"]');
-            if (existingRow) {
-                if ((!msg.type || msg.type === 'text') && existingRow.getAttribute('data-raw-text') !== String(msg.text || '')) {
-                    existingRow.setAttribute('data-raw-text', String(msg.text || ''));
-                    var txtBox = existingRow.querySelector('.msg-text');
-                    if (txtBox) txtBox.innerHTML = renderMessageTextWithLiveEmojis(msg.text);
+            if (isMy) {
+                var existingRow = mDiv.querySelector('.message-row[data-msg-id="' + msg.id + '"]');
+                if (existingRow) {
+                    var timeBox = existingRow.querySelector('.msg-time');
+                    var desiredTimeHTML = msg.time + checkIcon;
+                    if (timeBox && timeBox.innerHTML !== desiredTimeHTML) timeBox.innerHTML = desiredTimeHTML;
                 }
-                var editedTag = msg.edited ? '<span class="msg-edited-tag">(изм.)</span>' : '';
-                var timeBox = existingRow.querySelector('.msg-time');
-                var desiredTimeHTML = editedTag + msg.time + checkIcon;
-                if (timeBox && timeBox.innerHTML !== desiredTimeHTML) timeBox.innerHTML = desiredTimeHTML;
             }
             return;
         }
-
         renderedMsgIds.add(msg.id);
         addedNew = true;
         renderSingleRow(frag, msg, isMy, checkIcon);
     });
-    if (addedNew) {
-        var prevLastRow = mDiv.querySelector('.message-row:not(.msb-pending-row):last-of-type');
-        var prevLastTs = prevLastRow ? Number(prevLastRow.getAttribute('data-ts') || 0) : 0;
-        var firstNewEl = frag.firstElementChild;
-        var firstNewTs = firstNewEl ? Number(firstNewEl.getAttribute('data-ts') || 0) : 0;
-
-        mDiv.appendChild(frag);
-
-        if (prevLastTs > 0 && firstNewTs > 0 && firstNewTs < prevLastTs) {
-            var rowsArr = Array.from(mDiv.querySelectorAll('.message-row:not(.msb-pending-row)'));
-            rowsArr.sort(function(r1, r2) {
-                return Number(r1.getAttribute('data-ts') || 0) - Number(r2.getAttribute('data-ts') || 0);
-            });
-            rowsArr.forEach(function(r) { mDiv.appendChild(r); });
-        }
-        mDiv.scrollTop = mDiv.scrollHeight;
-        requestAnimationFrame(function() { mDiv.scrollTop = mDiv.scrollHeight; });
-        setTimeout(function() { mDiv.scrollTop = mDiv.scrollHeight; }, 120);
-    } else if (lastMessagesCount <= 0) {
-        requestAnimationFrame(function() { mDiv.scrollTop = mDiv.scrollHeight; });
-        setTimeout(function() { mDiv.scrollTop = mDiv.scrollHeight; }, 120);
-    }
-    lastMessagesCount = Math.max(lastMessagesCount, data.length);
+    if (addedNew) mDiv.appendChild(frag);
+    lastMessagesCount = data.length;
     renderPendingBubbles();
+    if (addedNew) setTimeout(function() { mDiv.scrollTop = mDiv.scrollHeight; }, 30);
     if (isModalOpen && (addedNew || hasUnreadIncoming) && currentPartner) markChatAsRead(currentRoomId);
 }
 
-
-
-
 function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
-
     if (msg.clientMsgId) {
         var mDivReal = getMessagesDiv();
         if (mDivReal) {
@@ -3848,19 +1566,9 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
         msbOutboxQueue = msbOutboxQueue.filter(function(item) { return item && item.lid !== msg.clientMsgId; });
         saveTextOutboxToStorage();
     }
-    if (msg.clientMsgId) {
-        var dupByClient = document.querySelector('.message-row[data-client-id="' + msg.clientMsgId + '"]');
-        if (dupByClient && dupByClient.getAttribute('data-msg-id') !== String(msg.id)) {
-            dupByClient.remove();
-        }
-    }
     var row = document.createElement('div');
     row.className = 'message-row ' + (isMy ? 'my-msg' : 'other-msg');
     row.setAttribute('data-msg-id', msg.id);
-    row.setAttribute('data-ts', String(msg.timestamp || 0));
-    row.setAttribute('data-raw-text', String(msg.text || ''));
-
-
     if (msg.clientMsgId) row.setAttribute('data-client-id', msg.clientMsgId);
     row.innerHTML = '<div class="swipe-indicator left-indicator">💬</div><div class="swipe-container"><div class="bubble"></div></div><div class="swipe-indicator right-indicator">↪️</div>';
     var bubble = row.querySelector('.bubble');
@@ -3869,574 +1577,37 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
     var authorHTML = (isCurrentGroup && !isMy) ? ('<div class="msg-author">' + escapeEdgeHtml(msg.sender) + '</div>') : '';
     var delBtnHTML = '<button class="msg-del-inline-btn" onclick="inlineDeleteMessage(\'' + msg.id + '\')">&times;</button>';
     var contentHTML = '';
-    var mediaSrc = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(msg.text) : msg.text;
     if (msg.type === 'audio') {
-        contentHTML = buildMsbVoicePlayerHTML(mediaSrc, msg.id);
+        contentHTML = '<audio class="audio-player" src="' + msg.text + '" controls preload="none" style="display:block; max-width:100%;"></audio>';
     } else if (msg.type === 'video') {
-        bubble.classList.add('video-bubble-clean');
-        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + mediaSrc + '" playsinline muted preload="none" onclick="playVideoWithSound(this)"></video></div>';
+        contentHTML = '<video class="video-round" src="' + msg.text + '#t=0.001" playsinline muted loop preload="metadata" style="display:block;" onclick="playVideoWithSound(this)"></video>';
     } else if (msg.type === 'gif') {
-        contentHTML = '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">';
+        contentHTML = '<img class="chat-image" src="' + msg.text + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">';
     } else if (msg.type === 'file') {
         try {
             var fileObj = JSON.parse(msg.text);
-            var fullPath = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(fileObj.path) : fileObj.path;
             var ext = fileObj.name.split('.').pop().toLowerCase();
             if (Array.of('jpg', 'jpeg', 'png', 'gif', 'webp').includes(ext)) {
-                contentHTML = '<img class="chat-image" src="' + fullPath + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'📷 Фото\')">';
+                contentHTML = '<img class="chat-image" src="' + fileObj.path + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'📷 Фото\')">';
             } else {
-                var safeUrl = String(fullPath || '').replace(/'/g, "\\'");
-                var safeFn = String(fileObj.name || 'file').replace(/'/g, "\\'");
-                contentHTML = '<a href="' + fullPath + '" download="' + escapeEdgeHtml(fileObj.name) + '" onclick="return downloadChatAttachment(event, \'' + safeUrl + '\', \'' + safeFn + '\')" class="chat-file-card"><span class="chat-file-icon">📄</span><div class="chat-file-info"><span class="chat-file-name">' + escapeEdgeHtml(fileObj.name) + '</span><span class="chat-file-action">📥 Скачать файл</span></div></a>';
+                contentHTML = '<a href="' + fileObj.path + '" target="_blank" class="chat-file-card"><span class="chat-file-icon">📄</span><div class="chat-file-info"><span class="chat-file-name">' + escapeEdgeHtml(fileObj.name) + '</span><span class="chat-file-action">Скачать</span></div></a>';
             }
         } catch (e) { contentHTML = '<div class="msg-text">Поврежденный файл</div>'; }
-
-     } else if (msg.type === 'missed_call') {
-        var callTargetName = isMy ? (msg.target || currentPartner || '') : (msg.sender || currentPartner || '');
-        var safeCallTarget = String(callTargetName).replace(/'/g, "\\'");
-        var missedTitle = isMy ? '📵 Недозвон (абонент не ответил)' : '📵 Пропущенный вызов';
-        contentHTML =
-            '<div class="msb-missed-call-card" onclick="triggerCallInDev(\'Аудиозвонок\', \'' + safeCallTarget + '\')">' +
-                '<div class="msb-missed-call-top">' +
-                    '<span class="msb-missed-ico">📵</span>' +
-                    '<div class="msb-missed-info">' +
-                        '<div class="msb-missed-title">' + missedTitle + '</div>' +
-                        '<div class="msb-missed-sub">Нажмите, чтобы перезвонить</div>' +
-                    '</div>' +
-                '</div>' +
-                '<button type="button" class="msb-missed-callback-btn">📞 Позвонить</button>' +
-            '</div>';
-    } else if (msg.type === 'contact') {
-        var cObj = { name: msg.text || 'Боец', unit: '' };
-        try {
-            var parsedC = JSON.parse(msg.text);
-            if (parsedC && parsedC.name) cObj = parsedC;
-        } catch (e) {}
-        var safeCName = String(cObj.name || '').replace(/'/g, "\\'");
-        var cUnitBadge = cObj.unit ? (' <span class="friend-unit-pill">' + escapeEdgeHtml(cObj.unit) + '</span>') : '';
-        contentHTML =
-            '<div class="msb-shared-contact-card">' +
-                '<div class="msb-shared-contact-top">' +
-                    '<div class="msb-shared-contact-ico">👤</div>' +
-                    '<div class="msb-shared-contact-meta">' +
-                        '<div class="msb-shared-contact-label">Контакт МСБ-55115</div>' +
-                        '<div class="msb-shared-contact-name">' + escapeEdgeHtml(cObj.name) + cUnitBadge + '</div>' +
-                    '</div>' +
-                '</div>' +
-                '<div class="msb-shared-contact-actions">' +
-                    '<button type="button" class="msb-contact-act-btn chat" onclick="openSharedContactChat(\'' + safeCName + '\')">💬 Написать</button>' +
-                    '<button type="button" class="msb-contact-act-btn call call-live-green" onclick="triggerCallInDev(\'Аудиозвонок\', \'' + safeCName + '\')">📞</button>' +
-                '</div>' +
-            '</div>';
     } else {
-        contentHTML = '<div class="msg-text">' + renderMessageTextWithLiveEmojis(msg.text) + '</div>';
+        contentHTML = '<div class="msg-text">' + escapeEdgeHtml(msg.text) + '</div>';
     }
-
-
-
-    var editedBadge = msg.edited
-        ? '<span class="msg-edited-tag">(изм.)</span>'
-        : '';
-    var timeBlock = '<div class="msg-time">' +
-        editedBadge + msg.time + checkIcon +
-        '</div>';
-    bubble.innerHTML = delBtnHTML + quoteHTML + forwardHTML +
-        authorHTML + contentHTML + timeBlock;
+    bubble.innerHTML = delBtnHTML + quoteHTML + forwardHTML + authorHTML + contentHTML + '<div class="msg-time">' + msg.time + checkIcon + '</div>';
     parentContainer.appendChild(row);
     setupSwipe(row, msg.id, msg.text, msg.type, msg.sender);
-    attachLongPressActions(row, msg, isMy);
-}
-var activeMsbAudio = null;
-var activeMsbAudioCard = null;
-var msbAudioRaf = null;
-
-function extractVoiceSecondsFromUrl(url) {
-    var m = String(url || '').match(/voice_(\d+)s/i);
-    return m ? Number(m.at(1)) : 0;
-}
-
-function buildMsbVoicePlayerHTML(audioUrl, msgId) {
-    var presetSec = extractVoiceSecondsFromUrl(audioUrl);
-    var initialLabel = presetSec > 0 ? formatVoiceSec(presetSec) : '0:01';
-    var barsCount = 24;
-    var heights = Array.of(32, 65, 90, 48, 82, 55, 100, 72, 40, 88, 60, 95, 45, 76, 52, 92, 68, 38, 84, 58, 96, 50, 74, 42);
-    var barsHTML = '';
-    for (var i = 0; i < barsCount; i++) {
-        var h = heights.at(i % heights.length);
-        barsHTML += '<span class="msb-eq-bar" style="height:' + h + '%; --bar-i:' + i + ';"></span>';
-    }
-
-    return Array.of(
-        '<div class="msb-voice-card" data-audio-url="' + escapeEdgeHtml(audioUrl) + '" data-fixed-sec="' + presetSec + '" id="voice-card-' + escapeEdgeHtml(msgId) + '">',
-        '  <button type="button" class="msb-voice-play-btn" onclick="toggleMsbVoicePlay(this)">▶</button>',
-        '  <div class="msb-voice-body">',
-        '    <div class="msb-voice-eq-track" onclick="seekMsbVoice(event, this)">',
-        '      <div class="msb-voice-eq-bars">' + barsHTML + '</div>',
-        '    </div>',
-        '    <div class="msb-voice-meta">',
-        '      <span class="msb-voice-timer">' + initialLabel + '</span>',
-        '      <span class="msb-voice-badge">🎙️ Голосовое</span>',
-        '    </div>',
-        '  </div>',
-        '</div>'
-    ).join('');
-}
-
-function stopActiveMsbAudio() {
-    if (msbAudioRaf) {
-        cancelAnimationFrame(msbAudioRaf);
-        msbAudioRaf = null;
-    }
-    if (activeMsbAudio) {
-        try {
-            activeMsbAudio.pause();
-            activeMsbAudio.currentTime = 0;
-        } catch (e) {}
-    }
-    if (activeMsbAudioCard) {
-        activeMsbAudioCard.classList.remove('is-playing');
-        var btn = activeMsbAudioCard.querySelector('.msb-voice-play-btn');
-        if (btn) btn.textContent = '▶';
-        var timerEl = activeMsbAudioCard.querySelector('.msb-voice-timer');
-        var fixedSec = Number(activeMsbAudioCard.getAttribute('data-fixed-sec') || 0);
-        if (timerEl && fixedSec > 0) {
-            timerEl.textContent = formatVoiceSec(fixedSec);
-        }
-        activeMsbAudioCard.querySelectorAll('.msb-eq-bar').forEach(function(b) {
-            b.classList.remove('played');
-        });
-    }
-    activeMsbAudio = null;
-    activeMsbAudioCard = null;
-}
-
-var sharedMsbVoiceAudio = null;
-function getSharedVoiceAudio(url) {
-    if (!sharedMsbVoiceAudio) {
-        sharedMsbVoiceAudio = document.createElement('audio');
-        sharedMsbVoiceAudio.preload = 'auto';
-    }
-    if (url && sharedMsbVoiceAudio.getAttribute('data-cur-url') !== url) {
-        try { sharedMsbVoiceAudio.pause(); } catch (e) {}
-        sharedMsbVoiceAudio.setAttribute('data-cur-url', url);
-        sharedMsbVoiceAudio.src = url;
-    }
-    return sharedMsbVoiceAudio;
-}
-
-function toggleMsbVoicePlay(btnEl) {
-    var card = btnEl.closest('.msb-voice-card');
-    if (!card) return;
-    var rawUrl = card.getAttribute('data-audio-url') || '';
-    if (!rawUrl) return;
-    var isSameCard = (activeMsbAudioCard === card);
-    if (activeMsbAudioCard && !isSameCard) {
-        stopActiveMsbAudio();
-    }
-    var audio = getSharedVoiceAudio(rawUrl);
-    var timerEl = card.querySelector('.msb-voice-timer');
-    var bars = card.querySelectorAll('.msb-eq-bar');
-    if (!audio) return;
-
-    if (activeMsbAudio && activeMsbAudio !== audio) {
-        stopActiveMsbAudio();
-    }
-
-    if (!audio.paused) {
-        audio.pause();
-        card.classList.remove('is-playing');
-        btnEl.textContent = '▶';
-        if (msbAudioRaf) cancelAnimationFrame(msbAudioRaf);
-        return;
-    }
-
-    activeMsbAudio = audio;
-    activeMsbAudioCard = card;
-    card.classList.add('is-playing');
-    btnEl.textContent = '⏸';
-
-    var playWallStart = Date.now() - Math.round((audio.currentTime || 0) * 1000);
-
-    function updateProgressLoop() {
-        if (!audio || audio.paused || audio.ended) return;
-
-        var fixedSec = Number(card.getAttribute('data-fixed-sec') || 0);
-        var wallElapsed = (Date.now() - playWallStart) / 1000;
-        var cur = (isFinite(audio.currentTime) && audio.currentTime > 0) ? audio.currentTime : wallElapsed;
-
-        // Никогда не берём сломанный audio.duration у WebM, если известна точная запись в секундах!
-        var totalDur = fixedSec > 0
-            ? fixedSec
-            : ((isFinite(audio.duration) && audio.duration > 0 && audio.duration < 600) ? audio.duration : Math.max(1, Math.ceil(cur)));
-
-        if (cur > totalDur) cur = totalDur;
-
-        if (timerEl) {
-            timerEl.textContent = formatVoiceSec(Math.floor(cur)) + ' / ' + formatVoiceSec(totalDur);
-        }
-
-        var ratio = totalDur > 0 ? Math.min(1, Math.max(0, cur / totalDur)) : 0;
-        var playedBars = Math.round(ratio * bars.length);
-        bars.forEach(function(b, idx) {
-            b.classList.toggle('played', idx < playedBars);
-        });
-
-        msbAudioRaf = requestAnimationFrame(updateProgressLoop);
-    }
-
-    audio.onplay = function() {
-        playWallStart = Date.now() - Math.round((audio.currentTime || 0) * 1000);
-        if (msbAudioRaf) cancelAnimationFrame(msbAudioRaf);
-        msbAudioRaf = requestAnimationFrame(updateProgressLoop);
-    };
-
-    audio.onended = function() {
-        if (msbAudioRaf) cancelAnimationFrame(msbAudioRaf);
-        card.classList.remove('is-playing');
-        btnEl.textContent = '▶';
-
-        var fixedSec = Number(card.getAttribute('data-fixed-sec') || 0);
-        if (fixedSec <= 0) {
-            var realElapsed = Math.max(1, Math.round((Date.now() - playWallStart) / 1000));
-            fixedSec = realElapsed;
-            card.setAttribute('data-fixed-sec', String(fixedSec));
-        }
-
-        try { audio.currentTime = 0; } catch (e) {}
-
-        // Показываем 100% зелёную шкалу в момент окончания и через 0.25 сек чисто сбрасываем в начало
-        bars.forEach(function(b) { b.classList.add('played'); });
-        if (timerEl) timerEl.textContent = formatVoiceSec(fixedSec);
-
-        setTimeout(function() {
-            if (audio.paused) {
-                bars.forEach(function(b) { b.classList.remove('played'); });
-            }
-        }, 250);
-    };
-
-    audio.play().catch(function() {
-        card.classList.remove('is-playing');
-        btnEl.textContent = '▶';
-    });
-}
-
-function seekMsbVoice(event, trackEl) {
-    var card = trackEl.closest('.msb-voice-card');
-    if (!card) return;
-    var rawUrl = card.getAttribute('data-audio-url') || '';
-    if (!rawUrl) return;
-    var audio = getSharedVoiceAudio(rawUrl);
-    if (!audio) return;
-
-    var fixedSec = Number(card.getAttribute('data-fixed-sec') || 0);
-    if (fixedSec <= 0) return;
-
-    var rect = trackEl.getBoundingClientRect();
-    var clickX = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
-    var ratio = clickX / rect.width;
-    var targetTime = ratio * fixedSec;
-    try {
-        audio.currentTime = targetTime;
-    } catch (e) {}
-
-    var timerEl = card.querySelector('.msb-voice-timer');
-    if (timerEl) {
-        timerEl.textContent = formatVoiceSec(Math.floor(targetTime)) + ' / ' + formatVoiceSec(fixedSec);
-    }
-
-    var bars = card.querySelectorAll('.msb-eq-bar');
-    var playedBars = Math.round(ratio * bars.length);
-    bars.forEach(function(b, idx) {
-        b.classList.toggle('played', idx < playedBars);
-    });
-}
-
-window.toggleMsbVoicePlay = toggleMsbVoicePlay;
-window.seekMsbVoice = seekMsbVoice;
-
-
-
-function downloadChatAttachment(e, filePath, fileName) {
-    var baseOrig = window.API_ORIGIN || location.origin;
-    var fullUrl = filePath.indexOf('http') === 0 ? filePath : (baseOrig + filePath);
-    var dlUrl = fullUrl + (fullUrl.indexOf('?') === -1 ? '?' : '&') + 'dl=1&name=' + encodeURIComponent(fileName || 'file');
-    if (window.MsbNative && typeof window.MsbNative.downloadFile === 'function') {
-        if (e) e.preventDefault();
-        window.MsbNative.downloadFile(dlUrl, fileName || 'file');
-        return false;
-    }
-    if (e) e.preventDefault();
-    var a = document.createElement('a');
-    a.href = dlUrl;
-    a.download = fileName || 'file';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return false;
-}
-window.downloadChatAttachment = downloadChatAttachment;
-
-function copyTextUniversal(text) {
-
-    if (!text) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(function() {});
-    } else {
-        var ta = document.createElement('textarea');
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch (e) {}
-        document.body.removeChild(ta);
-    }
-}
-
-function attachLongPressActions(rowEl, msg, isMy) {
-    var bubble = rowEl.querySelector('.bubble');
-    if (!bubble) return;
-    bubble.style.webkitUserSelect = 'none';
-    bubble.style.userSelect = 'none';
-    bubble.style.webkitTouchCallout = 'none';
-
-    var pressTimer = null;
-    var holdFired = false;
-    var startX = 0;
-    var startY = 0;
-    var msgType = msg.type || 'text';
-
-    function triggerHold() {
-        pressTimer = null;
-        holdFired = true;
-        if (navigator.vibrate) navigator.vibrate(45);
-        var actualText = rowEl.getAttribute('data-raw-text') || msg.text || '';
-        if (msgType === 'text' && actualText) {
-            copyTextUniversal(actualText);
-        }
-        openMessageActionSheet(msg.id, actualText, msgType, isMy);
-    }
-
-    bubble.addEventListener('touchstart', function(e) {
-        if (e.target && e.target.closest('button, a, audio, video')) return;
-        holdFired = false;
-        var t = e.touches.item(0);
-        startX = t.clientX;
-        startY = t.clientY;
-        if (pressTimer) clearTimeout(pressTimer);
-        pressTimer = setTimeout(triggerHold, 420);
-    }, { passive: true });
-
-    bubble.addEventListener('touchmove', function(e) {
-        if (!pressTimer) return;
-        var t = e.touches.item(0);
-        if (Math.abs(t.clientX - startX) > 16 || Math.abs(t.clientY - startY) > 16) {
-            clearTimeout(pressTimer);
-            pressTimer = null;
-        }
-    }, { passive: true });
-
-    bubble.addEventListener('touchend', function() {
-        if (pressTimer) {
-            clearTimeout(pressTimer);
-            pressTimer = null;
-        }
-    });
-
-    bubble.addEventListener('touchcancel', function() {
-        if (pressTimer) {
-            clearTimeout(pressTimer);
-            pressTimer = null;
-        }
-    });
-
-    bubble.addEventListener('contextmenu', function(e) {
-        if (e.target && e.target.closest('a, audio, video')) return;
-        e.preventDefault();
-        if (!holdFired) triggerHold();
-    });
-}
-
-function openMessageActionSheet(msgId, text, msgType, isMy) {
-    var sheet = document.getElementById('msb-msg-action-sheet');
-    if (!sheet) {
-        sheet = document.createElement('div');
-        sheet.id = 'msb-msg-action-sheet';
-        sheet.className = 'custom-modal-overlay';
-        sheet.style.zIndex = '225000';
-        sheet.onclick = function(e) {
-            if (e.target === sheet) sheet.style.display = 'none';
-        };
-        document.body.appendChild(sheet);
-    }
-    var canEdit = isMy && (!msgType || msgType === 'text');
-    var editBtnHtml = canEdit
-        ? '<button type="button" id="act-edit-msg-btn" ' +
-          'class="msb-themed-btn" style="margin-bottom:8px;">' +
-          '✏️ Исправить сообщение</button>'
-        : '';
-
-    sheet.innerHTML = [
-        '<div class="login-box msb-themed-card" style="max-width:340px;">',
-        '<div class="msb-themed-title" style="font-size:14px;">',
-        '📋 Текст сразу скопирован в буфер!',
-        '</div>',
-        editBtnHtml,
-        '<button type="button" id="act-copy-msg-btn" ',
-        'class="msb-themed-btn-alt" style="margin-bottom:8px;">',
-        '📋 Скопировать ещё раз',
-        '</button>',
-        '<button type="button" class="viewer-btn" id="act-close-msg-btn">',
-        'Отмена',
-        '</button>',
-        '</div>'
-    ].join('');
-
-    sheet.style.display = 'flex';
-
-    document.getElementById('act-close-msg-btn').onclick = function() {
-        sheet.style.display = 'none';
-    };
-    document.getElementById('act-copy-msg-btn').onclick = function() {
-        copyTextUniversal(text);
-        sheet.style.display = 'none';
-    };
-    if (canEdit) {
-        document.getElementById('act-edit-msg-btn').onclick = function() {
-            sheet.style.display = 'none';
-            startEditingMessage(msgId, text);
-        };
-    }
-}
-
-function startEditingMessage(msgId, oldText) {
-
-    quotedMessageId = null;
-    quotedMessageText = null;
-    quotedMessageSender = null;
-    editingMessageId = msgId;
-
-    var bar = document.getElementById('reply-bar');
-    var textEl = document.getElementById('reply-bar-text');
-    var input = document.getElementById('text-input');
-
-    if (textEl) textEl.textContent = '✏️ Исправление: ' + oldText;
-    if (bar) bar.style.display = 'flex';
-
-    if (input) {
-        input.removeAttribute('disabled');
-        input.disabled = false;
-        input.value = oldText || '';
-        input.dispatchEvent(new Event('input'));
-        setTimeout(function() {
-            input.focus();
-            var len = input.value.length;
-            try { input.setSelectionRange(len, len); } catch (e) {}
-        }, 60);
-    }
-}
-
-
-
-var activeSmallRoundVideo = null;
-var roundPlayRaf = null;
-
-function closeBigVideoRoundOverlay() {
-    if (roundPlayRaf) {
-        cancelAnimationFrame(roundPlayRaf);
-        roundPlayRaf = null;
-    }
-    var ov = document.getElementById('msb-video-round-backdrop');
-    if (ov) ov.style.display = 'none';
-
-    var floatVid = document.getElementById('msb-floating-round-player');
-    if (floatVid) {
-        try { floatVid.pause(); } catch (e) {}
-        floatVid.removeAttribute('src');
-        floatVid.style.display = 'none';
-    }
-
-    var stage = document.getElementById('msb-round-stage');
-    if (stage && !stage.classList.contains('mode-rec')) {
-        stage.style.display = 'none';
-    }
-
-    if (activeSmallRoundVideo) {
-        activeSmallRoundVideo.style.visibility = 'visible';
-        activeSmallRoundVideo = null;
-    }
 }
 
 function playVideoWithSound(v) {
-    if (!v) return;
-    if (videoRecorder && videoRecorder.state === 'recording') return;
-
-    if (activeSmallRoundVideo === v) {
-        closeBigVideoRoundOverlay();
-        return;
-    }
-
-    closeBigVideoRoundOverlay();
-
-    var ov = document.getElementById('msb-video-round-backdrop');
-    if (!ov) {
-        ov = document.createElement('div');
-        ov.id = 'msb-video-round-backdrop';
-        ov.onclick = function() { closeBigVideoRoundOverlay(); };
-        document.body.appendChild(ov);
-    }
-
-    var stage = ensureRoundVideoStage();
-    stage.classList.remove('mode-rec');
-    stage.style.display = 'block';
-    setRoundRingProgress(0, 0, false);
-
-    var floatVid = document.getElementById('msb-floating-round-player');
-    if (!floatVid) {
-        floatVid = document.createElement('video');
-        floatVid.id = 'msb-floating-round-player';
-        floatVid.setAttribute('playsinline', '');
-        floatVid.onclick = function() { closeBigVideoRoundOverlay(); };
-        stage.insertBefore(floatVid, stage.firstChild);
-    }
-
     document.querySelectorAll('#messages video.video-round').forEach(function(other) {
-        other.muted = true;
-        other.pause();
+        if (other !== v) { other.muted = true; other.pause(); }
     });
-
-    activeSmallRoundVideo = v;
-    v.style.visibility = 'hidden';
-
-    var rawSrc = String(v.getAttribute('src') || v.src || '');
-    var hashPos = rawSrc.indexOf('#');
-    var cleanSrc = (hashPos !== -1) ? rawSrc.substring(0, hashPos) : rawSrc;
-
-    ov.style.display = 'block';
-    floatVid.src = cleanSrc;
-    floatVid.style.display = 'block';
-    floatVid.muted = false;
-    floatVid.loop = false;
-    floatVid.currentTime = 0;
-    floatVid.play().catch(function() {});
-
-    function syncPlayProgress() {
-        if (!floatVid || floatVid.paused || floatVid.ended) return;
-        var dur = (floatVid.duration && isFinite(floatVid.duration)) ? floatVid.duration : 1;
-        var rem = Math.max(0, dur - floatVid.currentTime);
-        setRoundRingProgress(floatVid.currentTime / dur, rem, false);
-        roundPlayRaf = requestAnimationFrame(syncPlayProgress);
-    }
-    floatVid.onplay = function() {
-        if (roundPlayRaf) cancelAnimationFrame(roundPlayRaf);
-        roundPlayRaf = requestAnimationFrame(syncPlayProgress);
-    };
-    floatVid.onended = function() {
-        setRoundRingProgress(1, 0, false);
-        closeBigVideoRoundOverlay();
-    };
+    if (!v.paused && !v.muted) { v.muted = true; v.pause(); }
+    else { v.muted = false; v.loop = false; v.currentTime = 0; v.play().catch(function() {}); v.onended = function() { v.muted = true; v.pause(); v.currentTime = 0; }; }
 }
-
-
 
 function sendFriendRequest() {
     chatUser = getActiveChatIdentity();
@@ -4470,11 +1641,8 @@ function updateTotalUnreadBadge() {
 }
 
 window.addEventListener('online', function() { clearNetworkErrorBanner(); flushOutboxQueue(); if (currentRoomId) { fetchMessages(); markChatAsRead(currentRoomId); } });
-setInterval(function() {
-    if (msbOutboxQueue.length > 0 && document.visibilityState === 'visible') {
-        flushOutboxQueue();
-    }
-}, 3500);
+setInterval(function() { if (msbOutboxQueue.length > 0) flushOutboxQueue(); }, 3500);
+
 window.selectChat = selectChat; window.closeChatMobile = closeChatMobile; window.sendMessage = sendMessage;
 window.toggleVoiceRecord = toggleVoiceRecord; window.toggleVideoRecord = toggleVideoRecord; window.uploadAnyFile = uploadAnyFile;
 window.uploadMyAvatar = uploadMyAvatar; window.deleteFriend = deleteFriend; window.openCreateGroupModal = openCreateGroupModal;
@@ -4485,529 +1653,59 @@ window.flushRetryQueue = flushRetryQueue;
 var msbExtraClockTimer = null;
 var msbToolbarExpanded = false;
 
-var RECENT_EMOJIS_KEY = 'msb_recent_emojis_v1';
-
-function getRecentEmojis() {
-    try {
-        var raw = localStorage.getItem(RECENT_EMOJIS_KEY);
-        var parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed.slice(0, 24) : [];
-    } catch (e) { return []; }
-}
-
-function saveRecentEmoji(em) {
-    if (!em) return;
-    var list = getRecentEmojis().filter(function(x) { return x !== em; });
-    list.unshift(em);
-    if (list.length > 24) list = list.slice(0, 24);
-    try { localStorage.setItem(RECENT_EMOJIS_KEY, JSON.stringify(list)); } catch (e) {}
-    refreshRecentEmojisGrid();
-}
-
-function refreshRecentEmojisGrid() {
-    var grid = document.getElementById('tg-recent-emoji-grid');
-    var title = document.getElementById('tg-ecat-recent');
-    if (!grid || !title) return;
-    var recents = getRecentEmojis();
-    if (recents.length === 0) {
-        title.style.display = 'none';
-        grid.style.display = 'none';
-        grid.innerHTML = '';
-        return;
-    }
-    title.style.display = 'block';
-    grid.style.display = 'grid';
-    grid.innerHTML = recents.map(function(em) {
-        var liveCls = getLiveEmojiAnimClass(em) ? ' live-preview' : '';
-        return '<button type="button" class="tg-emoji-item' + liveCls + '" onclick="insertTgEmoji(\'' + em + '\')">' + em + '</button>';
-    }).join('');
-}
-
-var LIVE_EMOJI_MAP = {
-    '❤️':'anim-heart','🧡':'anim-heart','💛':'anim-heart','💚':'anim-heart','💙':'anim-heart','💜':'anim-heart','💖':'anim-heart','💗':'anim-heart','💓':'anim-heart','💔':'anim-heart',
-    '🔥':'anim-fire','💥':'anim-fire','⚡':'anim-fire','✨':'anim-fire','🌟':'anim-fire','🎆':'anim-fire',
-    '😂':'anim-bounce','🤣':'anim-bounce','😍':'anim-bounce','🥳':'anim-bounce','🤩':'anim-bounce','😎':'anim-bounce','🚀':'anim-bounce','🚁':'anim-bounce','🛸':'anim-bounce','🏆':'anim-bounce',
-    '👍':'anim-shake','👋':'anim-shake','👏':'anim-shake','🤝':'anim-shake','🙏':'anim-shake','💪':'anim-shake','🚨':'anim-shake','⚠️':'anim-shake','🎉':'anim-shake'
-};
-
-function getLiveEmojiAnimClass(em) {
-    return LIVE_EMOJI_MAP[em] || '';
-}
-
-function renderMessageTextWithLiveEmojis(rawText) {
-    var safe = escapeEdgeHtml(rawText || '');
-    var trimmed = safe.trim();
-    var emojiKeys = Object.keys(LIVE_EMOJI_MAP);
-    var onlySmallCount = Array.from(trimmed).length <= 3 && emojiKeys.some(function(k) { return trimmed.indexOf(k) !== -1; });
-    var isSolo = onlySmallCount && trimmed.replace(/[\s\uFE0F]/g, '').length <= 6;
-
-    emojiKeys.forEach(function(em) {
-        if (safe.indexOf(em) !== -1) {
-            var cls = 'msb-live-emoji ' + LIVE_EMOJI_MAP[em] + (isSolo ? ' big-solo' : '');
-            safe = safe.split(em).join('<span class="' + cls + '">' + em + '</span>');
-        }
-    });
-    return safe;
-}
-
-var TG_EMOJI_CATEGORIES = [
-    {
-        id: 'live',
-        icon: '✨',
-        title: '✨ Живые смайлики',
-        items: [
-            '❤️','🔥','😂','🤣','👍','😍','🥳','🤩','🚀','💥',
-            '⚡','👋','👏','🤝','🙏','💪','😎','💖','💗','💔',
-            '✨','🌟','🚁','🏆','🎉','⚠️'
-        ]
-    },
-    {
-        id: 'faces',
-        icon: '😀',
-        title: 'Эмоции',
-
-        items: [
-            '😀','😃','😄','😁','😆','😅','🤣','😂','🙂','🙃','😉','😊','😇','🥰','😍','🤩',
-            '😘','😗','😚','😙','🥲','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🤐',
-            '🤨','😐','😑','😶','😏','😒','🙄','😬','🤥','😌','😔','😪','🤤','😴','😷','🤒',
-            '🤕','🤢','🤮','🤧','🥵','🥶','🥴','😵','🤯','🤠','🥳','🥸','😎','🤓','🧐','😕',
-            '😟','🙁','☹️','😮','😯','😲','😳','🥺','😦','😧','😨','😰','😥','😢','😭','😱',
-            '😖','😣','😞','😓','😩','😫','🥱','😤','😡','😠','🤬','😈','👿','💀','☠️','🤡'
-        ]
-    },
-    {
-        id: 'gestures',
-        icon: '👍',
-        title: 'Жесты',
-        items: [
-            '👋','🤚','🖐️','✋','🖖','👌','🤌','🤏','✌️','🤞','🤟','🤘','🤙','👈','👉','👆',
-            '🖕','👇','☝️','👍','👎','✊','👊','🤛','🤜','👏','🙌','👐','🤲','🤝','🙏','✍️',
-            '💪','🦾','🦵','🦶','👂','🦻','👃','🧠','🫀','🫁','🦷','🦴','👀','👁️','👅','👄'
-        ]
-    },
-    {
-        id: 'tactical',
-        icon: '🪖',
-        title: 'Служба и техника',
-        items: [
-            '🪖','🎖️','🏅','🥇','🏆','🚀','🛸','🛰️','🚁','🛩️','✈️','🚢','🚤','⚓','🚜','🚛',
-            '🚚','🚗','🚓','🚑','🚒','📡','📻','🔋','🔌','🔦','🧭','🗺️','📍','📌','💣','🧨',
-            '🔪','🗡️','⚔️','🛡️','🏹','🎯','🔭','🔬','🩺','🩹','💊','💉','🩸','🧰','🔧','🔨'
-        ]
-    },
-    {
-        id: 'symbols',
-        icon: '🔥',
-        title: 'Знаки и природа',
-        items: [
-            '❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💓','💗','💖',
-            '🔥','⚡','💥','✨','💫','⭐','🌟','☀️','🌤️','⛅','🌥️','☁️','🌦️','🌧️','⛈️','🌩️',
-            '❄️','☃️','🌊','💧','🌲','🌳','🌴','🌵','🌿','☘️','🍀','🍁','🍂','🍃','🌍','🌙',
-            '✅','❌','⚠️','🚫','⛔','🆘','🆗','🆙','🆕','🔴','🟠','🟡','🟢','🔵','🟣','⚫'
-        ]
-    }
-];
-
-var tgRecordMediaMode = 'audio'; // 'audio' (🎙️) или 'video' (🎥)
-
-function syncSendOrMicButton(forceStopUi) {
-    var sendBtn = document.getElementById('send-btn');
-    var tInput = document.getElementById('text-input');
-    if (!sendBtn || !tInput) return;
-
-    var hasText = tInput.value.trim().length > 0;
-    var isRecAudio = !forceStopUi && Boolean(audioRecorder && audioRecorder.state !== 'inactive');
-    var isRecVideo = !forceStopUi && Boolean(videoRecorder && videoRecorder.state !== 'inactive');
-    var isRecAny = isRecAudio || isRecVideo;
-
-    if (hasText && !isRecAny) {
-        sendBtn.textContent = '➤';
-        sendBtn.dataset.mode = 'send';
-        sendBtn.classList.remove('is-mic-mode', 'recording', 'ready-send-rec');
-    } else {
-        sendBtn.dataset.mode = tgRecordMediaMode;
-        sendBtn.classList.add('is-mic-mode');
-        sendBtn.classList.toggle('recording', isRecAny);
-        if (isRecAny) {
-            sendBtn.textContent = '➤';
-            sendBtn.classList.add('ready-send-rec');
-        } else {
-            sendBtn.classList.remove('ready-send-rec');
-            if (tgRecordMediaMode === 'video') {
-                sendBtn.textContent = '🎥';
-            } else {
-                sendBtn.textContent = '🎙️';
-            }
-        }
-    }
-}
-
-
-function buildTelegramComposerLayout() {
-    if (document.getElementById('tg-capsule-wrap')) return;
-
-    var inputContainer = document.querySelector('#messenger-modal .input-container');
+function buildAnimatedRadialToolsRow() {
     var toolsRow = document.querySelector('#messenger-modal .tools-row');
-    var inputRow = document.querySelector('#messenger-modal .input-row');
-    var textInput = document.getElementById('text-input');
-    var sendBtn = document.getElementById('send-btn');
+    if (!toolsRow || toolsRow.getAttribute('data-msb-radial') === '1') return;
+    toolsRow.setAttribute('data-msb-radial', '1');
+    toolsRow.classList.add('msb-radial-tools-row');
 
-    if (!inputContainer || !toolsRow || !inputRow || !textInput) return;
+    var fileInput = toolsRow.querySelector('input[type="file"]');
 
+    toolsRow.innerHTML =
+        '<div class="msb-wing msb-wing-left" id="msb-wing-left">' +
+            '<button type="button" id="video-btn" class="media-btn" onclick="toggleVideoRecord()" title="Видео-кружок">🎥</button>' +
+            '<button type="button" class="media-btn" onclick="document.getElementById(\'msb-radial-file-input\').click()" title="Прикрепить файл">📎</button>' +
+            '<button type="button" id="voice-btn" class="media-btn" onclick="toggleVoiceRecord()" title="Голосовое сообщение">🎙️</button>' +
+        '</div>' +
+        '<button type="button" id="msb-center-toggle-btn" class="media-btn gif-btn-wide msb-center-plus-btn" onclick="toggleMsbRadialToolbar()" title="Инструменты">➕</button>' +
+        '<div class="msb-wing msb-wing-right" id="msb-wing-right">' +
+            '<button type="button" class="media-btn" onclick="triggerCallInDev(\'Аудиозвонок\', currentPartner || \'\')" title="Аудиозвонок">📞</button>' +
+            '<button type="button" class="media-btn" onclick="openThemeSettingsModal()" title="Темы и Гифки">🎨</button>' +
+            '<button type="button" id="msb-plus-menu-btn" class="media-btn" onclick="event.stopPropagation(); toggleMsbPlusDropdown()" title="Разделы МСБ-55115">➕</button>' +
+        '</div>';
 
-      if (toolsRow.getAttribute('data-tg-tools') !== '1') {
-        toolsRow.setAttribute('data-tg-tools', '1');
-        toolsRow.className = 'tools-row msb-radial-tools-row tg-radial-wave-tray';
-
-        var fileInput = toolsRow.querySelector('input[type="file"]');
-        toolsRow.innerHTML =
-            '<div class="msb-wing msb-wing-left" id="msb-wing-left">' +
-                '<button type="button" class="media-btn" onclick="document.getElementById(\'msb-radial-file-input\').click()" title="Прикрепить файл">📎</button>' +
-                '<button type="button" class="media-btn" onclick="openShareContactModal()" title="Поделиться контактом">👤</button>' +
-            '</div>' +
-            '<button type="button" id="msb-center-toggle-btn" class="media-btn msb-center-plus-btn" onclick="toggleMsbRadialToolbar(false)" title="Свернуть панель">✖</button>' +
-            '<div class="msb-wing msb-wing-right" id="msb-wing-right">' +
-                '<button type="button" class="media-btn" onclick="openThemeSettingsModal()" title="Темы и Гифки">🎨</button>' +
-                '<button type="button" id="msb-plus-menu-btn" class="media-btn" onclick="event.stopPropagation(); toggleMsbPlusDropdown()" title="Разделы МСБ-55115">➕</button>' +
-            '</div>';
-
-        if (fileInput) {
-            fileInput.id = 'msb-radial-file-input';
-            toolsRow.appendChild(fileInput);
-        } else {
-            var newFile = document.createElement('input');
-            newFile.type = 'file';
-            newFile.id = 'msb-radial-file-input';
-            newFile.style.display = 'none';
-            newFile.onchange = function() { uploadAnyFile(this); };
-            toolsRow.appendChild(newFile);
-        }
-    }
-
-    if (!document.getElementById('tg-emoji-drawer')) {
-        var emojiDrawer = document.createElement('div');
-        emojiDrawer.id = 'tg-emoji-drawer';
-        emojiDrawer.className = 'tg-emoji-drawer';
-
-        var recentTabBtn = '<button type="button" class="tg-emoji-tab active" data-cat="recent" onclick="scrollToEmojiCat(\'recent\')" title="Недавние">🕘</button>';
-        var tabsHtml = recentTabBtn + TG_EMOJI_CATEGORIES.map(function(cat) {
-            return '<button type="button" class="tg-emoji-tab" ' +
-                   'data-cat="' + cat.id + '" onclick="scrollToEmojiCat(\'' + cat.id + '\')" title="' + cat.title + '">' +
-                   cat.icon + '</button>';
-        }).join('');
-
-        var recentBlockHtml =
-            '<div class="tg-emoji-cat-title" id="tg-ecat-recent" style="display:none;">🕘 Недавние</div>' +
-            '<div class="tg-emoji-grid" id="tg-recent-emoji-grid" style="display:none;"></div>';
-
-        var bodyHtml = recentBlockHtml + TG_EMOJI_CATEGORIES.map(function(cat) {
-            var btns = cat.items.map(function(em) {
-                var liveCls = (cat.id === 'live' || getLiveEmojiAnimClass(em)) ? ' live-preview' : '';
-                return '<button type="button" class="tg-emoji-item' + liveCls + '" onclick="insertTgEmoji(\'' + em + '\')">' + em + '</button>';
-            }).join('');
-            return '<div class="tg-emoji-cat-title" id="tg-ecat-' + cat.id + '">' + cat.title + '</div>' +
-                   '<div class="tg-emoji-grid">' + btns + '</div>';
-        }).join('');
-
-        emojiDrawer.innerHTML =
-            '<div class="tg-emoji-tabs-bar">' +
-                tabsHtml +
-                '<button type="button" class="tg-emoji-backspace" onclick="backspaceTgEmoji()" title="Удалить символ">⌫</button>' +
-                '<button type="button" class="tg-emoji-close" onclick="toggleTgEmojiDrawer(false)" title="Закрыть">✖</button>' +
-            '</div>' +
-            '<div class="tg-emoji-scroll-area" id="tg-emoji-scroll-area">' + bodyHtml + '</div>';
-
-        inputContainer.insertBefore(emojiDrawer, toolsRow);
-        refreshRecentEmojisGrid();
-    }
-
-
-    if (!document.getElementById('tg-capsule-wrap')) {
-        inputRow.classList.add('tg-full-input-row');
-
-        var capsule = document.createElement('div');
-        capsule.id = 'tg-capsule-wrap';
-        capsule.className = 'tg-input-capsule';
-
-        var smileBtn = document.createElement('button');
-        smileBtn.type = 'button';
-        smileBtn.id = 'tg-smile-btn';
-        smileBtn.className = 'tg-inside-btn tg-smile-btn';
-        smileBtn.textContent = '😊';
-        smileBtn.title = 'Смайлики';
-        smileBtn.onpointerdown = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            toggleTgEmojiDrawer();
-        };
-
-        var plusBtn = document.createElement('button');
-        plusBtn.type = 'button';
-        plusBtn.id = 'tg-inside-plus-btn';
-        plusBtn.className = 'tg-inside-btn tg-plus-btn';
-        plusBtn.textContent = '➕';
-        plusBtn.title = 'Инструменты';
-              plusBtn.onpointerdown = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            toggleMsbRadialToolbar(true);
-        };
-
-
-           inputRow.insertBefore(capsule, textInput);
-        capsule.appendChild(smileBtn);
-        capsule.appendChild(textInput);
-        capsule.appendChild(plusBtn);
-        if (sendBtn) {
-            sendBtn.classList.add('tg-inside-send-btn');
-            sendBtn.removeAttribute('onclick');
-            sendBtn.onclick = null;
-
-            var holdTimer = null;
-            var recStartedInGesture = false;
-            var startTouchY = 0;
-            var lastTouchEventTs = 0;
-            window.__msbHoldFingerDown = false;
-
-            var isRecordingActiveNow = function() {
-                return Boolean(
-                    (audioRecorder && audioRecorder.state !== 'inactive') ||
-                    (videoRecorder && videoRecorder.state !== 'inactive')
-                );
-            };
-
-            var triggerLockedMediaRecording = function() {
-                if (holdTimer) {
-                    clearTimeout(holdTimer);
-                    holdTimer = null;
-                }
-                if (recStartedInGesture) return;
-                recStartedInGesture = true;
-                tgRecLockedOrPaused = true;
-                window.__msbHoldFingerDown = true;
-                sendBtn.style.transform = '';
-                if (navigator.vibrate) navigator.vibrate(35);
-
-                if (tgRecordMediaMode === 'video') {
-                    if (!videoRecorder || videoRecorder.state === 'inactive') toggleVideoRecord();
-                } else {
-                    if (!audioRecorder || audioRecorder.state === 'inactive') toggleVoiceRecord();
-                }
-            };
-
-            var handleGestureStart = function(clientY) {
-                if (isRecordingActiveNow()) return;
-                if (sendBtn.dataset.mode === 'send') return;
-                if (!currentRoomId) {
-                    alert('Сначала выберите чат слева!');
-                    return;
-                }
-                if (holdTimer) clearTimeout(holdTimer);
-                window.__msbHoldFingerDown = true;
-                recStartedInGesture = false;
-                startTouchY = clientY || 0;
-                holdTimer = setTimeout(triggerLockedMediaRecording, 450);
-            };
-
-            var handleGestureMove = function(clientY) {
-                if (!window.__msbHoldFingerDown || recStartedInGesture || isRecordingActiveNow()) return;
-                var deltaUp = startTouchY - (clientY || 0);
-                if (deltaUp > 6) {
-                    var visualLift = Math.min(75, deltaUp);
-                    sendBtn.style.transform = 'translateY(-' + visualLift + 'px) scale(1.12)';
-                } else {
-                    sendBtn.style.transform = '';
-                }
-                if (deltaUp >= 75) {
-                    triggerLockedMediaRecording();
-                }
-            };
-
-            var handleGestureEnd = function() {
-                sendBtn.style.transform = '';
-                if (holdTimer) {
-                    clearTimeout(holdTimer);
-                    holdTimer = null;
-                }
-                if (!recStartedInGesture && sendBtn.dataset.mode !== 'send' && !isRecordingActiveNow()) {
-                    window.__msbHoldFingerDown = false;
-                    tgRecordMediaMode = (tgRecordMediaMode === 'audio') ? 'video' : 'audio';
-                    if (navigator.vibrate) navigator.vibrate(15);
-                    syncSendOrMicButton();
-                }
-            };
-
-            sendBtn.addEventListener('touchstart', function(e) {
-                lastTouchEventTs = Date.now();
-                if (isRecordingActiveNow()) {
-                    if (e.cancelable) e.preventDefault();
-                    e.stopPropagation();
-                    finishAndSendActiveRecording();
-                    return;
-                }
-                if (sendBtn.dataset.mode === 'send') return;
-                if (e.cancelable) e.preventDefault();
-                e.stopPropagation();
-                var t = e.touches && e.touches[0];
-                handleGestureStart(t ? t.clientY : 0);
-            }, { passive: false });
-
-            sendBtn.addEventListener('touchmove', function(e) {
-                if (sendBtn.dataset.mode === 'send' || isRecordingActiveNow()) return;
-                if (e.cancelable) e.preventDefault();
-                var t = e.touches && e.touches[0];
-                if (t) handleGestureMove(t.clientY);
-            }, { passive: false });
-
-            sendBtn.addEventListener('touchend', function(e) {
-                lastTouchEventTs = Date.now();
-                if (isRecordingActiveNow()) return;
-                if (sendBtn.dataset.mode === 'send') {
-                    if (e.cancelable) e.preventDefault();
-                    sendMessage();
-                    return;
-                }
-                if (e.cancelable) e.preventDefault();
-                handleGestureEnd();
-            }, { passive: false });
-
-            sendBtn.addEventListener('mousedown', function(e) {
-                if (Date.now() - lastTouchEventTs < 600) return;
-                if (isRecordingActiveNow()) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    finishAndSendActiveRecording();
-                    return;
-                }
-                if (sendBtn.dataset.mode === 'send') return;
-                e.preventDefault();
-                handleGestureStart(e.clientY);
-            });
-
-            window.addEventListener('mousemove', function(e) {
-                if (Date.now() - lastTouchEventTs < 600) return;
-                if (window.__msbHoldFingerDown && !recStartedInGesture && !isRecordingActiveNow()) {
-                    handleGestureMove(e.clientY);
-                }
-            });
-
-            window.addEventListener('mouseup', function() {
-                if (Date.now() - lastTouchEventTs < 600) return;
-                if (window.__msbHoldFingerDown && !recStartedInGesture && !isRecordingActiveNow()) {
-                    handleGestureEnd();
-                }
-            });
-
-            sendBtn.addEventListener('click', function(e) {
-                if (isRecordingActiveNow()) {
-                    e.preventDefault();
-                    finishAndSendActiveRecording();
-                    return;
-                }
-                if (sendBtn.dataset.mode === 'send') {
-                    e.preventDefault();
-                    sendMessage();
-                }
-            });
-
-            sendBtn.addEventListener('contextmenu', function(e) { e.preventDefault(); });
-            sendBtn.addEventListener('selectstart', function(e) { e.preventDefault(); });
-
-            capsule.appendChild(sendBtn);
-            syncSendOrMicButton();
-        }
-
-        textInput.addEventListener('focus', function() {
-            toggleTgEmojiDrawer(false);
-        });
+    if (fileInput) {
+        fileInput.id = 'msb-radial-file-input';
+        toolsRow.appendChild(fileInput);
+    } else {
+        var newFile = document.createElement('input');
+        newFile.type = 'file';
+        newFile.id = 'msb-radial-file-input';
+        newFile.style.display = 'none';
+        newFile.onchange = function() { uploadAnyFile(this); };
+        toolsRow.appendChild(newFile);
     }
 }
-
-function toggleTgEmojiDrawer(forceState) {
-    buildTelegramComposerLayout();
-    var drawer = document.getElementById('tg-emoji-drawer');
-    if (!drawer) return;
-    var show = (typeof forceState === 'boolean') ? forceState : (drawer.style.display !== 'flex');
-    drawer.style.display = show ? 'flex' : 'none';
-}
-
-function scrollToEmojiCat(catId) {
-    var scrollBox = document.getElementById('tg-emoji-scroll-area');
-    var targetEl = document.getElementById('tg-ecat-' + catId);
-    if (scrollBox && targetEl) {
-        scrollBox.scrollTo({ top: targetEl.offsetTop - scrollBox.offsetTop, behavior: 'smooth' });
-    }
-    document.querySelectorAll('.tg-emoji-tab').forEach(function(btn) {
-        btn.classList.toggle('active', btn.getAttribute('data-cat') === catId);
-    });
-}
-
-function insertTgEmoji(emojiChar) {
-    saveRecentEmoji(emojiChar);
-    if (window.__msbNatActive && window.MsbNative && typeof window.MsbNative.appendChatEmoji === 'function') {
-        window.MsbNative.appendChatEmoji(emojiChar);
-        return;
-    }
-    var inp = document.getElementById('text-input');
-    if (!inp || inp.disabled) return;
-    var start = (typeof inp.selectionStart === 'number') ? inp.selectionStart : inp.value.length;
-    var end = (typeof inp.selectionEnd === 'number') ? inp.selectionEnd : inp.value.length;
-    inp.value = inp.value.slice(0, start) + emojiChar + inp.value.slice(end);
-    var nextPos = start + emojiChar.length;
-    inp.setSelectionRange(nextPos, nextPos);
-    inp.dispatchEvent(new Event('input'));
-}
-
-
-function backspaceTgEmoji() {
-    var inp = document.getElementById('text-input');
-    if (!inp || inp.disabled || !inp.value) return;
-    var start = (typeof inp.selectionStart === 'number') ? inp.selectionStart : inp.value.length;
-    var end = (typeof inp.selectionEnd === 'number') ? inp.selectionEnd : inp.value.length;
-    if (start !== end) {
-        inp.value = inp.value.slice(0, start) + inp.value.slice(end);
-        inp.setSelectionRange(start, start);
-    } else if (start > 0) {
-        var before = Array.from(inp.value.slice(0, start));
-        before.pop();
-        var newBefore = before.join('');
-        inp.value = newBefore + inp.value.slice(end);
-        inp.setSelectionRange(newBefore.length, newBefore.length);
-    }
-    inp.focus();
-    inp.dispatchEvent(new Event('input'));
-}
-
 
 function toggleMsbRadialToolbar(forceState) {
-    buildTelegramComposerLayout();
+    buildAnimatedRadialToolsRow();
     var toolsRow = document.querySelector('#messenger-modal .tools-row');
-    var insidePlus = document.getElementById('tg-inside-plus-btn');
+    var centerBtn = document.getElementById('msb-center-toggle-btn');
     var drop = document.getElementById('msb-plus-dropdown');
-    if (!toolsRow) return;
+    if (!toolsRow || !centerBtn) return;
 
     msbToolbarExpanded = (typeof forceState === 'boolean') ? forceState : !msbToolbarExpanded;
-    toolsRow.classList.toggle('open', msbToolbarExpanded);
     toolsRow.classList.toggle('expanded', msbToolbarExpanded);
-
-    if (insidePlus) {
-        insidePlus.style.display = msbToolbarExpanded ? 'none' : 'flex';
-    }
+    centerBtn.classList.toggle('active', msbToolbarExpanded);
+    centerBtn.textContent = msbToolbarExpanded ? '✖' : '➕';
 
     if (!msbToolbarExpanded && drop) {
         drop.classList.remove('open');
     }
 }
 
-
-window.toggleTgEmojiDrawer = toggleTgEmojiDrawer;
-window.scrollToEmojiCat = scrollToEmojiCat;
-window.insertTgEmoji = insertTgEmoji;
-window.backspaceTgEmoji = backspaceTgEmoji;
-
 function ensureMessengerExtraHub() {
-    buildTelegramComposerLayout();
-
+    buildAnimatedRadialToolsRow();
 
     if (!document.getElementById('msb-plus-dropdown')) {
         var inputContainer = document.querySelector('#messenger-modal .input-container');
@@ -5019,7 +1717,7 @@ function ensureMessengerExtraHub() {
             drop.innerHTML =
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'📡 Каналы\')"><span>📡</span><span>Каналы</span></div>' +
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'⭐ Избранное\')"><span>⭐</span><span>Избранное</span></div>' +
-                '<div class="msb-plus-item" onclick="openCreateStreamRoomModal()"><span>🎥</span><span>Стрим</span></div>' +
+                '<div class="msb-plus-item" onclick="openMsbDevTab(\'🆕 Новое\')"><span>🆕</span><span>Новое</span></div>' +
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'👤 Личное\')"><span>👤</span><span>Личное</span></div>' +
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'💳 Кошелек\')"><span>💳</span><span>Кошелек</span></div>';
             inputContainer.appendChild(drop);
@@ -5081,11 +1779,6 @@ function openMsbDevTab(tabTitle) {
     var drop = document.getElementById('msb-plus-dropdown');
     if (drop) drop.classList.remove('open');
 
-    if (String(tabTitle).indexOf('Каналы') !== -1) {
-        openMsbChannelsFeedModal();
-        return;
-    }
-
     var titleEl = document.getElementById('msb-dev-tab-title');
     var modal = document.getElementById('msb-dev-tab-modal');
     if (titleEl) titleEl.textContent = tabTitle;
@@ -5094,311 +1787,6 @@ function openMsbDevTab(tabTitle) {
     msbExtraClockTimer = setInterval(updateMsbDevClock, 1000);
     if (modal) modal.style.display = 'flex';
 }
-
-function openMsbChannelsFeedModal() {
-    var modal = document.getElementById('msb-channels-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'msb-channels-modal';
-        modal.className = 'msb-work-fullscreen-modal';
-        modal.style.zIndex = '232000';
-        modal.innerHTML = [
-            '<div class="msb-work-window-header">',
-            '  <span style="font-weight:900; font-size:15px; color:#f8fafc;">📡 КАНАЛЫ • ЭФИР</span>',
-            '  <div style="display:flex; gap:6px; align-items:center;">',
-            '    <button type="button" class="msb-channel-add-btn" onclick="pullMoreChannelReels()" title="Подгрузить свежие и перемешать">🎲 Эфир</button>',
-            '    <button type="button" class="msb-channel-add-btn" onclick="toggleChannelUploadBox()">➕ Свой</button>',
-            '    <button type="button" class="msb-work-close-btn" onclick="closeMsbChannelsModal()">✖</button>',
-            '  </div>',
-            '</div>',
-            '<div id="msb-channel-upload-box" class="msb-channel-upload-box" style="display:none;">',
-            '  <input type="text" id="msb-channel-title-inp" class="search-input" placeholder="Подпись к ролику (например: Прикол 😂)..." style="width:100%; margin-bottom:8px;">',
-            '  <div style="display:flex; gap:8px; align-items:center;">',
-            '    <input type="file" id="msb-channel-file-inp" accept="video/*" style="flex:1; color:#cbd5e1; font-size:12px;">',
-            '    <button type="button" id="msb-channel-send-btn" class="msb-channel-add-btn" onclick="uploadChannelVideo()">📤 Залить</button>',
-            '  </div>',
-            '  <div id="msb-channel-upload-status" style="display:none; margin-top:8px; font-size:12px; color:#facc15; font-weight:bold;"></div>',
-            '</div>',
-            '<div id="msb-channels-feed-list" class="msb-channels-feed-list"></div>'
-        ].join('');
-        document.body.appendChild(modal);
-    }
-    modal.style.display = 'flex';
-    loadMsbChannelsFeed();
-}
-
-function closeMsbChannelsModal() {
-    var modal = document.getElementById('msb-channels-modal');
-    if (modal) {
-        modal.querySelectorAll('video').forEach(function(v) {
-            try { v.pause(); } catch (e) {}
-        });
-        modal.style.display = 'none';
-    }
-}
-
-function toggleChannelUploadBox() {
-    var box = document.getElementById('msb-channel-upload-box');
-    if (!box) return;
-    box.style.display = (box.style.display === 'none') ? 'block' : 'none';
-}
-
-var MSB_FALLBACK_RU_REELS = new Array();
-
-var MSB_HUMOR_TOPICS = Array.of(
-    'смешные приколы',
-    'приколы с животными',
-    'смешные коты',
-    'юмор скетчи',
-    'приколы до слез',
-    'веселые видео'
-);
-
-async function fetchClientRutubeShorts() {
-    try {
-        var q = MSB_HUMOR_TOPICS.at(Math.floor(Math.random() * MSB_HUMOR_TOPICS.length));
-        var ctrl = new AbortController();
-        var timer = setTimeout(function() { ctrl.abort(); }, 5000);
-        var apiPath = ['/api', 'search', 'video', ''].join('/');
-        var url = 'https://rutube.ru' + apiPath + '?query=' + encodeURIComponent(q) + '&format=json';
-        var res = await fetch(url, { signal: ctrl.signal });
-        clearTimeout(timer);
-        if (!res.ok) return new Array();
-        var data = await res.json();
-        var results = (data && Array.isArray(data.results)) ? data.results : new Array();
-        var out = new Array();
-        results.forEach(function(v) {
-            if (!v || !v.id || v.is_adult || v.is_hidden || v.is_deleted || v.is_locked || v.is_livestream) return;
-            if (Number(v.duration || 0) > 300) return;
-            var embUrl = v.embed_url ? String(v.embed_url) : ('https://rutube.ru' + ['/play', 'embed', String(v.id)].join('/'));
-            if (embUrl.indexOf('/play/embed/') === -1) return;
-            out.push({
-                id: 'rt_live_' + String(v.id),
-                author: '📺 ' + ((v.author && v.author.name) ? String(v.author.name).slice(0, 22) : 'Rutube Юмор'),
-                isAuto: true,
-                mediaKind: 'iframe',
-                title: String(v.title || 'Прикол дня 😂').slice(0, 110),
-                videoUrl: embUrl,
-                time: 'Прямой эфир',
-                likes: new Array()
-            });
-        });
-        return out.sort(function() { return Math.random() - 0.5; }).slice(0, 12);
-    } catch (e) {
-        return new Array();
-    }
-}
-
-
-function pullMoreChannelReels() {
-    var listEl = document.getElementById('msb-channels-feed-list');
-    if (listEl) {
-        listEl.innerHTML = '<div class="chat-placeholder">🎲 Переключаем волну эфира...</div>';
-    }
-    var done = false;
-    var finish = function() {
-        if (done) return;
-        done = true;
-        loadMsbChannelsFeed(true);
-    };
-    var safetyTimer = setTimeout(finish, 3000);
-
-    fetch('/api/channels/pull-now', { method: 'POST' })
-        .then(function() { clearTimeout(safetyTimer); finish(); })
-        .catch(function() { clearTimeout(safetyTimer); finish(); });
-}
-
-async function loadMsbChannelsFeed(forceShuffle) {
-    var listEl = document.getElementById('msb-channels-feed-list');
-    if (!listEl) return;
-    var me = String(getActiveChatIdentity() || '').trim().toLowerCase();
-    var isAdm = (typeof currentUser !== 'undefined' && currentUser === 'АДМИН') || (me === 'муравей');
-
-    var serverItems = new Array();
-    try {
-        var r = await fetch('/api/channels/list?t=' + Date.now());
-        var d = await r.json();
-        if (d && Array.isArray(d.videos)) serverItems = d.videos;
-    } catch (e) {}
-
-    var clientLive = new Array();
-    if (forceShuffle || serverItems.length < 4) {
-        clientLive = await fetchClientRutubeShorts();
-    }
-
-    var userUploads = serverItems.filter(function(x) { return x && !x.isAuto; });
-    var autoPool = serverItems.filter(function(x) { return x && x.isAuto; }).concat(clientLive);
-
-    autoPool.sort(function() { return Math.random() - 0.5; });
-
-
-    var seenUrls = new Set();
-    var finalFeed = new Array();
-    userUploads.concat(autoPool).forEach(function(it) {
-        if (!it || !it.videoUrl || seenUrls.has(it.videoUrl)) return;
-        seenUrls.add(it.videoUrl);
-        finalFeed.push(it);
-    });
-
-    listEl.innerHTML = '';
-	    if (finalFeed.length === 0) {
-        listEl.innerHTML = '<div class="chat-placeholder">📡 Нажмите «🎲 Эфир» или загрузите свой ролик кнопкой «➕ Свой»!</div>';
-        return;
-    }
-
-    finalFeed.slice(0, 25).forEach(function(item) {
-        var card = document.createElement('div');
-        card.className = 'msb-reel-card';
-        var likesArr = Array.isArray(item.likes) ? item.likes : new Array();
-        var isLiked = me && likesArr.includes(me);
-        var canDel = !String(item.id).startsWith('rt_live_') && !String(item.id).startsWith('ru_fb_') &&
-                     (isAdm || (me && String(item.author || '').trim().toLowerCase() === me));
-        var vidSrc = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(item.videoUrl) : item.videoUrl;
-        var sourceBadge = item.isAuto
-            ? '<span class="msb-reel-auto-pill">АВТО-ЭФИР</span>'
-            : '<span class="msb-reel-auto-pill" style="color:#4ade80;border-color:#4ade80;">НАШ БОЕЦ</span>';
-
-        var delHtml = canDel
-            ? '<button type="button" class="msb-reel-del-btn" onclick="deleteChannelVideo(\'' + item.id + '\')" title="Удалить">🗑️</button>'
-            : '';
-
-        var isIframe = (item.mediaKind === 'iframe') ||
-                       String(vidSrc).indexOf('/play/embed/') !== -1 ||
-                       String(vidSrc).indexOf('://vk.com') !== -1;
-
-        var playerHtml = isIframe
-            ? '<iframe class="msb-reel-iframe" src="' + vidSrc + '" frameborder="0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen loading="lazy"></iframe>'
-            : '<video class="msb-reel-video" src="' + vidSrc + '" controls playsinline preload="metadata" onplay="pauseOtherChannelVideos(this)"></video>';
-
-        card.innerHTML = Array.of(
-            '<div class="msb-reel-header">',
-            '  <div>',
-            '    <span class="msb-reel-author">' + escapeEdgeHtml(item.author || 'Боец') + '</span>',
-            sourceBadge,
-            '    <span class="msb-reel-time">' + escapeEdgeHtml(item.time || '') + '</span>',
-            '  </div>',
-            delHtml,
-            '</div>',
-            '<div class="msb-reel-title">' + escapeEdgeHtml(item.title || '') + '</div>',
-            playerHtml,
-            '<div class="msb-reel-footer">',
-            '  <button type="button" class="msb-reel-like-btn ' + (isLiked ? 'liked' : '') + '" onclick="toggleChannelVideoLike(\'' + item.id + '\', this)">',
-            '    ' + (isLiked ? '❤️' : '🤍') + ' ' + likesArr.length,
-            '  </button>',
-            '</div>'
-        ).join('');
-        listEl.appendChild(card);
-    });
-}
-
-function pauseOtherChannelVideos(activeVid) {
-    var listEl = document.getElementById('msb-channels-feed-list');
-    if (!listEl) return;
-    listEl.querySelectorAll('video').forEach(function(v) {
-        if (v !== activeVid) {
-            try { v.pause(); } catch (e) {}
-        }
-    });
-}
-
-function toggleChannelVideoLike(videoId, btnEl) {
-    var me = getActiveChatIdentity();
-    if (!me) return;
-    fetch('/api/channels/like', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: videoId, user: me })
-    }).then(function() {
-        if (btnEl) {
-            var likedNow = !btnEl.classList.contains('liked');
-            btnEl.classList.toggle('liked', likedNow);
-            var num = parseInt(btnEl.textContent.replace(/\D+/g, ''), 10) || 0;
-            num = likedNow ? (num + 1) : Math.max(0, num - 1);
-            btnEl.textContent = (likedNow ? '❤️ ' : '🤍 ') + num;
-        }
-    }).catch(function() {});
-}
-
-function uploadChannelVideo() {
-    var me = getActiveChatIdentity();
-    if (!me) return alert('Сначала войдите под своим позывным!');
-    var fileInp = document.getElementById('msb-channel-file-inp');
-    var titleInp = document.getElementById('msb-channel-title-inp');
-    var statusEl = document.getElementById('msb-channel-upload-status');
-    var sendBtn = document.getElementById('msb-channel-send-btn');
-
-    if (!fileInp || !fileInp.files || fileInp.files.length === 0) {
-        return alert('Выберите видеоролик с устройства!');
-    }
-    var file = fileInp.files.item(0);
-    if (!file) return alert('Файл не выбран!');
-    if (file.size > 60 * 1024 * 1024) {
-        return alert('Ролик слишком большой (максимум 60 МБ). Выберите короткое видео!');
-    }
-
-    var title = (titleInp && titleInp.value.trim()) ? titleInp.value.trim() : 'Юмор МСБ-55115 😂';
-    if (statusEl) {
-        statusEl.style.display = 'block';
-        statusEl.style.color = '#facc15';
-        statusEl.textContent = '⏳ Отправка ролика на сервер...';
-    }
-    if (sendBtn) sendBtn.disabled = true;
-
-    var upUrl = '/api/channels/upload' +
-        '?sender=' + encodeURIComponent(me) +
-        '&title=' + encodeURIComponent(title) +
-        '&filename=' + encodeURIComponent(file.name || 'reel.mp4');
-
-    fetch(upUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: file
-    })
-    .then(function(r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-    })
-    .then(function(d) {
-        if (d && d.ok) {
-            fileInp.value = '';
-            if (titleInp) titleInp.value = '';
-            if (statusEl) statusEl.style.display = 'none';
-            toggleChannelUploadBox();
-            loadMsbChannelsFeed();
-        } else {
-            throw new Error('Save failed');
-        }
-    })
-    .catch(function() {
-        if (statusEl) {
-            statusEl.style.color = '#ef4444';
-            statusEl.textContent = '❌ Ошибка загрузки ролика на сервер';
-        }
-    })
-    .finally(function() {
-        if (sendBtn) sendBtn.disabled = false;
-    });
-}
-
-function deleteChannelVideo(videoId) {
-    if (!confirm('Удалить этот видеоролик из канала?')) return;
-    fetch('/api/channels/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: videoId })
-    }).then(function() { loadMsbChannelsFeed(); }).catch(function() {});
-}
-
-window.openMsbChannelsFeedModal = openMsbChannelsFeedModal;
-window.closeMsbChannelsModal = closeMsbChannelsModal;
-window.toggleChannelUploadBox = toggleChannelUploadBox;
-window.pullMoreChannelReels = pullMoreChannelReels;
-window.uploadChannelVideo = uploadChannelVideo;
-window.loadMsbChannelsFeed = loadMsbChannelsFeed;
-window.pauseOtherChannelVideos = pauseOtherChannelVideos;
-window.toggleChannelVideoLike = toggleChannelVideoLike;
-window.deleteChannelVideo = deleteChannelVideo;
-
 
 function closeMsbDevTab() {
     var modal = document.getElementById('msb-dev-tab-modal');
@@ -5426,1075 +1814,3 @@ window.toggleMsbRadialToolbar = toggleMsbRadialToolbar;
 window.openMsbDevTab = openMsbDevTab;
 window.closeMsbDevTab = closeMsbDevTab;
 window.toggleMsbPlusDropdown = toggleMsbPlusDropdown;
-
-function openShareContactModal() {
-    chatUser = getActiveChatIdentity();
-    if (!currentRoomId || !chatUser) {
-        alert('Сначала откройте чат, куда хотите отправить контакт!');
-        return;
-    }
-    toggleMsbRadialToolbar(false);
-
-    var modal = document.getElementById('msb-share-contact-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'msb-share-contact-modal';
-        modal.className = 'modal-overlay';
-        modal.style.zIndex = '235000';
-        modal.innerHTML =
-            '<div class="modal-box msb-themed-card">' +
-                '<h3 class="msb-themed-title"><span>👤 Поделиться контактом</span>' +
-                '<button type="button" class="modal-close" onclick="document.getElementById(\'msb-share-contact-modal\').style.display=\'none\'">&times;</button></h3>' +
-                '<div id="msb-share-contact-list" class="modal-list"></div>' +
-            '</div>';
-        modal.onclick = function(e) {
-            if (e.target === modal) modal.style.display = 'none';
-        };
-        document.body.appendChild(modal);
-    }
-
-    var listEl = document.getElementById('msb-share-contact-list');
-    listEl.innerHTML = '';
-    var contacts = friendsList.filter(function(f) { return f && !f.isGroup; });
-
-    if (contacts.length === 0) {
-        listEl.innerHTML = '<div style="color:#94a3b8;text-align:center;padding:14px;">В вашем списке пока нет друзей</div>';
-    } else {
-        contacts.forEach(function(c) {
-            var row = document.createElement('div');
-            row.className = 'modal-item';
-            var unitTxt = c.unit ? (' (' + escapeEdgeHtml(c.unit) + ')') : '';
-            row.innerHTML =
-                '<span>👤 <b>' + escapeEdgeHtml(c.name) + '</b>' + unitTxt + '</span>' +
-                '<span style="color:#4ade80;font-weight:800;">Отправить ➤</span>';
-            row.onclick = function() {
-                modal.style.display = 'none';
-                var qId = quotedMessageId || null, qTxt = quotedMessageText || null, qSnd = quotedMessageSender || null;
-                cancelReply();
-                enqueueChatPayload({
-                    sender: chatUser,
-                    room: currentRoomId,
-                    type: 'contact',
-                    text: JSON.stringify({ name: c.name, unit: c.unit || '' }),
-                    quoteId: qId,
-                    quoteText: qTxt,
-                    quoteSender: qSnd
-                });
-            };
-            listEl.appendChild(row);
-        });
-    }
-    modal.style.display = 'flex';
-}
-
-function openSharedContactChat(targetName) {
-    chatUser = getActiveChatIdentity();
-    if (!targetName || !chatUser) return;
-    if (targetName.toLowerCase() === chatUser.toLowerCase()) {
-        alert('Это ваш собственный контакт!');
-        return;
-    }
-    var existing = friendsList.find(function(f) {
-        return f && !f.isGroup && String(f.name || '').toLowerCase() === targetName.toLowerCase();
-    });
-    if (existing) {
-        selectChat(existing);
-    } else {
-        if (confirm('Добавить бойца «' + targetName + '» в друзья и открыть чат?')) {
-            fetch('/api/friends/request/send', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ from: chatUser, to: targetName })
-            }).catch(function() {});
-        }
-             selectChat({ name: targetName, isGroup: false, avatar: '', online: true });
-    }
-}
-
-window.openShareContactModal = openShareContactModal;
-window.openSharedContactChat = openSharedContactChat;
-
-(function initSmoothChatScrollBoost() {
-    var scrollTimer = null;
-    function bindScroll() {
-        var mDiv = document.getElementById('messages');
-        if (!mDiv || mDiv.getAttribute('data-smooth-bound') === '1') return;
-        mDiv.setAttribute('data-smooth-bound', '1');
-        mDiv.addEventListener('scroll', function() {
-            if (!mDiv.classList.contains('is-scrolling')) {
-                mDiv.classList.add('is-scrolling');
-            }
-            if (scrollTimer) clearTimeout(scrollTimer);
-            scrollTimer = setTimeout(function() {
-                mDiv.classList.remove('is-scrolling');
-            }, 180);
-        }, { passive: true });
-    }
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', bindScroll);
-    } else {
-        bindScroll();
-    }
-})();
-
-function ensureChatClearTrashBtn() {
-    mountChatHeaderIntoTopbar();
-    var targetContainer = document.getElementById('msb-top-partner-bar') || document.querySelector('#messenger-modal .chat-header');
-    if (!targetContainer) return;
-    targetContainer.style.position = 'relative';
-
-    var oldCalls = document.querySelector('#messenger-modal .chat-header-calls');
-    if (oldCalls) oldCalls.style.display = 'none';
-
-
-    var hub = document.getElementById('msb-chat-actions-hub');
-    if (!hub) {
-        hub = document.createElement('div');
-        hub.id = 'msb-chat-actions-hub';
-        hub.className = 'msb-chat-actions-hub';
-        hub.innerHTML = [
-            '<button type="button" id="msb-chat-hub-btn" class="msb-chat-hub-btn">',
-            '  <span class="hub-mini-trio">',
-            '    <span class="hm-ico hm-call">📞</span>',
-            '    <span class="hm-ico hm-vid">🎥</span>',
-            '    <span class="hm-ico hm-del">🗑️</span>',
-            '  </span>',
-            '  <span class="hub-caret">▾</span>',
-            '</button>',
-            '<div id="msb-chat-hub-menu" class="msb-chat-hub-menu">',
-            '  <button type="button" class="msb-hub-item call" id="msb-hub-act-audio">📞</button>',
-            '  <button type="button" class="msb-hub-item video" id="msb-hub-act-video">🎥</button>',
-            '  <button type="button" class="msb-hub-item trash" id="msb-hub-act-trash">🗑️</button>',
-            '</div>'
-
-        ].join('');
-        targetContainer.appendChild(hub);
-
-
-        var toggleBtn = document.getElementById('msb-chat-hub-btn');
-        var menuEl = document.getElementById('msb-chat-hub-menu');
-
-        toggleBtn.onclick = function(e) {
-            e.stopPropagation();
-            var isOpen = menuEl.classList.contains('open');
-            menuEl.classList.toggle('open', !isOpen);
-            toggleBtn.classList.toggle('active', !isOpen);
-        };
-
-        document.getElementById('msb-hub-act-audio').onclick = function(e) {
-            e.stopPropagation();
-            menuEl.classList.remove('open');
-            toggleBtn.classList.remove('active');
-            triggerCallInDev('Аудиозвонок', currentPartner);
-        };
-
-        document.getElementById('msb-hub-act-video').onclick = function(e) {
-            e.stopPropagation();
-            menuEl.classList.remove('open');
-            toggleBtn.classList.remove('active');
-            triggerCallInDev('Видеозвонок', currentPartner);
-        };
-
-        document.getElementById('msb-hub-act-trash').onclick = function(e) {
-            e.stopPropagation();
-            menuEl.classList.remove('open');
-            toggleBtn.classList.remove('active');
-            clearCurrentRoomHistoryForever();
-        };
-
-        document.addEventListener('click', function(ev) {
-            if (menuEl.classList.contains('open') && !hub.contains(ev.target)) {
-                menuEl.classList.remove('open');
-                toggleBtn.classList.remove('active');
-            }
-        });
-    }
-
-    if (hub.parentElement !== targetContainer) {
-        targetContainer.appendChild(hub);
-    }
-    var menuRef = document.getElementById('msb-chat-hub-menu');
-    var btnRef = document.getElementById('msb-chat-hub-btn');
-    if (menuRef) menuRef.classList.remove('open');
-    if (btnRef) btnRef.classList.remove('active');
-    hub.style.display = currentRoomId ? 'flex' : 'none';
-}
-
-
-
-function clearCurrentRoomHistoryForever() {
-    chatUser = getActiveChatIdentity();
-    if (!currentRoomId || !chatUser) return;
-    var label = isCurrentGroup ? ('конференции «' + currentPartner + '»') : ('с бойцом «' + currentPartner + '»');
-    if (!confirm('⚠️ Полностью удалить ВСЮ переписку ' + label + ' без возможности восстановления?')) return;
-
-    var roomToClear = currentRoomId;
-    try { localStorage.removeItem('msb_cache_room_' + roomToClear); } catch (e) {}
-    msbOutboxQueue = msbOutboxQueue.filter(function(item) { return !item || item.room !== roomToClear; });
-    saveTextOutboxToStorage();
-    renderedMsgIds.clear();
-    lastMessagesCount = 0;
-
-    var mDiv = getMessagesDiv();
-    if (mDiv) {
-        mDiv.innerHTML = '<div class="chat-placeholder">Переписка удалена без возможности восстановления.</div>';
-    }
-    if (window._msbLastMsgMem) delete window._msbLastMsgMem[roomToClear];
-    lastFriendsRenderSig = '';
-    renderFriends();
-
-    if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-        try {
-            ws.send(JSON.stringify({
-                type: 'clear_room_history',
-                room: roomToClear,
-                sender: chatUser
-            }));
-        } catch (e) {}
-    }
-
-    fetch('/api/messages/clear-room', {
-        method: 'POST',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room: roomToClear, sender: chatUser })
-    }).then(function() {
-        loadFriendsAndRequests(true);
-    }).catch(function() {});
-}
-
-(function hookRoomClearedWS() {
-    var origHandler = window.handleIncomingChatWS;
-    window.handleIncomingChatWS = function(packet) {
-        if (packet && packet.type === 'chat_room_cleared' && packet.room) {
-            var rClean = String(packet.room).trim().toLowerCase();
-            try { localStorage.removeItem('msb_cache_room_' + rClean); } catch (e) {}
-            if (window._msbLastMsgMem) delete window._msbLastMsgMem[rClean];
-            if (currentRoomId && String(currentRoomId).trim().toLowerCase() === rClean) {
-                renderedMsgIds.clear();
-                lastMessagesCount = 0;
-                var mDiv = getMessagesDiv();
-                if (mDiv) {
-                    mDiv.innerHTML = '<div class="chat-placeholder">Переписка удалена без возможности восстановления.</div>';
-                }
-            }
-            lastFriendsRenderSig = '';
-            loadFriendsAndRequests(true);
-            return;
-        }
-        if (typeof origHandler === 'function') origHandler(packet);
-    };
-})();
-
-window.ensureChatClearTrashBtn = ensureChatClearTrashBtn;
-window.clearCurrentRoomHistoryForever = clearCurrentRoomHistoryForever;
-/* === ИНТЕГРАЦИЯ ПЛАНЕТЫ «СТРИМ» И ВИДЕОКОНФЕРЕНЦИЙ (v4 STABLE) === */
-var msbStreamHub = {
-  rooms: [],
-  currentRoom: null,
-  localScreenStream: null,
-  isBroadcaster: false,
-  nativeCaptureActive: false,
-  zoomMode: 0
-};
-
-function msbEnsureStreamStyles() {
-  var old = document.getElementById('msb-sroom-injected-css');
-  if (old) old.remove();
-  var st = document.createElement('style');
-  st.id = 'msb-sroom-injected-css';
-  st.textContent = [
-    '.planet-stream-msb { top: 44%; right: -6px;',
-    '  animation: msbPlanetFloatBob 4s ease-in-out infinite; }',
-    '.real-stream-crimson { width: 68px; height: 68px; background: #881337;',
-    '  box-shadow: 0 0 24px rgba(244,63,94,0.7),',
-    '  inset 0 0 12px rgba(254,205,211,0.8); }',
-    '.real-stream-crimson .real-planet-tex { position: absolute; inset: 0;',
-    '  width: 200%; animation: msbSurfaceRotate 14s linear infinite;',
-    '  background: radial-gradient(circle at 30% 30%,',
-    '    #fb7185, #e11d48 55%, #4c0519); }',
-    '.msb-stream-planet-label { padding: 3px 10px; border-radius: 999px;',
-    '  background: rgba(136,19,55,0.92); border: 1.5px solid #fb7185;',
-    '  color: #ffe4e6; font-size: 11px; font-weight: 800; }',
-    '#msb-sroom-create-modal, #msb-sroom-planet-modal {',
-    '  z-index: 265000 !important; overflow-y: auto !important;',
-    '  align-items: flex-start !important; padding: 16px 12px 40px !important; }',
-    '#msb-sroom-create-modal .login-box, #msb-sroom-planet-modal .modal-box {',
-    '  margin: auto !important; max-height: 88vh !important;',
-    '  overflow-y: auto !important; width: 100% !important; }',
-    '#msb-sroom-active-modal { position: fixed !important; top: 0 !important;',
-    '  left: 0 !important; right: 0 !important; bottom: 0 !important;',
-    '  width: 100% !important; height: 100% !important;',
-    '  z-index: 268000 !important; padding: 0 !important;',
-    '  margin: 0 !important; background: #000 !important; }',
-    '.msb-sroom-box { width: 100%; height: 100%; background: #090d16;',
-    '  color: #f8fafc; display: flex; flex-direction: column;',
-    '  padding: max(6px, env(safe-area-inset-top)) 6px ',
-    '           max(8px, env(safe-area-inset-bottom)) 6px;',
-    '  gap: 6px; box-sizing: border-box; overflow: hidden; }',
-    '.msb-sroom-video-wrap { position: relative; flex: 1 1 auto;',
-    '  width: 100%; min-height: 180px; background: #000;',
-    '  border-radius: 10px; overflow: hidden; }',
-    '#msb-sroom-player, #msb-sroom-canvas-view, #msb-sroom-fast-canvas {',
-    '  position: absolute !important; inset: 0 !important;',
-    '  width: 100% !important; height: 100% !important;',
-    '  max-width: none !important; max-height: none !important;',
-    '  margin: 0 !important; object-fit: contain !important;',
-    '  background: #000; transform-origin: center center; }',
-    '.msb-sroom-video-wrap.zoom-cover #msb-sroom-player,',
-    '.msb-sroom-video-wrap.zoom-cover #msb-sroom-canvas-view,',
-    '.msb-sroom-video-wrap.zoom-cover #msb-sroom-fast-canvas {',
-    '  object-fit: cover !important; }',
-    '.msb-sroom-video-wrap.zoom-apk-land #msb-sroom-canvas-view,',
-    '.msb-sroom-video-wrap.zoom-apk-land #msb-sroom-fast-canvas {',
-    '  object-fit: contain !important; transform: scale(1.78) !important; }',
-    '.msb-sroom-ctrl-overlay { position: absolute; left: 12px; right: 12px;',
-    '  bottom: calc(16px + env(safe-area-inset-bottom, 0px));',
-    '  z-index: 50; display: flex; flex-wrap: wrap;',
-    '  justify-content: space-between; gap: 8px; pointer-events: none; }',
-    '.msb-sroom-ov-btn { pointer-events: auto; width: auto !important;',
-    '  padding: 9px 14px !important; border-radius: 10px;',
-    '  background: rgba(15,23,42,0.88) !important;',
-    '  border: 1.5px solid #38bdf8 !important; color: #fff !important;',
-    '  font-size: 13px !important; font-weight: 800; cursor: pointer;',
-    '  box-shadow: 0 4px 12px rgba(0,0,0,0.7); }',
-    '.msb-sroom-video-wrap.is-full { position: fixed !important;',
-    '  top: 0 !important; left: 0 !important; right: 0 !important;',
-    '  bottom: 0 !important; width: 100% !important; height: 100% !important;',
-    '  z-index: 299999 !important; border-radius: 0 !important; }',
-    '.msb-sroom-list-item { display: flex; justify-content: space-between;',
-    '  align-items: center; gap: 10px; padding: 12px; border-radius: 12px;',
-    '  background: rgba(15,23,42,0.8); border: 1px solid rgba(56,189,248,0.3); }',
-    '@media (orientation: landscape) and (max-height: 620px) {',
-    '  .msb-sroom-box { padding: 2px 6px !important; gap: 2px !important; }',
-    '  #msb-sroom-active-sub, #msb-sroom-status-bar,',
-    '  #msb-sroom-viewers-bar { display: none !important; }',
-    '  .msb-sroom-top-hdr { padding: 2px 4px !important; }',
-    '}'
-  ].join('\n');
-  document.head.appendChild(st);
-}
-
-function sendMsbStreamWS(payload) {
-  if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-    try { ws.send(JSON.stringify(payload)); } catch (e) {}
-  }
-}
-window.openCreateStreamRoomModal = function () {
-  msbEnsureStreamStyles();
-  var drop = document.getElementById('msb-plus-dropdown');
-  if (drop) drop.classList.remove('open');
-  if (typeof toggleMsbRadialToolbar === 'function') {
-    toggleMsbRadialToolbar(false);
-  }
-
-  var m = document.getElementById('msb-sroom-create-modal');
-  if (!m) {
-    m = document.createElement('div');
-    m.id = 'msb-sroom-create-modal';
-    m.className = 'custom-modal-overlay';
-    m.style.zIndex = '238000';
-    m.innerHTML = [
-      '<div class="login-box msb-themed-card" ',
-      'style="max-width:410px; text-align:left;">',
-      '  <h3 class="msb-themed-title" style="text-align:center;">',
-      '    🎥 Создать видеоконференцию',
-      '  </h3>',
-      '  <label style="font-size:12px; color:#94a3b8;">Название комнаты:</label>',
-      '  <input type="text" id="msb-sroom-name-inp" ',
-      '    placeholder="Например: Оперативный стрим">',
-      '  <div style="margin: 10px 0;">',
-      '    <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">',
-      '      Доступ к комнате:',
-      '    </div>',
-      '    <label style="display:flex; align-items:center; gap:8px; ',
-      '      margin-bottom:8px; cursor:pointer; font-size:14px;">',
-      '      <input type="radio" name="msbSroomVis" value="all" checked ',
-      '        style="width:auto; margin:0;">',
-      '      <span>🌍 Видно всем</span>',
-      '    </label>',
-      '    <label style="display:flex; align-items:center; gap:8px; ',
-      '      cursor:pointer; font-size:14px;">',
-      '      <input type="radio" name="msbSroomVis" value="private" ',
-      '        style="width:auto; margin:0;">',
-      '      <span>🔒 Только указанным участникам</span>',
-      '    </label>',
-      '  </div>',
-      '  <div id="msb-sroom-members-box" style="display:none;">',
-      '    <label style="font-size:12px; color:#94a3b8;">',
-      '      Участники (позывные через запятую):',
-      '    </label>',
-      '    <input type="text" id="msb-sroom-members-inp" ',
-      '      placeholder="Позывной1, Позывной2">',
-      '  </div>',
-      '  <button type="button" class="msb-themed-btn" ',
-      '    onclick="submitCreateStreamRoom()">🚀 Создать и войти</button>',
-      '  <button type="button" class="viewer-btn" ',
-      '    onclick="document.getElementById(\'msb-sroom-create-modal\')',
-      '    .style.display=\'none\'">Отмена</button>',
-      '</div>'
-    ].join('');
-    document.body.appendChild(m);
-    m.querySelectorAll('input[name="msbSroomVis"]').forEach(function (r) {
-      r.addEventListener('change', function (e) {
-        var box = document.getElementById('msb-sroom-members-box');
-        box.style.display = e.target.value === 'private' ? 'block' : 'none';
-      });
-    });
-  }
-  document.getElementById('msb-sroom-name-inp').value = '';
-  document.getElementById('msb-sroom-members-inp').value = '';
-  m.style.display = 'flex';
-};
-
-window.submitCreateStreamRoom = function () {
-  var me = getActiveChatIdentity();
-  if (!me) return alert('Сначала войдите под своим позывным!');
-  var inpName = document.getElementById('msb-sroom-name-inp').value || '';
-  var name = inpName.trim() || ('Стрим ' + me);
-  var visEl = document.querySelector('input[name="msbSroomVis"]:checked');
-  var visibility = visEl ? visEl.value : 'all';
-  var membersRaw = document.getElementById('msb-sroom-members-inp').value || '';
-  var members = visibility === 'private'
-    ? membersRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
-    : [];
-  if (visibility === 'private' && members.length === 0) {
-    return alert('Укажите хотя бы одного участника!');
-  }
-
-  fetch('/api/stream-rooms/create', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      creator: me,
-      name: name,
-      visibility: visibility,
-      members: members
-    })
-  })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d && d.ok && d.room) {
-        document.getElementById('msb-sroom-create-modal').style.display = 'none';
-        joinMsbStreamRoom(d.room.id);
-      } else {
-        alert('❌ ' + ((d && d.message) || 'Ошибка'));
-      }
-    })
-    .catch(function () { alert('❌ Ошибка связи с сервером'); });
-};
-window.landOnStreamPlanet = function () {
-  msbEnsureStreamStyles();
-  var me = getActiveChatIdentity();
-  if (!me) return;
-  var m = document.getElementById('msb-sroom-planet-modal');
-  if (!m) {
-    m = document.createElement('div');
-    m.id = 'msb-sroom-planet-modal';
-    m.className = 'custom-modal-overlay';
-    m.style.zIndex = '237500';
-    m.innerHTML = [
-      '<div class="modal-box msb-themed-card" style="max-width:440px;">',
-      '  <h3 class="msb-themed-title"><span>🎥 Планета «Стрим»</span>',
-      '  <button type="button" class="modal-close" ',
-      '    onclick="document.getElementById(\'msb-sroom-planet-modal\')',
-      '    .style.display=\'none\'">&times;</button></h3>',
-      '  <div id="msb-sroom-planet-list" class="modal-list" ',
-      '    style="max-height:55vh;"></div>',
-      '  <button type="button" class="msb-themed-btn" style="margin-top:12px;" ',
-      '    onclick="document.getElementById(\'msb-sroom-planet-modal\')',
-      '    .style.display=\'none\'; openCreateStreamRoomModal();">',
-      '    ➕ Создать свой стрим',
-      '  </button>',
-      '</div>'
-    ].join('');
-    document.body.appendChild(m);
-  }
-  m.style.display = 'flex';
-  refreshStreamPlanetRoomsList();
-};
-
-function refreshStreamPlanetRoomsList() {
-  var listEl = document.getElementById('msb-sroom-planet-list');
-  var me = getActiveChatIdentity();
-  if (!listEl || !me) return;
-  listEl.innerHTML =
-    '<div style="text-align:center; color:#94a3b8; padding:14px;">' +
-    'Сканирование эфира...</div>';
-  var url = '/api/stream-rooms/list?user=' + encodeURIComponent(me) +
-            '&t=' + Date.now();
-  fetch(url, { cache: 'no-store' })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      var rooms = (d && Array.isArray(d.rooms)) ? d.rooms : [];
-      listEl.innerHTML = '';
-      if (!rooms.length) {
-        listEl.innerHTML =
-          '<div style="text-align:center; color:#94a3b8; padding:18px;">' +
-          'Нет активных стримов</div>';
-        return;
-      }
-      rooms.forEach(function (rm) {
-        var row = document.createElement('div');
-        row.className = 'msb-sroom-list-item';
-        var visLabel = rm.visibility === 'all' ? '🌍 Всем' : '🔒 Закрытая';
-        var liveTag = rm.broadcaster
-          ? (' • 🔴 ' + escapeEdgeHtml(rm.broadcaster))
-          : '';
-        row.innerHTML = [
-          '<div style="min-width:0; flex:1;">',
-          '  <div style="font-weight:800; font-size:15px;">',
-               escapeEdgeHtml(rm.name),
-          '  </div>',
-          '  <div style="font-size:12px; color:#94a3b8;">',
-               escapeEdgeHtml(rm.creator) + ' • ' + visLabel + liveTag,
-          '  </div>',
-          '</div>',
-          '<button type="button" class="msb-dir-act-btn chat" ',
-          '  onclick="document.getElementById(\'msb-sroom-planet-modal\')',
-          '  .style.display=\'none\'; joinMsbStreamRoom(\'' + rm.id + '\')">',
-          '  Войти',
-          '</button>'
-        ].join('');
-        listEl.appendChild(row);
-      });
-    });
-}
-
-function ensureMsbStreamRoomModal() {
-  var oldM = document.getElementById('msb-sroom-active-modal');
-  if (oldM && !oldM.getAttribute('data-v5-safe')) {
-    oldM.remove();
-    oldM = null;
-  }
-  if (oldM) return oldM;
-
-  var m = document.createElement('div');
-  m.id = 'msb-sroom-active-modal';
-  m.setAttribute('data-v5-safe', '1');
-  m.className = 'custom-modal-overlay';
-  m.style.zIndex = '268000';
-  m.innerHTML = [
-    '<div class="msb-sroom-box">',
-    '  <div class="msb-sroom-top-hdr" style="display:flex; ',
-    '    justify-content:space-between; align-items:center; ',
-    '    flex-wrap:wrap; gap:6px; flex-shrink:0;">',
-    '    <div style="min-width:0; flex:1;">',
-    '      <h3 id="msb-sroom-active-title" ',
-    '        style="margin:0; color:#38bdf8; font-size:16px;">🎥 Стрим</h3>',
-    '      <div id="msb-sroom-active-sub" ',
-    '        style="font-size:11px; color:#94a3b8;"></div>',
-    '    </div>',
-    '    <div style="display:flex; gap:6px; flex-wrap:wrap;">',
-    '      <button type="button" id="msb-sroom-share-btn" ',
-    '        class="msb-dir-act-btn add" ',
-    '        onclick="toggleStreamRoomScreenShare()">🖥 Экран</button>',
-    '      <button type="button" id="msb-sroom-close-all-btn" ',
-    '        class="msb-work-close-btn" ',
-    '        style="display:none; background:#b91c1c;" ',
-    '        onclick="deleteMsbStreamRoom()">🗑 Закрыть</button>',
-    '      <button type="button" class="msb-work-close-btn" ',
-    '        onclick="leaveMsbStreamRoom()">Выйти</button>',
-    '    </div>',
-    '  </div>',
-    '  <div id="msb-sroom-video-wrap" class="msb-sroom-video-wrap">',
-    '    <video id="msb-sroom-player" autoplay playsinline muted ',
-    '      style="display:none;"></video>',
-    '    <img id="msb-sroom-canvas-view" alt="" style="display:none;" />',
-    '    <canvas id="msb-sroom-fast-canvas" ',
-    '      style="display:none; position:absolute; inset:0; ',
-    '      width:100%; height:100%; object-fit:contain; ',
-    '      background:#000;"></canvas>',
-    '    <div class="msb-sroom-ctrl-overlay">',
-    '      <button type="button" id="msb-sroom-zoom-btn" ',
-    '        class="msb-sroom-ov-btn" style="border-color:#22c55e;" ',
-    '        onclick="cycleMsbStreamZoom()">🔍 Масштаб: Авто</button>',
-    '      <button type="button" id="msb-sroom-fs-btn" ',
-    '        class="msb-sroom-ov-btn" ',
-    '        onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>',
-    '    </div>',
-    '  </div>',
-    '  <div id="msb-sroom-status-bar" style="font-size:12px; ',
-    '    color:#facc15; font-weight:700; flex-shrink:0;">',
-    '    Ожидание трансляции экрана...',
-    '  </div>',
-    '  <div id="msb-sroom-viewers-bar" style="font-size:11px; ',
-    '    color:#cbd5e1; flex-shrink:0;"></div>',
-    '</div>'
-  ].join('');
-  document.body.appendChild(m);
-  return m;
-}
-window.cycleMsbStreamZoom = function () {
-  var wrap = document.getElementById('msb-sroom-video-wrap');
-  var btn = document.getElementById('msb-sroom-zoom-btn');
-  if (!wrap) return;
-  msbStreamHub.zoomMode = (msbStreamHub.zoomMode + 1) % 3;
-  wrap.classList.remove('zoom-cover', 'zoom-apk-land');
-  if (msbStreamHub.zoomMode === 1) {
-    wrap.classList.add('zoom-cover');
-    if (btn) btn.textContent = '🔍 Масштаб: Заполнить';
-  } else if (msbStreamHub.zoomMode === 2) {
-    wrap.classList.add('zoom-apk-land');
-    if (btn) btn.textContent = '🔍 Масштаб: Крупно (APK)';
-  } else {
-    if (btn) btn.textContent = '🔍 Масштаб: Авто';
-  }
-};
-
-window.toggleMsbStreamFullscreen = function () {
-  var wrap = document.getElementById('msb-sroom-video-wrap');
-  var btn = document.getElementById('msb-sroom-fs-btn');
-  if (!wrap) return;
-  var goFull = !wrap.classList.contains('is-full');
-  wrap.classList.toggle('is-full', goFull);
-  if (btn) btn.textContent = goFull ? '✖ Выйти' : '⛶ На весь экран';
-  try {
-    if (goFull && wrap.requestFullscreen) {
-      wrap.requestFullscreen().catch(function () {});
-    } else if (!goFull && document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(function () {});
-    }
-  } catch (e) {}
-};
-
-window.joinMsbStreamRoom = function (roomId) {
-  var me = getActiveChatIdentity();
-  if (!me || !roomId) return;
-  msbEnsureStreamStyles();
-  ensureMsbStreamRoomModal();
-  msbStreamHub.currentRoom = { id: roomId };
-  acquireStreamWakeLock();
-  startStreamRoomWatchdog();
-  sendMsbStreamWS({ type: 'sroom_join', roomId: roomId, user: me });
-};
-
-window.deleteMsbStreamRoom = function () {
-  var me = getActiveChatIdentity();
-  if (!msbStreamHub.currentRoom || !me) return;
-  if (!confirm('Закрыть эту видеоконференцию для всех участников?')) return;
-  var rId = msbStreamHub.currentRoom.id;
-  stopStreamRoomScreenShare(true);
-  fetch('/api/stream-rooms/delete', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ roomId: rId, user: me })
-  }).catch(function () {});
-  leaveMsbStreamRoom();
-};
-
-window.leaveMsbStreamRoom = function () {
-  var me = getActiveChatIdentity();
-  releaseStreamWakeLock();
-  if (msbStreamWatchdogTimer) {
-    clearInterval(msbStreamWatchdogTimer);
-    msbStreamWatchdogTimer = null;
-  }
-  stopStreamRoomScreenShare(true);
-  if (msbStreamHub.currentRoom && me) {
-    sendMsbStreamWS({
-      type: 'sroom_leave',
-      roomId: msbStreamHub.currentRoom.id,
-      user: me
-    });
-  }
-  msbStreamHub.currentRoom = null;
-  msbStreamHub.frameRenderBusy = false;
-  msbStreamHub.latestB64Frame = null;
-  msbStreamHub.latestBlobFrame = null;
-  var wrap = document.getElementById('msb-sroom-video-wrap');
-  if (wrap) wrap.classList.remove('is-full', 'zoom-cover', 'zoom-apk-land');
-  var imgView = document.getElementById('msb-sroom-canvas-view');
-  if (imgView) {
-    imgView.style.display = 'none';
-    imgView.removeAttribute('src');
-  }
-  var m = document.getElementById('msb-sroom-active-modal');
-  if (m) m.style.display = 'none';
-};
-
-function updateStreamRoomViewersUI(participants, broadcaster) {
-  var vBar = document.getElementById('msb-sroom-viewers-bar');
-  var stBar = document.getElementById('msb-sroom-status-bar');
-  if (vBar && Array.isArray(participants)) {
-    vBar.textContent = '👥 В комнате (' + participants.length + '): ' +
-                       participants.join(', ');
-  }
-  if (stBar && !msbStreamHub.isBroadcaster) {
-    stBar.textContent = broadcaster
-      ? ('🔴 В эфире: ' + broadcaster)
-      : 'Ожидание начала трансляции...';
-  }
-}
-
-var msbStreamWakeLock = null;
-var msbStreamWatchdogTimer = null;
-var msbLastFrameReceivedTs = 0;
-
-async function acquireStreamWakeLock() {
-  try {
-    if ('wakeLock' in navigator && !msbStreamWakeLock) {
-      msbStreamWakeLock = await navigator.wakeLock.request('screen');
-      msbStreamWakeLock.addEventListener('release', function () {
-        msbStreamWakeLock = null;
-      });
-    }
-  } catch (e) {}
-}
-
-function releaseStreamWakeLock() {
-  if (msbStreamWakeLock) {
-    try { msbStreamWakeLock.release(); } catch (e) {}
-    msbStreamWakeLock = null;
-  }
-}
-
-function startStreamRoomWatchdog() {
-  if (msbStreamWatchdogTimer) clearInterval(msbStreamWatchdogTimer);
-  msbLastFrameReceivedTs = Date.now();
-  msbStreamWatchdogTimer = setInterval(function () {
-    var modal = document.getElementById('msb-sroom-active-modal');
-    if (!msbStreamHub.currentRoom || !modal || modal.style.display !== 'flex') {
-      clearInterval(msbStreamWatchdogTimer);
-      msbStreamWatchdogTimer = null;
-      releaseStreamWakeLock();
-      return;
-    }
-    acquireStreamWakeLock();
-
-    if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) {
-      if (typeof connectWS === 'function') connectWS(true);
-      return;
-    }
-
-    if (!msbStreamHub.isBroadcaster && (Date.now() - msbLastFrameReceivedTs > 5000)) {
-      msbLastFrameReceivedTs = Date.now();
-      msbStreamHub.frameRenderBusy = false;
-      sendMsbStreamWS({
-        type: 'sroom_join',
-        roomId: msbStreamHub.currentRoom.id,
-        user: getActiveChatIdentity()
-      });
-    }
-  }, 3000);
-}
-
-var msbDesktopCapTimer = null;
-
-window.toggleStreamRoomScreenShare = async function () {
-  if (msbStreamHub.localScreenStream || msbStreamHub.nativeCaptureActive) {
-    stopStreamRoomScreenShare(true);
-    return;
-  }
-  if (!msbStreamHub.currentRoom) return;
-  var me = getActiveChatIdentity();
-  var stBar = document.getElementById('msb-sroom-status-bar');
-
-  if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
-    stBar.textContent = '⏳ Разрешите запись экрана в окне Android...';
-    window.MsbNative.startScreenShare();
-    return;
-  }
-
-  try {
-    var stream = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        cursor: 'always',
-        width: { ideal: 1280, max: 1280 },
-        height: { ideal: 720, max: 720 },
-        frameRate: { ideal: 12, max: 15 }
-      },
-      audio: false
-    });
-    activateLocalBroadcastStream(stream, me, false);
-  } catch (err) {
-    stBar.textContent = 'Трансляция отменена.';
-  }
-};
-
-function activateLocalBroadcastStream(stream, me, isFromNativeApk) {
-  var player = document.getElementById('msb-sroom-player');
-  var imgView = document.getElementById('msb-sroom-canvas-view');
-  var stBar = document.getElementById('msb-sroom-status-bar');
-  var btn = document.getElementById('msb-sroom-share-btn');
-
-  msbStreamHub.localScreenStream = stream;
-  msbStreamHub.isBroadcaster = true;
-  btn.textContent = '⏹ Стоп';
-  stBar.textContent = '🟢 Вы ведёте прямую трансляцию экрана!';
-  sendMsbStreamWS({
-    type: 'sroom_start_broadcast',
-    roomId: msbStreamHub.currentRoom.id,
-    user: me
-  });
-
-  if (isFromNativeApk) {
-    player.style.display = 'none';
-    imgView.style.display = 'block';
-  } else {
-    imgView.style.display = 'none';
-    player.style.display = 'block';
-    player.srcObject = stream;
-    player.muted = true;
-    player.play().catch(function () {});
-
-    var capCanvas = document.createElement('canvas');
-    var capCtx = capCanvas.getContext('2d', { alpha: false });
-    var encBusy = false;
-    if (msbDesktopCapTimer) clearInterval(msbDesktopCapTimer);
-    msbDesktopCapTimer = setInterval(function () {
-      if (encBusy || !msbStreamHub.isBroadcaster ||
-          !msbStreamHub.currentRoom || player.readyState < 2) return;
-      if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 262144) return;
-      var vw = player.videoWidth || 1280;
-      var vh = player.videoHeight || 720;
-      var scale = vw > 720 ? (720 / vw) : 1;
-      var tw = Math.round(vw * scale);
-      var th = Math.round(vh * scale);
-      if (capCanvas.width !== tw || capCanvas.height !== th) {
-        capCanvas.width = tw;
-        capCanvas.height = th;
-      }
-      capCtx.drawImage(player, 0, 0, tw, th);
-      encBusy = true;
-      capCanvas.toBlob(function (blob) {
-        if (!blob || !msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom) {
-          encBusy = false;
-          return;
-        }
-        blob.arrayBuffer().then(function (buf) {
-          encBusy = false;
-          sendBinaryScreenFrame(buf);
-        }).catch(function () { encBusy = false; });
-      }, 'image/jpeg', 0.52);
-    }, 180);
-
-    var vTrack = stream.getVideoTracks()[0];
-    if (vTrack) {
-      vTrack.addEventListener('ended', function () {
-        stopStreamRoomScreenShare(true);
-      });
-    }
-  }
-}
-
-function stopStreamRoomScreenShare(notifyServer) {
-  var me = getActiveChatIdentity();
-  if (msbDesktopCapTimer) {
-    clearInterval(msbDesktopCapTimer);
-    msbDesktopCapTimer = null;
-  }
-  if (msbStreamHub.nativeCaptureActive && window.MsbNative &&
-      typeof window.MsbNative.stopScreenShare === 'function') {
-    try { window.MsbNative.stopScreenShare(); } catch (e) {}
-  }
-  msbStreamHub.nativeCaptureActive = false;
-  if (msbStreamHub.localScreenStream) {
-    msbStreamHub.localScreenStream.getTracks().forEach(function (t) {
-      try { t.stop(); } catch (e) {}
-    });
-    msbStreamHub.localScreenStream = null;
-  }
-  if (msbStreamHub.isBroadcaster && notifyServer &&
-      msbStreamHub.currentRoom && me) {
-    sendMsbStreamWS({
-      type: 'sroom_stop_broadcast',
-      roomId: msbStreamHub.currentRoom.id,
-      user: me
-    });
-  }
-  msbStreamHub.isBroadcaster = false;
-  var player = document.getElementById('msb-sroom-player');
-  if (player) { player.srcObject = null; player.style.display = 'none'; }
-  var imgView = document.getElementById('msb-sroom-canvas-view');
-  if (imgView) { imgView.removeAttribute('src'); imgView.style.display = 'none'; }
-  var btn = document.getElementById('msb-sroom-share-btn');
-  if (btn) btn.textContent = '🖥 Экран';
-}
-window.handleMsbStreamRoomWS = function (msg) {
-  if (!msg || !msg.type) return;
-  var me = getActiveChatIdentity();
-  var meLow = String(me || '').trim().toLowerCase();
-
-  if (msg.type === 'sroom_list_updated') {
-    var pModal = document.getElementById('msb-sroom-planet-modal');
-    if (pModal && pModal.style.display === 'flex') refreshStreamPlanetRoomsList();
-    return;
-  }
-  if (msg.type === 'sroom_denied') {
-    alert('🔒 Доступ закрыт.');
-    return;
-  }
-  if (msg.type === 'sroom_closed') {
-    if (msbStreamHub.currentRoom && msbStreamHub.currentRoom.id === msg.roomId) {
-      alert('🎥 Стрим завершён.');
-      leaveMsbStreamRoom();
-    }
-    return;
-  }
-  if (msg.type === 'sroom_joined') {
-    msbStreamHub.currentRoom = {
-      id: msg.roomId,
-      name: msg.name,
-      visibility: msg.visibility
-    };
-    msbStreamHub.frameRenderBusy = false;
-    var modal = ensureMsbStreamRoomModal();
-    document.getElementById('msb-sroom-active-title').textContent =
-      '🎥 ' + msg.name;
-    var visTxt = msg.visibility === 'all' ? '🌍 Видно всем' : '🔒 Закрытая';
-    document.getElementById('msb-sroom-active-sub').textContent =
-      visTxt + ' • ' + msg.creator;
-    var isOwner = (String(msg.creator || '').trim().toLowerCase() === meLow);
-    var shBtn = document.getElementById('msb-sroom-share-btn');
-    var clBtn = document.getElementById('msb-sroom-close-all-btn');
-    shBtn.style.display = isOwner ? 'inline-block' : 'none';
-    clBtn.style.display = isOwner ? 'inline-block' : 'none';
-    modal.style.display = 'flex';
-    updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
-    return;
-  }
-  if (msg.type === 'sroom_State' || msg.type === 'sroom_broadcaster_started') {
-    updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
-    return;
-  }
-  if (msg.type === 'sroom_broadcast_stopped') {
-    if (!msbStreamHub.isBroadcaster) {
-      msbStreamHub.frameRenderBusy = false;
-      var imgView = document.getElementById('msb-sroom-canvas-view');
-      if (imgView) {
-        imgView.removeAttribute('src');
-        imgView.style.display = 'none';
-      }
-      var stBar = document.getElementById('msb-sroom-status-bar');
-      if (stBar) stBar.textContent = 'Трансляция экрана завершена.';
-    }
-    return;
-  }
-  if (msg.type === 'sroom_frame' && msg.b64 && !msbStreamHub.isBroadcaster) {
-    msbStreamHub.latestB64Frame = msg.b64;
-    if (msbStreamHub.frameRenderBusy) return;
-    msbStreamHub.frameRenderBusy = true;
-
-    var safetyUnlock = setTimeout(function () {
-      msbStreamHub.frameRenderBusy = false;
-    }, 800);
-
-    requestAnimationFrame(function drawNext() {
-      var nextB64 = msbStreamHub.latestB64Frame;
-      msbStreamHub.latestB64Frame = null;
-      var imgEl = document.getElementById('msb-sroom-canvas-view');
-      if (!imgEl || !nextB64) {
-        clearTimeout(safetyUnlock);
-        msbStreamHub.frameRenderBusy = false;
-        return;
-      }
-      if (imgEl.style.display !== 'block') imgEl.style.display = 'block';
-      imgEl.onload = imgEl.onerror = function () {
-        clearTimeout(safetyUnlock);
-        if (msbStreamHub.latestB64Frame) requestAnimationFrame(drawNext);
-        else msbStreamHub.frameRenderBusy = false;
-      };
-      imgEl.src = 'data:image/jpeg;base64,' + nextB64;
-    });
-  }
-};
-
-function sendBinaryScreenFrame(jpegArrayBuffer) {
-  if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) return;
-  if (ws.bufferedAmount > 262144) return;
-  var srcBytes = new Uint8Array(jpegArrayBuffer);
-  var packet = new Uint8Array(2 + srcBytes.length);
-  packet[0] = 0x53;
-  packet[1] = 0x46;
-  packet.set(srcBytes, 2);
-  try {
-    ws.send(packet.buffer);
-  } catch (e) {}
-}
-
-window.handleMsbBinaryStreamFrame = function (rawData) {
-  if (!msbStreamHub.currentRoom || msbStreamHub.isBroadcaster) return;
-  msbLastFrameReceivedTs = Date.now();
-  if (document.visibilityState === 'hidden') return;
-  var blob = (rawData instanceof Blob)
-    ? rawData.slice(2, rawData.size, 'image/jpeg')
-    : new Blob([new Uint8Array(rawData, 2)], { type: 'image/jpeg' });
-
-  msbStreamHub.latestBlobFrame = blob;
-  if (msbStreamHub.frameRenderBusy) return;
-  msbStreamHub.frameRenderBusy = true;
-
-  var safetyUnlock = setTimeout(function () {
-    msbStreamHub.frameRenderBusy = false;
-  }, 800);
-
-  requestAnimationFrame(function drawNextBlob() {
-    var nextBlob = msbStreamHub.latestBlobFrame;
-    msbStreamHub.latestBlobFrame = null;
-    var imgEl = document.getElementById('msb-sroom-canvas-view');
-    if (!imgEl || !nextBlob) {
-      clearTimeout(safetyUnlock);
-      msbStreamHub.frameRenderBusy = false;
-      return;
-    }
-    if (imgEl.style.display !== 'block') imgEl.style.display = 'block';
-    var nextUrl = URL.createObjectURL(nextBlob);
-    var prevUrl = imgEl.dataset.blobUrl || '';
-
-    imgEl.onload = imgEl.onerror = function () {
-      clearTimeout(safetyUnlock);
-      if (prevUrl) {
-        try { URL.revokeObjectURL(prevUrl); } catch (e) {}
-      }
-      imgEl.dataset.blobUrl = nextUrl;
-      if (msbStreamHub.latestBlobFrame) {
-        requestAnimationFrame(drawNextBlob);
-      } else {
-        msbStreamHub.frameRenderBusy = false;
-      }
-    };
-    imgEl.src = nextUrl;
-  });
-};
-
-var msbLastSelfPreviewTs = 0;
-var msbLastNetSentTs = 0;
-
-window.onNativeScreenFrame = function (b64Jpeg) {
-  if (!msbStreamHub.isBroadcaster || !msbStreamHub.currentRoom || !b64Jpeg) return;
-  var now = Date.now();
-  if (now - msbLastNetSentTs < 180) return;
-  if (typeof ws !== 'undefined' && ws && ws.bufferedAmount > 262144) return;
-  msbLastNetSentTs = now;
-
-  var binStr = atob(b64Jpeg);
-  var len = binStr.length;
-  var buf = new ArrayBuffer(len);
-  var view = new Uint8Array(buf);
-  for (var i = 0; i < len; i++) {
-    view[i] = binStr.charCodeAt(i);
-  }
-  sendBinaryScreenFrame(buf);
-
-  if (now - msbLastSelfPreviewTs > 1200) {
-    msbLastSelfPreviewTs = now;
-    var imgView = document.getElementById('msb-sroom-canvas-view');
-    if (imgView) {
-      if (imgView.style.display !== 'block') imgView.style.display = 'block';
-      imgView.src = 'data:image/jpeg;base64,' + b64Jpeg;
-    }
-  }
-};
-
-window.onNativeScreenShareReady = function (granted) {
-  var stBar = document.getElementById('msb-sroom-status-bar');
-  if (!granted) {
-    if (stBar) stBar.textContent = '❌ Запись экрана отклонена.';
-    return;
-  }
-  msbStreamHub.nativeCaptureActive = true;
-  activateLocalBroadcastStream(new MediaStream(), getActiveChatIdentity(), true);
-};
-
-msbEnsureStreamStyles();

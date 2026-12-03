@@ -1,45 +1,11 @@
-const MSB_SERVER_ORIGIN = localStorage.getItem('msb_server_url') || 'https://msb-55115-kirill000000007.mia0.amvera.tech';
-const IS_LOCAL_APK = Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.hostname !== 'msb-55115-kirill000000007.mia0.amvera.tech';
-const API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
-
-
-window.API_ORIGIN = API_ORIGIN;
-window.resolveMsbMediaUrl = function(u) {
-    if (!u) return '';
-    if (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//')) {
-        return API_ORIGIN + u;
-    }
-    return u;
-};
-
-if (IS_LOCAL_APK) {
-    const origFetch = window.fetch.bind(window);
-    window.fetch = function(input, init) {
-        if (typeof input === 'string' && input.startsWith('/')) {
-            input = API_ORIGIN + input;
-        }
-        return origFetch(input, init);
-    };
-}
-
 const USERS_CONFIG = Array.of(
     { name: "ШР", pass: "551151111", color: "#3b82f6" },
     { name: "РОТА-1", pass: "551152222", color: "#a855f7" },
     { name: "РОТА-2", pass: "551153333", color: "#22c55e" },
     { name: "РОТА-3", pass: "551154444", color: "#eab308" },
-    { name: "222", pass: "551155555", color: "#06b6d4" },
-    { name: "ОБОЗ", pass: "551156666", color: "#f97316" },
-    { name: "РАЗВЕДКА", pass: "551157777", color: "#10b981" },
-    { name: "МИН.БАТ", pass: "551158888", color: "#f59e0b" },
-    { name: "СВЯЗЬ", pass: "551159999", color: "#38bdf8" },
-    { name: "БПЛА", pass: "551151212", color: "#8b5cf6" },
-    { name: "МЕД.ПУНКТ", pass: "551151313", color: "#ec4899" },
-    { name: "ОГНЕМЕТКА", pass: "551151616", color: "#fb923c" },
-    { name: "ШКОЛА-154", pass: "551151717", color: "#14b8a6" },
-    { name: "АДМИНИСТРАТИРОВАНИЕ", pass: "5555", color: "#ef4444" }
+    { name: "АДМИН", pass: "5555", color: "#ef4444" }
 );
-
-const ADMIN_NAME = "АДМИНИСТРАТИРОВАНИЕ";
+const ADMIN_NAME = "АДМИН";
 
 const COLUMNS_CONFIG = Array.of(
     { label: "ГРУППА", options: Array.of("1", "2", "3", "4", "5") },
@@ -197,10 +163,8 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 async function subscribeToWebPush(forceRenew) {
-    if (window.MsbNative || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) return;
     if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
     try {
-
         if (Notification.permission === 'denied') return;
         const permission = (Notification.permission === 'granted')
             ? 'granted'
@@ -222,14 +186,12 @@ async function subscribeToWebPush(forceRenew) {
                 });
             }
             const cleanSub = (typeof sub.toJSON === 'function') ? sub.toJSON() : sub;
-                   const subPayload = {
+            const subPayload = {
                 type: 'save_sub',
                 user: currentUser || localStorage.getItem('journal_user') || 'ГОСТЬ',
                 callsign: currentCallsign || localStorage.getItem('journal_callsign') || '',
-                theme: localStorage.getItem('msb_app_theme') || 'military',
                 sub: cleanSub
             };
-
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify(subPayload));
             }
@@ -310,10 +272,10 @@ function playToneNotes(notes, waveType) {
             const gain = audioCtx.createGain();
             osc.type = n.type || waveType || 'sine';
             osc.frequency.setValueAtTime(n.f, now + n.t);
-                       if (n.fEnd) osc.frequency.exponentialRampToValueAtTime(n.fEnd, now + n.t + n.d);
+            if (n.fEnd) osc.frequency.exponentialRampToValueAtTime(n.fEnd, now + n.t + n.d);
+            gain.gain.setValueAtTime(0.001, now + n.t);
             gain.gain.setValueAtTime(0.001, now + n.t);
             gain.gain.linearRampToValueAtTime(n.v || 0.35, now + n.t + 0.02);
-
             gain.gain.exponentialRampToValueAtTime(0.001, now + n.t + n.d);
             osc.connect(gain);
 
@@ -402,16 +364,9 @@ function openSoundModal() {
         row.onclick = function() {
             selectedSoundId = s.id;
             localStorage.setItem('msb_sound_id', s.id);
-            if (window.MsbNative && typeof window.MsbNative.setSound === 'function') {
-                try { window.MsbNative.setSound(s.id); } catch (e) {}
-            }
-            if (typeof sendFcmTokenToServer === 'function') {
-                sendFcmTokenToServer();
-            }
             playSoundById(s.id, true);
             openSoundModal();
         };
-
         list.appendChild(row);
     });
     modal.style.display = 'flex';
@@ -829,38 +784,19 @@ function renderNotificationsWindow() {
 }
 
 function updateBroadcastTicker() {
-    const oldWrap = document.querySelector('#messenger-modal .msg-ticker-wrap');
-    if (oldWrap) oldWrap.style.display = 'none';
-
-    const creditsBox = document.getElementById('msb-matrix-credits-roll');
-    if (!creditsBox) return;
-
+    const ticker = document.getElementById('msg-broadcast-ticker');
+    if (!ticker) return;
     const allBroadcasts = allNotifications.filter(function(n) {
         return n && n.target === 'ВСЕМ';
-    }).slice(-15).reverse();
-
+    }).slice(-8).reverse();
     if (allBroadcasts.length === 0) {
-        creditsBox.innerHTML =
-            '<div class="msb-credit-line"><span class="msb-credit-code">[01001101]</span> 📢 СВОДКА «ВСЕМ»: Пока нет общих оповещений...</div>' +
-            '<div class="msb-credit-line"><span class="msb-credit-code">[01010011]</span> 🛡️ КАНАЛ СВЯЗИ МСБ-55115 АКТИВЕН</div>';
+        ticker.innerText = '📢 СВОДКА «ВСЕМ»: Пока нет общих оповещений...';
         return;
     }
-
-    const linesHtml = allBroadcasts.map(function(n, idx) {
-        const hexCode = '[' + (0x55115 + idx * 17).toString(16).toUpperCase() + ']';
-        const safeSender = String(n.sender || 'АДМИН').replace(/</g, '&lt;');
-        const safeText = String(n.text || '').replace(/</g, '&lt;');
-        const safeTime = String(n.time || '').replace(/</g, '&lt;');
-        return '<div class="msb-credit-line">' +
-            '<span class="msb-credit-code">' + hexCode + '</span> ' +
-            '<span class="msb-credit-time">[' + safeTime + ']</span> ' +
-            '<b class="msb-credit-sender">' + safeSender + ' ➔ ВСЕМ:</b> ' +
-            '<span class="msb-credit-msg">' + safeText + '</span>' +
-        '</div>';
-    }).join('');
-
-    // Дублируем ленту для бесконечного плавного хода титров как в кино
-    creditsBox.innerHTML = linesHtml + linesHtml;
+    const parts = allBroadcasts.map(function(n) {
+        return '⚡ [' + (n.time || '') + '] ' + (n.sender || 'АДМИН') + ' ➔ ВСЕМ: ' + n.text;
+    });
+    ticker.innerText = parts.join('   |   ');
 }
 function getAlertsQueue(target) {
     if (!target) return new Array();
@@ -880,130 +816,31 @@ function getAlertsQueue(target) {
     return Array.of(raw);
 }
 
-function getPendingUpdatesList() {
-    try {
-        const raw = localStorage.getItem('msb_pending_updates_list');
-        const arr = raw ? JSON.parse(raw) : [];
-        return Array.isArray(arr) ? arr : [];
-    } catch (e) {
-        return [];
-    }
-}
-
-function savePendingUpdatesList(arr) {
-    try {
-        localStorage.setItem('msb_pending_updates_list', JSON.stringify(arr));
-    } catch (e) {}
-}
-
-function syncTopUpdateBadgeUI() {
-    const list = getPendingUpdatesList();
-    const count = list.length;
-    const btn = document.getElementById('msb-top-update-btn');
-    const badge = document.getElementById('msb-top-update-count');
-
-    const oldModal = document.getElementById('server-update-modal');
-    if (oldModal) oldModal.style.display = 'none';
-    const oldOtaBanner = document.getElementById('msb-ota-update-banner');
-    if (oldOtaBanner) oldOtaBanner.style.display = 'none';
-
-    if (!btn) return;
-    if (count > 0) {
-        btn.style.display = 'inline-flex';
-        if (badge) badge.innerText = String(count);
-        btn.title = 'Обновите интерфейс МСБ-55115 (накопилось обновлений: ' + count + ')';
-    } else {
-        btn.style.display = 'none';
-    }
-}
-window.syncTopUpdateBadgeUI = syncTopUpdateBadgeUI;
-
-function registerNewInterfaceUpdate(versionId, bootTime) {
-    if (!versionId) return;
-    const appliedId = localStorage.getItem('msb_applied_ver_id') || '';
-
-    if (!appliedId && !knownServerBootId) {
-        knownServerBootId = versionId;
-        localStorage.setItem('msb_applied_ver_id', versionId);
-        sessionStorage.setItem('msb_server_boot_id', versionId);
-        syncTopUpdateBadgeUI();
-        return;
-    }
-
-    if (versionId === appliedId && getPendingUpdatesList().length === 0) {
-        knownServerBootId = versionId;
-        return;
-    }
-
-    if (versionId !== knownServerBootId && versionId !== appliedId) {
-        knownServerBootId = versionId;
-        pendingServerBootId = versionId;
-        const list = getPendingUpdatesList();
-        if (!list.includes(versionId)) {
-            list.push(versionId);
-            savePendingUpdatesList(list);
-            playSoundById('bank2', true);
-        }
-        const timeEl = document.getElementById('update-server-time');
-        if (timeEl) timeEl.innerText = bootTime || getStaticDateTime();
-    }
-    syncTopUpdateBadgeUI();
-}
-
 function checkServerVersionChange(bootId, bootTime) {
     if (!bootId) return;
-    registerNewInterfaceUpdate(bootId, bootTime);
-}
-
-setInterval(function() {
-    if (document.visibilityState === 'hidden') return;
-    fetch('/api/web-ota?t=' + Date.now())
-        .then(function(r) { return r.json(); })
-        .then(function(d) {
-            if (d && d.ok && d.version) {
-                const otaKey = 'ota_' + d.version;
-                const lastOta = localStorage.getItem('msb_last_ota_hash');
-                if (!lastOta) {
-                    localStorage.setItem('msb_last_ota_hash', otaKey);
-                } else if (lastOta !== otaKey) {
-                    localStorage.setItem('msb_next_ota_hash', otaKey);
-                    registerNewInterfaceUpdate(otaKey);
-                }
-            }
-        })
-        .catch(function() {});
-}, 45000);
-
-async function forceReloadApp() {
-    const list = getPendingUpdatesList();
-    const latestVer = pendingServerBootId || (list.length > 0 ? list[list.length - 1] : knownServerBootId);
-
-    if (latestVer) {
-        localStorage.setItem('msb_applied_ver_id', latestVer);
-        sessionStorage.setItem('msb_server_boot_id', latestVer);
-    }
-    const nextOta = localStorage.getItem('msb_next_ota_hash');
-    if (nextOta) {
-        localStorage.setItem('msb_last_ota_hash', nextOta);
-        localStorage.removeItem('msb_next_ota_hash');
-    }
-
-    savePendingUpdatesList([]);
-    syncTopUpdateBadgeUI();
-
-    if (IS_LOCAL_APK) {
-        try {
-            const res = await fetch('/api/web-ota?t=' + Date.now());
-            const ota = await res.json();
-            if (ota && ota.ok && ota.version) {
-                localStorage.setItem('msb_ota_cache_v1', JSON.stringify(ota));
-                localStorage.setItem('msb_last_ota_hash', 'ota_' + ota.version);
-            }
-        } catch (e) {}
-        location.reload();
+    if (!knownServerBootId) {
+        knownServerBootId = bootId;
+        sessionStorage.setItem('msb_server_boot_id', bootId);
         return;
     }
+    if (knownServerBootId !== bootId) {
+        pendingServerBootId = bootId;
+        const modal = document.getElementById('server-update-modal');
+        const timeEl = document.getElementById('update-server-time');
+        if (timeEl) timeEl.innerText = bootTime || getStaticDateTime();
+        if (modal && modal.style.display !== 'flex') {
+            modal.style.display = 'flex';
+            playSoundById('bank2', true);
+        }
+    }
+}
 
+async function forceReloadApp() {
+    if (pendingServerBootId) {
+        sessionStorage.setItem('msb_server_boot_id', pendingServerBootId);
+    } else {
+        sessionStorage.removeItem('msb_server_boot_id');
+    }
     try {
         if ('caches' in window) {
             const keys = await caches.keys();
@@ -1018,9 +855,6 @@ async function forceReloadApp() {
     } catch (e) {}
     window.location.href = window.location.pathname + '?v=' + Date.now();
 }
-
-window.applyPendingInterfaceUpdate = forceReloadApp;
-
 
 let lastPongTime = Date.now();
 let wsReconnectTimer = null;
@@ -1039,7 +873,7 @@ function connectWS(forceReconnect) {
     }
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
     try {
-        ws = new WebSocket(API_ORIGIN.replace(/^http/, 'ws'));
+        ws = new WebSocket(location.origin.replace(/^http/, 'ws'));
     } catch (e) {
         wsReconnectTimer = setTimeout(function() { connectWS(false); }, 2000);
         return;
@@ -1047,18 +881,8 @@ function connectWS(forceReconnect) {
 
     ws.onopen = function() {
         lastPongTime = Date.now();
-        var uInit = currentUser || localStorage.getItem('journal_user') || '';
-        var cInit = currentCallsign || localStorage.getItem('journal_callsign') || '';
-        if (uInit || cInit) {
-            try {
-                ws.send(JSON.stringify({ type: 'ping', user: uInit, callsign: cInit }));
-            } catch (e) {}
-        }
         subscribeToWebPush(false);
         if (typeof flushOutboxQueue === 'function') flushOutboxQueue();
-        if (typeof window.rejoinMsbStreamRoomAfterReconnect === 'function') {
-            window.rejoinMsbStreamRoomAfterReconnect();
-        }
     };
 
     ws.onmessage = handleWsIncomingEvent;
@@ -1069,12 +893,6 @@ function connectWS(forceReconnect) {
 }
 function handleWsIncomingEvent(event) {
     lastPongTime = Date.now();
-    if (event.data instanceof Blob || event.data instanceof ArrayBuffer) {
-        if (typeof window.handleMsbBinaryStreamFrame === 'function') {
-            window.handleMsbBinaryStreamFrame(event.data);
-        }
-        return;
-    }
     let msg = null;
     try { msg = JSON.parse(event.data); } catch (e) { return; }
     if (!msg) return;
@@ -1087,16 +905,6 @@ function handleWsIncomingEvent(event) {
     }
     if (msg.type === 'pong') return;
 
-    if (msg.type && msg.type.indexOf('call_') === 0 && typeof window.handleMsbAudioCallWS === 'function') {
-        window.handleMsbAudioCallWS(msg);
-        return;
-    }
-
-    if (msg.type && msg.type.indexOf('sroom_') === 0 && typeof window.handleMsbStreamRoomWS === 'function') {
-        window.handleMsbStreamRoomWS(msg);
-        return;
-    }
-
      if (msg.type === 'presence_update' && typeof window.handlePresenceUpdateWS === 'function') {
         window.handlePresenceUpdateWS(msg);
         return;
@@ -1107,24 +915,10 @@ function handleWsIncomingEvent(event) {
         return;
     }
 
-    if (msg.type === 'pin_unlocked_by_admin' && msg.user) {
-        const who = String(currentCallsign || currentUser || '').trim().toLowerCase();
-        if (who && who === String(msg.user).trim().toLowerCase()) {
-            localStorage.removeItem('msb_user_has_pin_' + who);
-            sessionStorage.setItem('msb_pin_verified_' + who, '1');
-            const lockModal = document.getElementById('msb-pin-lock-modal');
-            if (lockModal) lockModal.style.display = 'none';
-            alert('✅ Администратор подтвердил сброс ПИН-кода! Доступ открыт.');
-        }
-        return;
-    }
-
-    if ((msg.type === 'room_history' || msg.type === 'chat_new_msg' || msg.type === 'chat_msg_deleted' || msg.type === 'chat_msg_edited' || msg.type === 'chat_room_read' || msg.type === 'chat_room_cleared' || msg.type === 'avatar_updated') && typeof window.handleIncomingChatWS === 'function') {
+    if ((msg.type === 'chat_new_msg' || msg.type === 'chat_msg_deleted' || msg.type === 'chat_room_read' || msg.type === 'avatar_updated') && typeof window.handleIncomingChatWS === 'function') {
         window.handleIncomingChatWS(msg);
         return;
     }
-
-
 
     if (msg.type === 'init') {
         const tbody = document.getElementById('table-body');
@@ -1191,22 +985,12 @@ function handleWsIncomingEvent(event) {
         updateStreamUI();
         return;
     }
-    if (msg.type === 'apk_updated') {
-        if (typeof checkApkRemoteUpdate === 'function') checkApkRemoteUpdate(true);
-        return;
-    }
-    if (msg.type === 'channels_updated') {
-        if (typeof loadMsbChannelsFeed === 'function') loadMsbChannelsFeed();
-        return;
-    }
-
     if (msg.type === 'users_updated') {
         if (currentUser === ADMIN_NAME) fetchAdminUsersList();
         refreshMyPermissionsFromServer();
         if (typeof loadFriendsAndRequests === 'function') loadFriendsAndRequests(true);
         return;
     }
-
     if (msg.type === 'history_cleared') {
         document.getElementById('table-body').innerHTML = '';
         allNotifications = new Array(); allMaps = new Array(); pendingAlerts = {};
@@ -1216,23 +1000,6 @@ function handleWsIncomingEvent(event) {
         stopAlertVisuals(); renderNotificationsWindow(); renderMapsGrid();
         return;
     }
-    if (msg.type === 'all_chats_cleared') {
-        try {
-            Object.keys(localStorage).forEach(function(k) {
-                if (k.startsWith('msb_cache_room_') || k === 'msb_edge_q') {
-                    localStorage.removeItem(k);
-                }
-            });
-        } catch (e) {}
-        if (typeof msbOutboxQueue !== 'undefined') msbOutboxQueue = new Array();
-        if (typeof renderedMsgIds !== 'undefined') renderedMsgIds.clear();
-        if (typeof lastMessagesCount !== 'undefined') lastMessagesCount = 0;
-        var mDiv = document.getElementById('messages');
-        if (mDiv) mDiv.innerHTML = '<div class="chat-placeholder">Все сообщения очищены администратором.</div>';
-        if (typeof loadFriendsAndRequests === 'function') loadFriendsAndRequests(true);
-        return;
-    }
-
     if (msg.type === 'admin_alert') {
         if (msg.notif) {
             const exists = allNotifications.some(function(n) { return n.id === msg.notif.id; });
@@ -1257,12 +1024,10 @@ function handleWsIncomingEvent(event) {
 }
 setInterval(function() {
     if (ws && ws.readyState === WebSocket.OPEN) {
-        var inStreamNow = (typeof msbStreamHub !== 'undefined' && msbStreamHub.currentRoom);
-        if (!inStreamNow && Date.now() - lastPongTime > 40000) {
+        if (Date.now() - lastPongTime > 16000) {
             connectWS(true);
             return;
         }
-
         try {
             ws.send(JSON.stringify({
                 type: 'ping',
@@ -1281,18 +1046,10 @@ window.addEventListener('online', function() {
 });
 
 document.addEventListener('visibilitychange', function() {
-    document.body.classList.toggle('msb-app-hidden', document.visibilityState === 'hidden');
     if (document.visibilityState === 'visible') {
         if (!ws || ws.readyState !== WebSocket.OPEN || (Date.now() - lastPongTime > 9000)) {
             connectWS(true);
         } else {
-            try {
-                ws.send(JSON.stringify({
-                    type: 'ping',
-                    user: currentUser || '',
-                    callsign: currentCallsign || ''
-                }));
-            } catch (e) {}
             checkAndShowAlerts(false);
             if (typeof currentRoomId !== 'undefined' && currentRoomId && typeof fetchMessages === 'function') {
                 fetchMessages();
@@ -1300,16 +1057,6 @@ document.addEventListener('visibilitychange', function() {
             if (typeof loadFriendsAndRequests === 'function') {
                 loadFriendsAndRequests(true);
             }
-        }
-    } else if (document.visibilityState === 'hidden') {
-        if (ws && ws.readyState === WebSocket.OPEN && (currentUser || currentCallsign)) {
-            try {
-                ws.send(JSON.stringify({
-                    type: 'user_away',
-                    user: currentUser || '',
-                    callsign: currentCallsign || ''
-                }));
-            } catch (e) {}
         }
     }
 });
@@ -1469,27 +1216,7 @@ function applyUserUI() {
         document.getElementById('admin-users-btn').style.display = 'none';
     }
     if (typeof syncMessengerAuth === 'function') syncMessengerAuth();
-    if (typeof checkPinOnAppEntry === 'function') {
-        checkPinOnAppEntry();
-    } else {
-        openFriendsListDirectly();
-    }
 }
-
-function openFriendsListDirectly() {
-    setTimeout(function() {
-        if (typeof openMessengerWindow === 'function') {
-            openMessengerWindow();
-        }
-        var sb = document.getElementById('app-sidebar');
-        if (sb) {
-            sb.classList.remove('hidden');
-        }
-    }, 50);
-}
-
-
-
 function initApp() {
     runSplash();
     hideAuthMessages();
@@ -1582,22 +1309,11 @@ function initApp() {
     }
     fetchMapsFromServer(false);
     connectWS(false);
-if (
-    window.MsbNative &&
-    typeof window.MsbNative.setIdentity === 'function'
-) {
-    window.MsbNative.setIdentity(
-        currentUser || '',
-        currentCallsign || '',
-        API_ORIGIN
-    );
-}
 
-    if (typeof initNativeFcmPush === 'function') {
-        initNativeFcmPush();
+    if (window.MsbNative && typeof window.MsbNative.setIdentity === 'function') {
+        window.MsbNative.setIdentity(currentUser || '', currentCallsign || '', location.origin);
     }
 }
-
 
 function hideAuthMessages() {
     const err = document.getElementById('login-error');
@@ -1686,15 +1402,11 @@ function attemptLogin() {
         errEl.style.display = 'block';
         return;
     }
-     const loginOverlay = document.getElementById('login-overlay');
-    if (loginOverlay) loginOverlay.style.pointerEvents = 'auto';
-
     fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ unit: unitObj.name, username: callsignInput, password: pass })
     })
-
     .then(function(r) { return r.json(); })
     .then(function(data) {
         if (data.success) {
@@ -1724,31 +1436,10 @@ function completeLoginSuccess(unitName, callsign, color) {
     subscribeToWebPush(false);
     checkAndShowAlerts(false);
 
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-            ws.send(JSON.stringify({
-                type: 'ping',
-                user: currentUser || '',
-                callsign: currentCallsign || ''
-            }));
-        } catch (e) {}
+    if (window.MsbNative && typeof window.MsbNative.setIdentity === 'function') {
+        window.MsbNative.setIdentity(currentUser || '', currentCallsign || '', location.origin);
     }
-if (
-    window.MsbNative &&
-    typeof window.MsbNative.setIdentity === 'function'
-) {
-    window.MsbNative.setIdentity(
-        currentUser || '',
-        currentCallsign || '',
-        API_ORIGIN
-    );
 }
-
-    if (typeof sendFcmTokenToServer === 'function') sendFcmTokenToServer();
-    if (typeof checkPinOnAppEntry === 'function') checkPinOnAppEntry();
-}
-
-
 
 
 function openAdminUsersModal() {
@@ -1783,31 +1474,11 @@ function fetchAdminUsersList() {
         aBox.innerHTML = '';
         const pending = data.pending || new Array();
         const approved = data.approved || new Array();
-        const resets = data.pinResets || new Array();
-        const totalActionCount = pending.length + resets.length;
         if (badge) {
-            badge.style.display = totalActionCount > 0 ? 'inline-block' : 'none';
-            badge.innerText = totalActionCount;
+            badge.style.display = pending.length > 0 ? 'inline-block' : 'none';
+            badge.innerText = pending.length;
         }
-        if (pending.length === 0 && resets.length === 0) {
-            pBox.innerHTML = '<div style="color:#64748b;">Нет новых заявок</div>';
-        }
-        resets.forEach(function(r) {
-            const rCard = document.createElement('div');
-            rCard.className = 'user-row-card';
-            rCard.style.borderColor = '#facc15';
-            const ansBlock = r.userAnswer
-                ? ('<div>Ответ бойца: <b style="color:#4ade80;">' + r.userAnswer + '</b> (Верный ответ: <code style="color:#facc15;">' + (r.expectedAnswer || '-') + '</code>)</div>')
-                : '<div style="color:#94a3b8;">⏳ Ожидаем, пока боец введёт ответ на вопрос...</div>';
-            rCard.innerHTML =
-                '<div style="flex:1;">' +
-                    '<div style="color:#facc15; font-weight:bold;">🔐 ЗАБЫТ ПИН-КОД: ' + r.username + ' (' + r.unit + ')</div>' +
-                    '<div>Контрольный вопрос: <i>' + r.question + '</i></div>' +
-                    ansBlock +
-                '</div>' +
-                '<button class="lb-btn" style="background:#22c55e;" onclick="adminUserAction(\'' + r.key + '\', \'approve_pin_reset\')">🔓 Подтвердить и сбросить ПИН</button>';
-            pBox.appendChild(rCard);
-        });
+        if (pending.length === 0) pBox.innerHTML = '<div style="color:#64748b;">Нет новых заявок</div>';
         pending.forEach(function(u) {
             const row = document.createElement('div');
             row.className = 'user-row-card';
@@ -1817,17 +1488,13 @@ function fetchAdminUsersList() {
         });
         if (approved.length === 0) aBox.innerHTML = '<div style="color:#64748b;">Пока нет пользователей</div>';
         approved.forEach(function(u) {
-            const pinBadge = u.pinCode
-                ? (' | 🔐 ПИН: <code style="color:#facc15; font-weight:bold;">' + u.pinCode + '</code> (Вопрос: <i>' + (u.pinQuestion || '-') + '</i> / Ответ: <b>' + (u.pinAnswer || '-') + '</b>)')
-                : ' | <span style="color:#64748b;">ПИН не задан</span>';
             const row = document.createElement('div');
             row.className = 'user-row-card';
-            row.innerHTML = '<div style="flex:1;"><div><b>' + u.username + '</b> (' + u.unit + ') — Пароль: <code style="color:#4ade80; font-weight:bold;">' + u.password + '</code>' + pinBadge + '</div>' + renderPermCheckboxes(u) + '</div><button class="lb-btn" style="background:#ef4444; padding:5px 10px;" onclick="adminUserAction(\'' + u.key + '\', \'delete\')">🗑️ Удалить</button>';
+            row.innerHTML = '<div style="flex:1;"><div><b>' + u.username + '</b> (' + u.unit + ') — Пароль: <code style="color:#4ade80; font-weight:bold;">' + u.password + '</code></div>' + renderPermCheckboxes(u) + '</div><button class="lb-btn" style="background:#ef4444; padding:5px 10px;" onclick="adminUserAction(\'' + u.key + '\', \'delete\')">🗑️ Удалить</button>';
             aBox.appendChild(row);
         });
     }).catch(function() {});
 }
-
 
 function toggleUserPerm(userKey, permName, val) {
     fetch('/api/admin/users/action', {
@@ -1846,29 +1513,12 @@ function adminUserAction(userKey, action) {
 }
 
 function logoutUser() {
-    if (typeof closeWorkNewWindow === 'function') closeWorkNewWindow();
-    if (typeof closeMessengerWindow === 'function') closeMessengerWindow();
-    const tok = localStorage.getItem('msb_fcm_token');
-    if (tok) {
-        fetch('/api/fcm/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user: 'ГОСТЬ', callsign: '', token: tok })
-        }).catch(function() {});
-    }
-    try {
-        Object.keys(localStorage).forEach(function(k) {
-            if (k.startsWith('msb_cache_friends_') || k.startsWith('msb_cache_room_') || k === 'msb_edge_q') {
-                localStorage.removeItem(k);
-            }
-        });
-    } catch (e) {}
     localStorage.removeItem('journal_user');
     localStorage.removeItem('journal_callsign');
     localStorage.removeItem('journal_color');
     localStorage.removeItem('chat_username');
     localStorage.removeItem('msb_jcache_my_perms');
-    setTimeout(function() { location.reload(); }, 150);
+    location.reload();
 }
 
 function loginAsViewer() {
@@ -1907,132 +1557,34 @@ function clearHistoryAdmin() {
     }
 }
 
-function createCleanBigAvatarIcon(senderName, themeName, callback) {
-    const meta = getMsbThemeMeta(themeName);
-    const palettes = {
-        military: { bg1: '#102a1a', bg2: '#06120b', text: '#4ade80' },
-        rocket:   { bg1: '#2e140d', bg2: '#120704', text: '#fb923c' },
-        cosmic:   { bg1: '#1c1242', bg2: '#090618', text: '#c084fc' },
-        neon:     { bg1: '#2e0836', bg2: '#090314', text: '#f472b6' },
-        ocean:    { bg1: '#082f49', bg2: '#021322', text: '#22d3ee' },
-        sunset:   { bg1: '#3b1506', bg2: '#140602', text: '#fbbf24' }
-    };
-    const pal = palettes[meta.id] || palettes.military;
-    const size = 576;
-
-    const cleanKey = String(senderName || '').replace(/^👥\s*/, '').trim().toLowerCase();
-    const cachedAv = (typeof getCachedUserAvatar === 'function') ? getCachedUserAvatar(cleanKey, '') : '';
-
-    const renderCanvas = function(imgObj) {
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-
-        ctx.beginPath();
-        ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
-
-        if (imgObj) {
-            const minSide = Math.min(imgObj.width, imgObj.height);
-            const sx = (imgObj.width - minSide) / 2;
-            const sy = (imgObj.height - minSide) / 2;
-            ctx.drawImage(imgObj, sx, sy, minSide, minSide, 0, 0, size, size);
-        } else {
-            const grad = ctx.createLinearGradient(0, 0, size, size);
-            grad.addColorStop(0, pal.bg1);
-            grad.addColorStop(1, pal.bg2);
-            ctx.fillStyle = grad;
-            ctx.fillRect(0, 0, size, size);
-
-            ctx.fillStyle = pal.text;
-            ctx.font = '900 180px "Segoe UI", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            const initials = (cleanKey || 'МСБ').substring(0, 2).toUpperCase();
-            ctx.fillText(initials, size / 2, size / 2);
-        }
-        callback(canvas.toDataURL('image/png'));
-    };
-
-    if (cachedAv) {
-        const img = new Image();
-        img.onload = function() { renderCanvas(img); };
-        img.onerror = function() { renderCanvas(null); };
-        img.src = cachedAv;
-    } else {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = function() { renderCanvas(img); };
-        img.onerror = function() { renderCanvas(null); };
-        img.src = API_ORIGIN + '/api/avatar-img/' + encodeURIComponent(cleanKey) + '.jpg?v=' + Date.now();
-    }
-}
-
-const shownSystemNotifIds = new Set();
-
 function sendLocalNotification(target, text, sender, notifId) {
-    const dedupKey = notifId ? String(notifId) : (String(sender) + '|' + String(text));
-    if (shownSystemNotifIds.has(dedupKey)) return;
-    shownSystemNotifIds.add(dedupKey);
-    if (shownSystemNotifIds.size > 300) {
-        const firstKey = shownSystemNotifIds.values().next().value;
-        shownSystemNotifIds.delete(firstKey);
-    }
+    const fromWho = sender || 'АДМИН';
+    const title = '🛑 ТРЕВОГА ДЛЯ [' + target + ']!';
+    const body = fromWho + ': ' + text;
 
-    if (window.MsbNative && typeof window.MsbNative.notify === 'function') {
-        if (document.visibilityState === 'visible') return;
-    }
-
-
-
-    const rawFrom = String(sender || 'АДМИН').trim();
-    let unitStr = '';
-    let callStr = rawFrom;
-    const m = rawFrom.match(/^(.+?)\s*\((.+?)\)$/);
-    if (m) {
-        unitStr = m.at(1).trim();
-        callStr = m.at(2).trim();
-    } else if (Array.isArray(myMessengerFriends)) {
-        const fr = myMessengerFriends.find(function(f) {
-            return f && !f.isGroup && String(f.name || '').toLowerCase() === rawFrom.toLowerCase();
-        });
-        if (fr && fr.unit) unitStr = fr.unit;
-    }
-    const title = (unitStr && unitStr.toLowerCase() !== callStr.toLowerCase())
-        ? (unitStr + ' • ' + callStr)
-        : callStr;
-    const body = String(text || '').replace(/^💬\s*Мессенджер:\s*/i, '');
-    const meta = getMsbThemeMeta();
-
+    // 1. Нативное уведомление для Android APK (работает всегда и в фоне)
     if (window.MsbNative && typeof window.MsbNative.notify === 'function') {
         try {
-            window.MsbNative.notify(title, body, String(notifId || dedupKey), '#00000000|' + meta.color);
-            return;
+            window.MsbNative.notify(title, body, String(notifId || Date.now()));
         } catch (e) {}
     }
 
+    // 2. Старый способ для обычных браузеров на ПК
     if ('serviceWorker' in navigator) {
-        createCleanBigAvatarIcon(callStr, meta.id, function(bigAvatarDataUrl) {
-            navigator.serviceWorker.ready.then(function(reg) {
-                reg.showNotification(title, {
-                    body: body,
-                    icon: bigAvatarDataUrl || '/icon-192.png',
-                    badge: '/icon-192.png',
-                    vibrate: Array.of(800, 200, 800, 200, 1000),
-                    silent: false,
-                    requireInteraction: true,
-                    renotify: false,
-                    tag: 'msb-alert-' + (notifId || dedupKey)
-                }).catch(function() {});
-            });
+        navigator.serviceWorker.ready.then(function(reg) {
+            reg.showNotification(title, {
+                body: body,
+                icon: '/icon-192.png',
+                badge: '/icon-192.png',
+                vibrate: Array.of(800, 200, 800, 200, 1000),
+                silent: false,
+                requireInteraction: true,
+                renotify: true,
+                tag: 'msb-alert-' + (notifId || Date.now())
+            }).catch(function() {});
         });
     }
 }
-
-
-
 
 
 function isUnreadForMe(a) {
@@ -2107,8 +1659,9 @@ function showAlert(target, text, sender, notifId, isNew) {
     const txtStr = String(text || '');
     const isChatAlert = txtStr.indexOf('👥') === 0 || txtStr.indexOf('💬') === 0 || txtStr.indexOf('🎙️') === 0 || txtStr.indexOf('🎥') === 0 || txtStr.indexOf('📎') === 0 || txtStr.indexOf('🎬') === 0;
     if (msgModal && msgModal.style.display === 'flex' && isChatAlert) {
-        if (isNew && !window.MsbNative) {
+        if (isNew || document.visibilityState === 'hidden') {
             playSoundById('nice1', true);
+            sendLocalNotification(target, text, sender || ADMIN_NAME, notifId);
         }
         markAlertDismissedLocally(notifId, text, sender);
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -2123,30 +1676,26 @@ function showAlert(target, text, sender, notifId, isNew) {
         return;
     }
 
-    const modal = document.getElementById('alert-modal');
-    if (modal) modal.style.display = 'none';
-    stopAlertVisuals();
-
+    currentAlertId = notifId || null;
+    currentAlertTarget = target;
+    currentAlertText = text;
+    currentAlertSender = sender || ADMIN_NAME;
+    const queueLen = getAlertsQueue(target).filter(isUnreadForMe).length;
+    document.getElementById('alert-target-label').innerText = 'ДЛЯ [' + target + '] ОТ [' + currentAlertSender + ']' + (queueLen > 1 ? ' (1 из ' + queueLen + ')' : '') + ':';
+    document.getElementById('alert-text').innerText = text;
+    document.getElementById('alert-modal').style.display = 'flex';
     if (isNew || document.visibilityState === 'hidden') {
-        if (!window.MsbNative) {
-            playSoundById(selectedSoundId, true);
-        }
-        sendLocalNotification(target, text, sender || ADMIN_NAME, notifId);
+        sendLocalNotification(target, text, currentAlertSender, currentAlertId);
     }
-
-
-
-    markAlertDismissedLocally(notifId, text, sender);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({
-            type: 'clear_alert',
-            target: target,
-            notifId: notifId,
-            readBy: currentCallsign || currentUser || 'Просмотр',
-            readTime: new Date().toLocaleTimeString().slice(0, 5)
-        }));
+    if (!titleInterval) {
+        let flag = false;
+        titleInterval = setInterval(function() {
+            document.title = flag ? "🛑 ТРЕВОГА!" : "⚠️ СООБЩЕНИЕ!";
+            flag = !flag;
+        }, 600);
     }
-
+    playBeep();
+    if (!soundInterval) soundInterval = setInterval(playBeep, 2000);
 }
 
 
@@ -2264,23 +1813,16 @@ function appendRow(row) {
 }
 
 function triggerCallInDev(callType, targetName) {
-    if (callType === 'Аудиозвонок') {
-        if (typeof window.startMsbAudioCall === 'function') {
-            window.startMsbAudioCall(targetName);
-        }
-        return;
-    }
     playSoundById('nice2', true);
     const modal = document.getElementById('call-dev-modal');
     const icon = document.getElementById('call-dev-icon');
     const title = document.getElementById('call-dev-title');
     const text = document.getElementById('call-dev-text');
-    if (icon) icon.innerText = '🎥';
+    if (icon) icon.innerText = (callType === 'Видеозвонок') ? '🎥' : '📞';
     if (title) title.innerText = callType + (targetName ? (' [' + targetName + ']') : '') + ' — МСБ-55115';
     if (text) text.innerHTML = 'Модуль <b>«' + callType + '»</b> в разработке системы <b>МСБ-55115</b>!';
     if (modal) modal.style.display = 'flex';
 }
-
 
 function closeCallDevModal() {
     const m = document.getElementById('call-dev-modal');
@@ -2345,79 +1887,16 @@ function makeAnimatedSvgGif(cat, idx, title) {
     return dataUrl;
 }
 
-function buildMsbChatTileUrl(fillCol, strokeCol) {
-    const c = document.createElement('canvas');
-    c.width = 240;
-    c.height = 160;
-    const ctx = c.getContext('2d');
-    ctx.save();
-    ctx.translate(120, 80);
-    ctx.rotate(-0.26);
-    ctx.font = '900 25px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.globalAlpha = 0.42;
-    ctx.fillStyle = fillCol;
-    ctx.fillText('МСБ55115', 0, 0);
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = strokeCol;
-    ctx.strokeText('МСБ55115', 0, 0);
-    ctx.restore();
-    ctx.globalAlpha = 0.55;
-    ctx.fillStyle = strokeCol;
-    ctx.beginPath();
-    ctx.arc(34, 32, 3, 0, Math.PI * 2);
-    ctx.arc(204, 128, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    return 'url("' + c.toDataURL('image/png') + '")';
-}
-
-function applyCivilLiveWatermark() {
-    const root = document.documentElement;
-    if (!root.getAttribute('data-msb-wm-ready')) {
-        root.setAttribute('data-msb-wm-ready', '1');
-        root.style.setProperty('--msb-wm-neon', buildMsbChatTileUrl('#ec4899', '#22d3ee'));
-        root.style.setProperty('--msb-wm-ocean', buildMsbChatTileUrl('#22d3ee', '#38bdf8'));
-        root.style.setProperty('--msb-wm-sunset', buildMsbChatTileUrl('#fbbf24', '#f43f5e'));
-    }
-}
-
-function getMsbThemeMeta(themeName) {
-    const t = themeName || localStorage.getItem('msb_app_theme') || 'military';
-    if (t === 'rocket') return { id: 'rocket', color: '#f97316', bgColor: '#2e140d', badge: '🚀', label: 'РАКЕТНЫЙ' };
-    if (t === 'cosmic') return { id: 'cosmic', color: '#a855f7', bgColor: '#1c1242', badge: '🌌', label: 'КОСМОС' };
-    if (t === 'neon')   return { id: 'neon',   color: '#ec4899', bgColor: '#2e0836', badge: '💎', label: 'КИБЕР-НЕОН' };
-    if (t === 'ocean')  return { id: 'ocean',  color: '#06b6d4', bgColor: '#082f49', badge: '🌊', label: 'ОКЕАН' };
-    if (t === 'sunset') return { id: 'sunset', color: '#f59e0b', bgColor: '#3b1506', badge: '🌅', label: 'ЗАКАТ' };
-    return { id: 'military', color: '#22c55e', bgColor: '#102a1a', badge: '🪖', label: 'ВОЕННЫЙ' };
-}
-
-function setAppTheme(themeName, skipSync) {
-    const allThemes = Array.of('military', 'rocket', 'cosmic', 'neon', 'ocean', 'sunset');
-    const clean = allThemes.includes(themeName) ? themeName : 'military';
-    applyCivilLiveWatermark();
-    document.body.classList.remove(
-        'theme-military', 'theme-rocket', 'theme-cosmic',
-        'theme-neon', 'theme-ocean', 'theme-sunset'
-    );
+function setAppTheme(themeName) {
+    const clean = (themeName === 'rocket' || themeName === 'cosmic') ? themeName : 'military';
+    document.body.classList.remove('theme-military', 'theme-rocket', 'theme-cosmic');
     document.body.classList.add('theme-' + clean);
     localStorage.setItem('msb_app_theme', clean);
-    allThemes.forEach(function(t) {
+    Array.of('military', 'rocket', 'cosmic').forEach(function(t) {
         const b = document.getElementById('theme-btn-' + t);
         if (b) b.classList.toggle('active', t === clean);
     });
-    const meta = getMsbThemeMeta(clean);
-    if (window.MsbNative && typeof window.MsbNative.setTheme === 'function') {
-        try { window.MsbNative.setTheme(meta.id, meta.color); } catch (e) {}
-    }
-    if (!skipSync && typeof sendFcmTokenToServer === 'function') {
-        sendFcmTokenToServer();
-    }
 }
-
-
-
 
 function toggleChatGifDrawer() {
     const drawer = document.getElementById('chat-gif-drawer');
@@ -2467,39 +1946,6 @@ function sendGifToCurrentChat(gifSrc) {
         closeMsgPhotoViewer();
     });
 }
-var msgPanX = 0, msgPanY = 0, msgDragging = false, msgStartX = 0, msgStartY = 0, msgPanBound = false;
-
-function updateMsgViewerTransform() {
-    const img = document.getElementById('msg-viewer-img');
-    const lbl = document.getElementById('msg-zoom-label');
-    if (img) img.style.transform = 'translate(' + msgPanX + 'px, ' + msgPanY + 'px) scale(' + msgImageZoom + ')';
-    if (lbl) lbl.innerText = Math.round(msgImageZoom * 100) + '%';
-}
-
-function bindMsgViewerPan() {
-    if (msgPanBound) return;
-    msgPanBound = true;
-    const wrap = document.querySelector('.msg-viewer-img-wrap');
-    if (!wrap) return;
-    wrap.style.touchAction = 'none';
-    wrap.style.cursor = 'grab';
-    wrap.addEventListener('pointerdown', function(e) {
-        if (msgImageZoom <= 1) return;
-        msgDragging = true;
-        msgStartX = e.clientX - msgPanX;
-        msgStartY = e.clientY - msgPanY;
-        wrap.setPointerCapture(e.pointerId);
-    });
-    wrap.addEventListener('pointermove', function(e) {
-        if (!msgDragging) return;
-        msgPanX = e.clientX - msgStartX;
-        msgPanY = e.clientY - msgStartY;
-        updateMsgViewerTransform();
-    });
-    wrap.addEventListener('pointerup', function() { msgDragging = false; });
-    wrap.addEventListener('pointercancel', function() { msgDragging = false; });
-}
-
 function openMsgPhotoViewer(src, title, hideSettings) {
     const modal = document.getElementById('msg-photo-viewer-modal');
     const img = document.getElementById('msg-viewer-img');
@@ -2508,15 +1954,11 @@ function openMsgPhotoViewer(src, title, hideSettings) {
     if (settingsBox) {
         settingsBox.style.display = hideSettings ? 'none' : 'block';
     }
-    msgImageZoom = 1; msgPanX = 0; msgPanY = 0;
-    if (img) {
-        img.src = src || makeAnimatedSvgGif('military', 0, '🪖 МСБ-55115');
-        img.style.userSelect = 'none';
-        img.ondragstart = function() { return false; };
-    }
+    msgImageZoom = 1;
+    if (img) { img.src = src || makeAnimatedSvgGif('military', 0, '🪖 МСБ-55115'); img.style.transform = 'scale(1)'; }
     if (ttl) ttl.innerText = title || '🖼️ Просмотр и настройки темы';
-    updateMsgViewerTransform();
-    bindMsgViewerPan();
+    const zLbl = document.getElementById('msg-zoom-label');
+    if (zLbl) zLbl.innerText = '100%';
     setAppTheme(localStorage.getItem('msb_app_theme') || 'military');
     if (modal) modal.style.display = 'flex';
 }
@@ -2526,6 +1968,8 @@ function openAvatarInViewer(el, titleName) {
     const fallback = makeAnimatedSvgGif(localStorage.getItem('msb_app_theme') || 'military', 0, '🎖️ ' + (titleName || currentCallsign || 'МСБ'));
     openMsgPhotoViewer(imgEl ? imgEl.src : fallback, '👤 Профиль: ' + (titleName || currentCallsign || 'Боец МСБ-55115'), true);
 }
+
+
 
 function openThemeSettingsModal() {
     const preview = makeAnimatedSvgGif(localStorage.getItem('msb_app_theme') || 'military', 19, '🎨 Тема МСБ-55115');
@@ -2539,11 +1983,12 @@ function closeMsgPhotoViewer() {
 }
 
 function changeMsgImageZoom(delta) {
-    msgImageZoom = Math.min(4.5, Math.max(1, msgImageZoom + delta));
-    if (msgImageZoom === 1) { msgPanX = 0; msgPanY = 0; }
-    updateMsgViewerTransform();
+    msgImageZoom = Math.min(4, Math.max(0.5, msgImageZoom + delta));
+    const img = document.getElementById('msg-viewer-img');
+    const lbl = document.getElementById('msg-zoom-label');
+    if (img) img.style.transform = 'scale(' + msgImageZoom + ')';
+    if (lbl) lbl.innerText = Math.round(msgImageZoom * 100) + '%';
 }
-
 
 var msbInitialSyncDone = false;
 var msbIsWeakNetwork = false;
@@ -2565,30 +2010,23 @@ function ensureWeakBootOverlay() {
 
 function evaluateNetworkWeakness() {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
-    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return false;
-    return (Date.now() - lastPongTime > 40000);
+    if (!ws || ws.readyState !== WebSocket.OPEN) return true;
+    if (Date.now() - lastPongTime > 18000) return true;
+    return false;
 }
 
 function updateWeakNetworkUI() {
+    ensureWeakBootOverlay();
     var weakNow = evaluateNetworkWeakness();
     msbIsWeakNetwork = weakNow;
     window.msbIsWeakNetwork = weakNow;
-
-    // Если пользователь уже входил ранее — приложение работает мгновенно из кэша без перекрытия экраном
-    if (localStorage.getItem('journal_user')) {
-        msbInitialSyncDone = true;
-    }
-
     var bootOv = document.getElementById('msb-weak-boot-overlay');
     if (bootOv) {
-        bootOv.style.display = (!msbInitialSyncDone && weakNow) ? 'flex' : 'none';
+        if (!msbInitialSyncDone && weakNow) bootOv.style.display = 'flex';
+        else if (msbInitialSyncDone) bootOv.style.display = 'none';
     }
-    if (typeof window.syncMessengerWeakBanner === 'function') {
-        window.syncMessengerWeakBanner(weakNow);
-    }
+    if (typeof window.syncMessengerWeakBanner === 'function') window.syncMessengerWeakBanner(weakNow);
 }
-
-
 
 function triggerImmediateEdgePull() {
     var now = Date.now();
@@ -2625,320 +2063,17 @@ window.markMsbServerAlive = function(isFullInit) {
         updateWeakNetworkUI();
     }, 4500);
 })();
-
-var enteredLockPin = '';
-var pinStatusPollTimer = null;
-
-function ensurePinModals() {
-    if (!document.getElementById('msb-pin-setup-modal')) {
-
-        const m = document.createElement('div');
-        m.id = 'msb-pin-setup-modal';
-        m.className = 'custom-modal-overlay';
-        m.style.zIndex = '240000';
-        m.innerHTML = [
-            '<div class="login-box msb-themed-card" style="max-width:360px;">',
-            '<h3 class="msb-themed-title">🔐 Создать 4-значный ПИН</h3>',
-
-            '<p style="font-size:12px; color:#94a3b8; margin:0 0 10px 0;">',
-            'Введите 4 цифры и обязательный контрольный вопрос:',
-            '</p>',
-            '<input type="password" id="msb-pin-in1" inputmode="numeric" maxlength="4" placeholder="Новый ПИН (4 цифры)">',
-            '<input type="password" id="msb-pin-in2" inputmode="numeric" maxlength="4" placeholder="Повторите ПИН (4 цифры)">',
-            '<input type="text" id="msb-pin-question" placeholder="Контрольный вопрос">',
-            '<input type="text" id="msb-pin-answer" placeholder="Ответ на вопрос">',
-            '<div id="msb-pin-setup-msg" style="font-size:13px; margin-bottom:10px; display:none;"></div>',
-            '<button type="button" onclick="submitNewUserPin()">✅ СОХРАНИТЬ</button>',
-            '<button type="button" class="viewer-btn" onclick="closePinSetupModal()">Отмена</button>',
-            '</div>'
-        ].join('');
-        document.body.appendChild(m);
-    }
-
-       if (!document.getElementById('msb-pin-lock-modal')) {
-        const lock = document.createElement('div');
-        lock.id = 'msb-pin-lock-modal';
-        lock.className = 'custom-modal-overlay msb-pin-fullscreen';
-        lock.style.zIndex = '260000';
-
-        const digits = ['1','2','3','4','5','6','7','8','9'];
-        const numBtns = digits.map(function(n) {
-            return '<button type="button" onclick="pressPinDigit(\'' + n + '\')">' + n + '</button>';
-        }).join('');
-
-        lock.innerHTML = [
-            '<div class="bank-pin-screen">',
-            '<div class="bank-pin-badge">🛡️ ЗАЩИТА МСБ-55115</div>',
-            '<div id="msb-pin-lock-user" class="bank-pin-user"></div>',
-            '<div id="msb-pin-entry-view">',
-            '<div class="bank-pin-subtitle">Введите 4-значный код</div>',
-            '<div class="bank-pin-dots" id="bank-pin-dots">',
-            '<span></span><span></span><span></span><span></span>',
-            '</div>',
-            '<div id="msb-pin-unlock-err" class="bank-pin-err">❌ Неверный ПИН-код</div>',
-            '<div class="bank-keypad">',
-            numBtns,
-            '<button type="button" class="kp-sub" onclick="logoutUser()">Выход</button>',
-            '<button type="button" onclick="pressPinDigit(\'0\')">0</button>',
-            '<button type="button" class="kp-sub" onclick="backspacePinDigit()">⌫</button>',
-            '</div>',
-            '<button type="button" class="bank-forgot-btn" onclick="requestForgotPinSupport()">',
-            '🆘 Забыли ПИН-код? Связаться со службой поддержки',
-            '</button>',
-            '</div>',
-            '<div id="msb-pin-recovery-view" style="display:none; width:100%;">',
-            '<div class="pin-rec-info">',
-            '📩 Оповещение отправлено Админу. Ответьте на ваш вопрос:',
-            '</div>',
-            '<div id="msb-recovery-question-text" class="pin-rec-q"></div>',
-            '<input type="text" id="msb-recovery-answer-input" class="auth-input" placeholder="Ваш ответ...">',
-            '<button type="button" class="auth-btn" onclick="submitPinRecoveryAnswer()">',
-            '📤 ОТПРАВИТЬ ОТВЕТ',
-            '</button>',
-            '<div id="msb-recovery-wait-box" class="pin-rec-wait">',
-            '⏳ Ожидайте подтверждения разблокировки от Админа...',
-            '</div>',
-            '<button type="button" class="bank-forgot-btn" style="margin-top:14px;" onclick="backToPinKeypad()">',
-            '← Назад к вводу ПИН-кода',
-            '</button>',
-            '</div>',
-            '</div>'
-        ].join('');
-        document.body.appendChild(lock);
-    }
-}
-
-function closePinSetupModal() {
-    const m = document.getElementById('msb-pin-setup-modal');
-    if (m) m.style.display = 'none';
-}
-
-function updateBankPinDots() {
-    const dotsBox = document.getElementById('bank-pin-dots');
-    if (!dotsBox) return;
-    dotsBox.querySelectorAll('span').forEach(function(sp, i) {
-        sp.classList.toggle('filled', i < enteredLockPin.length);
-    });
-}
-
-function pressPinDigit(d) {
-    if (enteredLockPin.length >= 4) return;
-    enteredLockPin += d;
-    updateBankPinDots();
-    const err = document.getElementById('msb-pin-unlock-err');
-    if (err) err.style.visibility = 'hidden';
-    if (enteredLockPin.length === 4) {
-        setTimeout(verifyUnlockPin, 120);
-    }
-}
-
-function backspacePinDigit() {
-    enteredLockPin = enteredLockPin.slice(0, -1);
-    updateBankPinDots();
-}
-
-function openPinSetupModal() {
-    ensurePinModals();
-    document.getElementById('msb-pin-in1').value = '';
-    document.getElementById('msb-pin-in2').value = '';
-    document.getElementById('msb-pin-question').value = '';
-    document.getElementById('msb-pin-answer').value = '';
-    document.getElementById('msb-pin-setup-msg').style.display = 'none';
-    document.getElementById('msb-pin-setup-modal').style.display = 'flex';
-}
-
-function showSetupMsg(text, color) {
-    const msg = document.getElementById('msb-pin-setup-msg');
-    if (!msg) return;
-    msg.style.color = color;
-    msg.innerText = text;
-    msg.style.display = 'block';
-}
-
-function submitNewUserPin() {
-    const p1 = document.getElementById('msb-pin-in1').value.trim();
-    const p2 = document.getElementById('msb-pin-in2').value.trim();
-    const q = document.getElementById('msb-pin-question').value.trim();
-    const a = document.getElementById('msb-pin-answer').value.trim();
-    const who = currentCallsign || currentUser;
-
-    if (!/^\d{4}$/.test(p1)) {
-        return showSetupMsg('❌ Введите ровно 4 цифры!', '#ef4444');
-    }
-    if (p1 !== p2) {
-        return showSetupMsg('❌ ПИН-коды не совпадают!', '#ef4444');
-    }
-    if (!q || !a) {
-        return showSetupMsg('❌ Заполните вопрос и ответ!', '#ef4444');
-    }
-
-    fetch('/api/user/pin/set', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: who, pin: p1, question: q, answer: a })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-        if (d && d.ok) {
-            const k = who.toLowerCase();
-            localStorage.setItem('msb_user_has_pin_' + k, '1');
-            sessionStorage.setItem('msb_pin_verified_' + k, '1');
-            showSetupMsg('✅ 4-значный ПИН сохранён!', '#4ade80');
-            setTimeout(closePinSetupModal, 900);
+setInterval(function() {
+    if (window.MsbNative && typeof window.MsbNative.setIdentity === 'function') {
+        var u = currentUser || localStorage.getItem('journal_user') || '';
+        var c = currentCallsign || localStorage.getItem('journal_callsign') || '';
+        if (u || c) {
+            window.MsbNative.setIdentity(u, c, location.origin);
         }
-    });
-}
-
-function checkPinOnAppEntry() {
-    const who = currentCallsign || currentUser;
-    if (!who) return;
-    const key = who.toLowerCase();
-    if (sessionStorage.getItem('msb_pin_verified_' + key) === '1') {
-        openFriendsListDirectly();
-        return;
     }
-
-    ensurePinModals();
-    enteredLockPin = '';
-    updateBankPinDots();
-
-    const userLbl = document.getElementById('msb-pin-lock-user');
-    const lockModal = document.getElementById('msb-pin-lock-modal');
-
-    if (localStorage.getItem('msb_user_has_pin_' + key) === '1') {
-        userLbl.innerText = 'Позывной: ' + who;
-        lockModal.style.display = 'flex';
-    }
-
-    const url = '/api/user/pin/status?user=' + encodeURIComponent(who) + '&t=' + Date.now();
-    fetch(url)
-        .then(function(r) { return r.json(); })
-        .then(function(d) {
-            if (d && d.hasPin) {
-                localStorage.setItem('msb_user_has_pin_' + key, '1');
-                if (sessionStorage.getItem('msb_pin_verified_' + key) !== '1') {
-                    userLbl.innerText = 'Позывной: ' + who;
-                    lockModal.style.display = 'flex';
-                    const isWait = (d.resetState === 'waiting_user' || d.resetState === 'waiting_admin');
-                    if (isWait) {
-                        showPinRecoveryView(d.question, d.resetState === 'waiting_admin');
-                    }
-                }
-                   } else {
-                localStorage.removeItem('msb_user_has_pin_' + key);
-                lockModal.style.display = 'none';
-                openFriendsListDirectly();
-            }
-
-        })
-        .catch(function() {});
-}
-
-function verifyUnlockPin() {
-    const who = currentCallsign || currentUser;
-    const err = document.getElementById('msb-pin-unlock-err');
-    fetch('/api/user/pin/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: who, pin: enteredLockPin })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-        if (d && d.ok) {
-            const k = who.toLowerCase();
-            sessionStorage.setItem('msb_pin_verified_' + k, '1');
-            document.getElementById('msb-pin-lock-modal').style.display = 'none';
-            enteredLockPin = '';
-            updateBankPinDots();
-            openFriendsListDirectly();
-        } else {
-            enteredLockPin = '';
-            updateBankPinDots();
-            if (err) err.style.visibility = 'visible';
-        }
-    });
-}
-
-
-function requestForgotPinSupport() {
-    const who = currentCallsign || currentUser;
-    fetch('/api/user/pin/forgot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: who })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-        if (d && d.ok) showPinRecoveryView(d.question, false);
-    });
-}
-
-function showPinRecoveryView(questionText, alreadyAnswered) {
-    document.getElementById('msb-pin-entry-view').style.display = 'none';
-    document.getElementById('msb-pin-recovery-view').style.display = 'block';
-    const qEl = document.getElementById('msb-recovery-question-text');
-    qEl.innerText = '❓ Вопрос: ' + (questionText || '');
-    const wBox = document.getElementById('msb-recovery-wait-box');
-    wBox.style.display = alreadyAnswered ? 'block' : 'none';
-
-    if (pinStatusPollTimer) clearInterval(pinStatusPollTimer);
-    pinStatusPollTimer = setInterval(function() {
-        const who = currentCallsign || currentUser;
-        if (!who) return;
-        const url = '/api/user/pin/status?user=' + encodeURIComponent(who) + '&t=' + Date.now();
-        fetch(url)
-            .then(function(r) { return r.json(); })
-            .then(function(st) {
-                if (st && !st.hasPin) {
-                    clearInterval(pinStatusPollTimer);
-                    const k = who.toLowerCase();
-                    localStorage.removeItem('msb_user_has_pin_' + k);
-                    sessionStorage.setItem('msb_pin_verified_' + k, '1');
-                    const m = document.getElementById('msb-pin-lock-modal');
-                    if (m) m.style.display = 'none';
-                }
-            })
-            .catch(function() {});
-    }, 3500);
-}
-
-function submitPinRecoveryAnswer() {
-    const who = currentCallsign || currentUser;
-    const inp = document.getElementById('msb-recovery-answer-input');
-    const ans = inp ? inp.value.trim() : '';
-    if (!ans) return alert('Введите ответ на вопрос!');
-    fetch('/api/user/pin/answer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: who, answer: ans })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-        if (d && d.ok) {
-            const w = document.getElementById('msb-recovery-wait-box');
-            if (w) w.style.display = 'block';
-        }
-    });
-}
-
-function backToPinKeypad() {
-    document.getElementById('msb-pin-recovery-view').style.display = 'none';
-    document.getElementById('msb-pin-entry-view').style.display = 'block';
-}
-
-(function syncNativeIdentityOnce() {
-    var hasNat = window.MsbNative &&
-        typeof window.MsbNative.setIdentity === 'function';
-    if (!hasNat) return;
-    var u = currentUser || localStorage.getItem('journal_user') || '';
-    var c = currentCallsign || localStorage.getItem('journal_callsign') || '';
-    if (u || c) {
-        window.MsbNative.setIdentity(u, c, API_ORIGIN);
-    }
-})();
+}, 5000);
 
 initApp();
-
 async function initNativeFcmPush() {
     try {
         const cap = window.Capacitor;
@@ -2975,837 +2110,12 @@ function sendFcmTokenToServer(tok) {
     if (!token) return;
     const u = currentUser || localStorage.getItem('journal_user') || 'ГОСТЬ';
     const c = currentCallsign || localStorage.getItem('journal_callsign') || '';
-    const th = localStorage.getItem('msb_app_theme') || 'military';
-    const snd = localStorage.getItem('msb_sound_id') || 'alarm1';
     fetch('/api/fcm/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: u, callsign: c, token: token, theme: th, soundId: snd })
+        body: JSON.stringify({ user: u, callsign: c, token: token })
     }).catch(function() {});
 }
 
-function checkApkRemoteUpdate(forcePrompt) {
-    if (!window.MsbNative || typeof window.MsbNative.installApkUpdate !== 'function') return;
-    fetch('/api/app/version?t=' + Date.now())
-        .then(function(r) { return r.json(); })
-        .then(function(meta) {
-            if (!meta || !meta.hasApk || !meta.versionCode) return;
-            const localVer = Number(localStorage.getItem('msb_installed_apk_ver') || 0);
-            if (forcePrompt || meta.versionCode > localVer) {
-                const msg = '📲 Доступна новая версия МСБ-55115 (' + meta.versionName + ').\n\nНажмите ОК для загрузки и установки поверх.';
-                if (confirm(msg)) {
-                    localStorage.setItem('msb_installed_apk_ver', String(meta.versionCode));
-                    window.MsbNative.installApkUpdate(API_ORIGIN + '/api/app/download.apk?t=' + Date.now());
-                }
-            }
-        }).catch(function() {});
-}
-async function downloadMsbApkDirect() {
-    window.onNativeApkProgress = function(statusText, isDone) {
-        var dlBtn = document.getElementById('msb-profile-dl-apk-btn');
-        if (!dlBtn) return;
-        dlBtn.textContent = statusText;
-        dlBtn.disabled = !isDone;
-        if (isDone) {
-            setTimeout(function() {
-                dlBtn.disabled = false;
-                dlBtn.textContent = '📥 Скачать и установить APK';
-            }, 4000);
-        }
-    };
-
-    var dlBtn = document.getElementById('msb-profile-dl-apk-btn');
-    var origText = '📥 Скачать и установить APK';
-    try {
-        if (dlBtn) {
-            dlBtn.disabled = true;
-            dlBtn.textContent = '🔍 Проверка файла на сервере...';
-        }
-        var metaRes = await fetch('/api/app/version?t=' + Date.now());
-        var meta = await metaRes.json();
-        if (!meta || !meta.hasApk) {
-            if (dlBtn) {
-                dlBtn.disabled = false;
-                dlBtn.textContent = origText;
-            }
-            alert('⚠️ На сервере пока нет загруженного APK-файла.');
-            return;
-        }
-
-        var apkUrl = API_ORIGIN + '/api/app/download.apk?t=' + Date.now();
-        if (window.MsbNative && typeof window.MsbNative.installApkUpdate === 'function') {
-            if (meta.versionCode) {
-                localStorage.setItem('msb_installed_apk_ver', String(meta.versionCode));
-            }
-            window.MsbNative.installApkUpdate(apkUrl);
-            return;
-        }
-        window.location.href = apkUrl;
-    } catch (err) {
-        if (dlBtn) {
-            dlBtn.disabled = false;
-            dlBtn.textContent = origText;
-        }
-        window.location.href = API_ORIGIN + '/api/app/download.apk?t=' + Date.now();
-    }
-}
-
-window.downloadMsbApkDirect = downloadMsbApkDirect;
-window.manualCheckApkUpdate = downloadMsbApkDirect;
-
-var msbCall = {
-    pc: null,
-    stream: null,
-    partner: '',
-    state: 'idle',
-    muted: false,
-    speaker: true,
-    timer: null,
-    ringTimer: null,
-    waitTimer: null,
-    startTs: 0,
-    offer: null,
-    callId: '',
-    iceQueue: []
-};
-
-var DOT = String.fromCharCode(46);
-var MSB_RTC_CFG = {
-    iceCandidatePoolSize: 4,
-    bundlePolicy: 'max-bundle',
-    rtcpMuxPolicy: 'require',
-    iceServers: [
-        { urls: 'stun:' + ['74', '125', '250', '129'].join(DOT) + ':19302' },
-        { urls: 'stun:' + ['162', '159', '207', '0'].join(DOT) + ':3478' },
-        { urls: 'stun:' + ['stun', 'l', 'google', 'com'].join(DOT) + ':19302' }
-    ]
-};
-function getMsbCallerName() {
-    var name = '';
-    if (typeof getActiveChatIdentity === 'function') name = getActiveChatIdentity();
-    else name = currentCallsign || currentUser || localStorage.getItem('journal_callsign') || '';
-    name = String(name || '').trim();
-    if (name.toLowerCase() === 'админ') return 'муравей';
-    return name;
-}
-
-
-function sendMsbCallWS(obj) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        try { ws.send(JSON.stringify(obj)); } catch (e) {}
-    } else {
-        connectWS(true);
-        setTimeout(function() {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                try { ws.send(JSON.stringify(obj)); } catch (e) {}
-            }
-        }, 600);
-    }
-}
-
-function ensureMsbCallModal() {
-    var m = document.getElementById('msb-audio-call-modal');
-    if (m) return m;
-    m = document.createElement('div');
-    m.id = 'msb-audio-call-modal';
-    m.className = 'custom-modal-overlay';
-    m.style.zIndex = '285000';
-
-    var box = document.createElement('div');
-    box.className = 'login-box msb-themed-card msb-call-card';
-
-    var badge = document.createElement('div');
-    badge.className = 'msb-call-badge';
-    badge.textContent = '📞 ЗАЩИЩЕННЫЙ АУДИОКАНАЛ';
-
-    var av = document.createElement('div');
-    av.id = 'msb-call-avatar';
-    av.className = 'avatar msb-themed-avatar msb-call-av';
-    av.textContent = 'МС';
-
-    var nm = document.createElement('div');
-    nm.id = 'msb-call-name';
-    nm.className = 'msb-themed-subname';
-    nm.style.marginBottom = '4px';
-
-    var st = document.createElement('div');
-    st.id = 'msb-call-status';
-    st.className = 'msb-call-status-txt';
-
-    var incRow = document.createElement('div');
-    incRow.id = 'msb-call-incoming-btns';
-    incRow.className = 'msb-call-btn-row';
-    incRow.style.display = 'none';
-
-    var btnAcc = document.createElement('button');
-    btnAcc.type = 'button';
-    btnAcc.className = 'msb-call-btn accept';
-    btnAcc.textContent = '📞 Принять';
-    btnAcc.onclick = function() { window.acceptMsbAudioCall(); };
-
-    var btnDec = document.createElement('button');
-    btnDec.type = 'button';
-    btnDec.className = 'msb-call-btn hangup';
-    btnDec.textContent = '✖ Сброс';
-    btnDec.onclick = function() { window.endMsbAudioCall(true, 'declined'); };
-
-    incRow.appendChild(btnAcc);
-    incRow.appendChild(btnDec);
-
-    var actRow = document.createElement('div');
-    actRow.id = 'msb-call-active-btns';
-    actRow.className = 'msb-call-btn-row';
-
-    var btnMute = document.createElement('button');
-    btnMute.type = 'button';
-    btnMute.id = 'msb-btn-mute-call';
-    btnMute.className = 'msb-call-btn ctrl';
-    btnMute.textContent = '🎙️ Микрофон';
-    btnMute.onclick = function() { window.toggleMsbCallMute(); };
-
-    var btnSpk = document.createElement('button');
-    btnSpk.type = 'button';
-    btnSpk.id = 'msb-btn-spk-call';
-    btnSpk.className = 'msb-call-btn ctrl active-spk';
-    btnSpk.textContent = '🔊 Громкая';
-    btnSpk.onclick = function() { window.toggleMsbCallSpeaker(); };
-
-    var btnEnd = document.createElement('button');
-    btnEnd.type = 'button';
-    btnEnd.className = 'msb-call-btn hangup';
-    btnEnd.textContent = '☎️ Завершить';
-    btnEnd.onclick = function() { window.endMsbAudioCall(true, 'hangup'); };
-
-    actRow.appendChild(btnMute);
-    actRow.appendChild(btnSpk);
-    actRow.appendChild(btnEnd);
-
-    var aud = document.createElement('audio');
-    aud.id = 'msb-remote-call-audio';
-    aud.autoplay = true;
-    aud.setAttribute('playsinline', 'true');
-    aud.style.cssText = 'width:1px;height:1px;opacity:0.01;position:absolute;pointer-events:none;';
-
-    box.appendChild(badge);
-    box.appendChild(av);
-    box.appendChild(nm);
-    box.appendChild(st);
-    box.appendChild(incRow);
-    box.appendChild(actRow);
-    box.appendChild(aud);
-    m.appendChild(box);
-    document.body.appendChild(m);
-    return m;
-}
-
-function startMsbRing(isIncoming) {
-    stopMsbRing();
-    var ringStartedAt = Date.now();
-    var missCount = 0;
-
-    var beep = function() {
-        if (msbCall.state !== 'calling' && msbCall.state !== 'incoming') {
-            stopMsbRing();
-            return;
-        }
-        if (isIncoming) {
-            playSoundById('nice1', true);
-        } else {
-            // Классический чистый телефонный гудок (425 Гц, 1 секунда)
-            playToneNotes([
-                { f: 425, t: 0.00, d: 1.0, v: 0.55, type: 'sine' }
-            ]);
-        }
-
-
-
-        // Начинаем проверять статус на сервере только через 5 секунд после старта набора (когда call_offer точно ушёл)
-        if (Date.now() - ringStartedAt < 5000) return;
-
-        var checkTarget = isIncoming ? getMsbCallerName() : msbCall.partner;
-        if (checkTarget) {
-            fetch('/api/call/status?target=' + encodeURIComponent(checkTarget) + '&callId=' + encodeURIComponent(msbCall.callId || '') + '&t=' + Date.now())
-                .then(function(r) { return r.json(); })
-                .then(function(st) {
-                    if (st && st.ok && st.ringing === false) {
-                        missCount++;
-                        // Завершаем только если 2 проверки подряд подтвердили сброс и разговор ещё не начался
-// Внутри startMsbRing:
-if (missCount >= 3 && (msbCall.state === 'calling' || msbCall.state === 'incoming') && (!msbCall.pc || (!msbCall.pc.remoteDescription && msbCall.pc.signalingState === 'stable'))) {
-    window.endMsbAudioCall(false, 'ended');
-}
-
-                    } else {
-                        missCount = 0;
-                    }
-                })
-                .catch(function() {});
-        }
-    };
-    beep();
-    msbCall.ringTimer = setInterval(beep, 2600);
-}
-
-
-
-function stopMsbRing() {
-    if (msbCall.ringTimer) {
-        clearInterval(msbCall.ringTimer);
-        msbCall.ringTimer = null;
-    }
-    if (window.MsbNative && typeof window.MsbNative.stopNativeRingtone === 'function') {
-        try { window.MsbNative.stopNativeRingtone(); } catch (e) {}
-    }
-}
-
-function showMsbCallModal(peerName, statusTxt, incomingWait) {
-    var modal = ensureMsbCallModal();
-    document.getElementById('msb-call-name').textContent = peerName || 'Боец';
-    document.getElementById('msb-call-status').textContent = statusTxt || '';
-    var avEl = document.getElementById('msb-call-avatar');
-    if (avEl && typeof renderAvatarElement === 'function') {
-        var avUrl = (typeof getCachedUserAvatar === 'function') ? getCachedUserAvatar(peerName, '') : '';
-        renderAvatarElement(avEl, peerName, avUrl);
-    }
-    document.getElementById('msb-call-incoming-btns').style.display = incomingWait ? 'flex' : 'none';
-    document.getElementById('msb-call-active-btns').style.display = incomingWait ? 'none' : 'flex';
-    modal.style.display = 'flex';
-}
-
-function openMsbCallContactPicker() {
-    var list = (typeof friendsList !== 'undefined' && Array.isArray(friendsList))
-        ? friendsList.filter(function(f) { return f && !f.isGroup; })
-        : [];
-    if (list.length === 0) {
-        var typed = prompt('Введите позывной бойца для аудиозвонка:', '');
-        if (typed && typed.trim()) window.startMsbAudioCall(typed.trim());
-        return;
-    }
-    var picker = document.getElementById('msb-call-picker-modal');
-    if (!picker) {
-        picker = document.createElement('div');
-        picker.id = 'msb-call-picker-modal';
-        picker.className = 'modal-overlay';
-        picker.style.zIndex = '280000';
-        var pBox = document.createElement('div');
-        pBox.className = 'modal-box msb-themed-card';
-        var hdr = document.createElement('h3');
-        hdr.className = 'msb-themed-title';
-        hdr.innerHTML = '<span>📞 Кому позвонить?</span>';
-        var clsBtn = document.createElement('button');
-        clsBtn.className = 'modal-close';
-        clsBtn.innerHTML = '&times;';
-        clsBtn.onclick = function() { picker.style.display = 'none'; };
-        hdr.appendChild(clsBtn);
-        var pList = document.createElement('div');
-        pList.id = 'msb-call-picker-list';
-        pList.className = 'modal-list';
-        pBox.appendChild(hdr);
-        pBox.appendChild(pList);
-        picker.appendChild(pBox);
-        document.body.appendChild(picker);
-    }
-    var container = document.getElementById('msb-call-picker-list');
-    container.innerHTML = '';
-    list.forEach(function(c) {
-        var item = document.createElement('div');
-        item.className = 'modal-item';
-        var stSpan = document.createElement('span');
-        stSpan.textContent = (c.online ? '🟢 ' : '⚫ ') + c.name;
-        var icoSpan = document.createElement('span');
-        icoSpan.textContent = '📞';
-        item.appendChild(stSpan);
-        item.appendChild(icoSpan);
-        item.onclick = function() {
-            picker.style.display = 'none';
-            window.startMsbAudioCall(c.name);
-        };
-        container.appendChild(item);
-    });
-    picker.style.display = 'flex';
-}
-
-function createMsbPeer(partnerName) {
-    var me = getMsbCallerName();
-    var pc;
-    try {
-        pc = new RTCPeerConnection(MSB_RTC_CFG);
-    } catch (cfgErr) {
-        pc = new RTCPeerConnection({ iceServers: [] });
-    }
-    msbCall.pc = pc;
-
-    pc.onicecandidate = function(ev) {
-        if (ev.candidate) {
-            sendMsbCallWS({ type: 'call_ice', from: me, to: partnerName, candidate: ev.candidate });
-        }
-    };
-
-    pc.ontrack = function(ev) {
-        ensureMsbCallModal();
-        var a = document.getElementById('msb-remote-call-audio');
-        if (!a) return;
-        var firstStream = (ev.streams && ev.streams.length > 0) ? ev.streams.at(0) : null;
-        var remStream = firstStream || new MediaStream([ev.track]);
-        a.srcObject = remStream;
-        a.muted = false;
-        a.volume = 1.0;
-        var tryPlay = function() {
-            a.play().catch(function() {
-                setTimeout(function() { a.play().catch(function() {}); }, 350);
-            });
-        };
-        tryPlay();
-        if (ev.track) {
-            ev.track.onunmute = tryPlay;
-        }
-    };
-
-    pc.oniceconnectionstatechange = function() {
-        if (!msbCall.pc) return;
-        var ice = msbCall.pc.iceConnectionState;
-        if (ice === 'connected' || ice === 'completed') {
-            if (msbCall.discTimer) { clearTimeout(msbCall.discTimer); msbCall.discTimer = null; }
-            onMsbCallConnected();
-// Внутри createMsbPeer -> oniceconnectionstatechange:
-} else if (ice === 'disconnected') {
-    if (msbCall.discTimer) clearTimeout(msbCall.discTimer);
-    msbCall.discTimer = setTimeout(function() {
-        if (msbCall.pc && (msbCall.pc.iceConnectionState === 'disconnected' || msbCall.pc.iceConnectionState === 'failed')) {
-            window.endMsbAudioCall(true, 'network_fail');
-        }
-    }, 20000);
-
-        } else if (ice === 'failed') {
-            window.endMsbAudioCall(true, 'network_fail');
-        }
-    };
-
-
-    pc.onconnectionstatechange = function() {
-        if (!msbCall.pc) return;
-        var st = msbCall.pc.connectionState;
-        if (st === 'connected') {
-            onMsbCallConnected();
-        } else if ((st === 'failed' || st === 'closed') && msbCall.state !== 'idle') {
-            window.endMsbAudioCall(true, 'network_fail');
-        }
-    };
-    return pc;
-}
-
-function onMsbCallConnected() {
-
-    if (msbCall.state === 'connected') return;
-    msbCall.state = 'connected';
-    stopMsbRing();
-    if (msbCall.waitTimer) { clearTimeout(msbCall.waitTimer); msbCall.waitTimer = null; }
-    if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
-        try { window.MsbNative.setSpeakerphone(msbCall.speaker); } catch (e) {}
-        setTimeout(function() {
-            if (msbCall.state === 'connected' && window.MsbNative) {
-                try { window.MsbNative.setSpeakerphone(msbCall.speaker); } catch (e) {}
-            }
-        }, 450);
-    }
-    var a = document.getElementById('msb-remote-call-audio');
-
-    if (a && a.paused && a.srcObject) a.play().catch(function() {});
-    msbCall.startTs = Date.now();
-    document.getElementById('msb-call-status').textContent = '🟢 На связи • 00:00';
-    if (msbCall.timer) clearInterval(msbCall.timer);
-
-    msbCall.timer = setInterval(function() {
-        var sec = Math.floor((Date.now() - msbCall.startTs) / 1000);
-        var mm = String(Math.floor(sec / 60)).padStart(2, '0');
-        var ss = String(sec % 60).padStart(2, '0');
-        var el = document.getElementById('msb-call-status');
-        if (el) el.textContent = '🟢 На связи • ' + mm + ':' + ss;
-    }, 1000);
-}
-async function getMsbMicStream() {
-    if (window.MsbNative && typeof window.MsbNative.ensureMicPermission === 'function') {
-        var granted = false;
-        try { granted = Boolean(window.MsbNative.ensureMicPermission()); } catch (e) {}
-        if (!granted) {
-            for (var i = 0; i < 25; i++) {
-                await new Promise(function(r) { setTimeout(r, 400); });
-                try { if (window.MsbNative.ensureMicPermission()) { granted = true; break; } } catch (e2) {}
-            }
-        }
-    }
-    try {
-        return await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-            video: false
-        });
-    } catch (e1) {
-        return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    }
-}
-
-
-window.startMsbAudioCall = async function(targetName) {
-    var me = getMsbCallerName();
-    if (!me) return alert('Сначала войдите под своим позывным!');
-    if (msbCall.state !== 'idle') return;
-
-    var partner = String(targetName || '').trim();
-    if (!partner && typeof isCurrentGroup !== 'undefined' && !isCurrentGroup && typeof currentPartner !== 'undefined' && currentPartner) {
-        partner = currentPartner;
-    }
-    if (!partner || (typeof isCurrentGroup !== 'undefined' && isCurrentGroup && !targetName)) {
-        openMsbCallContactPicker();
-        return;
-    }
-    partner = partner.replace(/^👥\s*/, '').trim();
-    if (partner.toLowerCase() === me.toLowerCase()) return alert('Нельзя позвонить самому себе!');
-
-    unlockMobileFeatures();
-    if (typeof stopActiveMsbAudio === 'function') stopActiveMsbAudio();
-    msbCall.partner = partner;
-    msbCall.state = 'calling';
-    msbCall.muted = false;
-    msbCall.speaker = true;
-    msbCall.callId = 'call_' + Date.now();
-    msbCall.iceQueue = [];
-    syncMsbCallControls();
-    showMsbCallModal(partner, '📡 Вызов абонента...', false);
-    startMsbRing(false);
-
-    var micStream = null;
-    try {
-        micStream = await getMsbMicStream();
-    } catch (micErr) {
-        alert('❌ Нет доступа к микрофону в настройках Android!');
-        window.endMsbAudioCall(false);
-        return;
-    }
-
-    try {
-        msbCall.stream = micStream;
-        var pc = createMsbPeer(partner);
-        msbCall.stream.getTracks().forEach(function(t) { pc.addTrack(t, msbCall.stream); });
-        var offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
-        await pc.setLocalDescription(offer);
-        sendMsbCallWS({ type: 'call_offer', callId: msbCall.callId, from: me, to: partner, sdp: pc.localDescription });
-
-        msbCall.waitTimer = setTimeout(function() {
-            if (msbCall.state === 'calling') {
-                stopMsbRing();
-                playToneNotes([
-                    { f: 480, t: 0.00, d: 0.22, v: 0.8, type: 'sawtooth' },
-                    { f: 360, t: 0.26, d: 0.22, v: 0.8, type: 'sawtooth' },
-                    { f: 280, t: 0.52, d: 0.35, v: 0.85, type: 'sawtooth' }
-                ]);
-                var stEl = document.getElementById('msb-call-status');
-                if (stEl) {
-                    stEl.style.color = '#ef4444';
-                    stEl.textContent = '📵 Боец МСБ-55115 недоступен';
-                }
-                window.endMsbAudioCall(true, 'timeout', 3000);
-            }
-        }, 45000);
-
-    } catch (rtcErr) {
-        alert('❌ Ошибка установки аудиоканала: ' + (rtcErr && rtcErr.message ? rtcErr.message : 'сбой'));
-        window.endMsbAudioCall(true, 'error');
-    }
-};
-
-window.acceptMsbAudioCall = async function() {
-    if (msbCall.state !== 'incoming' || !msbCall.offer) return;
-    var remoteOffer = msbCall.offer;
-    msbCall.offer = null;
-    msbCall.state = 'connecting';
-
-    var me = getMsbCallerName();
-    unlockMobileFeatures();
-    if (typeof stopActiveMsbAudio === 'function') stopActiveMsbAudio();
-    stopMsbRing();
-    showMsbCallModal(msbCall.partner, '🔄 Соединение...', false);
-
-    var audEl = document.getElementById('msb-remote-call-audio');
-    if (audEl) { audEl.muted = false; audEl.play().catch(function() {}); }
-
-    var micStream = null;
-    try {
-        micStream = await getMsbMicStream();
-    } catch (micErr) {
-        alert('❌ Не удалось включить микрофон!');
-        window.endMsbAudioCall(true, 'error');
-        return;
-    }
-
-    try {
-        if (msbCall.state === 'idle') {
-            micStream.getTracks().forEach(function(t) { t.stop(); });
-            return;
-        }
-        msbCall.stream = micStream;
-        var pc = createMsbPeer(msbCall.partner);
-        msbCall.stream.getTracks().forEach(function(t) { pc.addTrack(t, msbCall.stream); });
-
-        await pc.setRemoteDescription(new RTCSessionDescription(remoteOffer));
-
-
-        while (msbCall.iceQueue.length > 0) {
-            var c = msbCall.iceQueue.shift();
-            try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
-        }
-
-        var answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        sendMsbCallWS({ type: 'call_answer', from: me, to: msbCall.partner, sdp: pc.localDescription });
-    } catch (rtcErr) {
-        alert('❌ Сбой при ответе на звонок.');
-        window.endMsbAudioCall(true, 'error');
-    }
-};
-
-function syncMsbCallControls() {
-    ensureMsbCallModal();
-    var mBtn = document.getElementById('msb-btn-mute-call');
-    var sBtn = document.getElementById('msb-btn-spk-call');
-    if (mBtn) {
-        mBtn.textContent = msbCall.muted ? '🔇 Выкл.' : '🎙️ Микрофон';
-        mBtn.classList.toggle('muted', msbCall.muted);
-    }
-    if (sBtn) {
-        sBtn.textContent = msbCall.speaker ? '🔊 Громкая' : '🔈 Телефон';
-        sBtn.classList.toggle('active-spk', msbCall.speaker);
-    }
-}
-
-window.toggleMsbCallMute = function() {
-    msbCall.muted = !msbCall.muted;
-    if (msbCall.stream) {
-        msbCall.stream.getAudioTracks().forEach(function(t) { t.enabled = !msbCall.muted; });
-    }
-    syncMsbCallControls();
-};
-
-window.toggleMsbCallSpeaker = function() {
-    msbCall.speaker = !msbCall.speaker;
-    if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
-        try { window.MsbNative.setSpeakerphone(msbCall.speaker); } catch (e) {}
-    }
-    syncMsbCallControls();
-};
-
-window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
-    var me = getMsbCallerName();
-    var prevPartner = msbCall.partner;
-    stopMsbRing();
-    if (msbCall.timer) { clearInterval(msbCall.timer); msbCall.timer = null; }
-    if (msbCall.waitTimer) { clearTimeout(msbCall.waitTimer); msbCall.waitTimer = null; }
-    if (msbCall.discTimer) { clearTimeout(msbCall.discTimer); msbCall.discTimer = null; }
-  if (notifyRemote && prevPartner && me) {
-      var endObj = { type: 'call_end', from: me, to: prevPartner, reason: reason || 'hangup' };
-      sendMsbCallWS(endObj);
-      fetch('/api/call/end', {
-          method: 'POST',
-          keepalive: true,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(endObj)
-      }).catch(function() {});
-  }
-
-    if (msbCall.stream) {
-        msbCall.stream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
-        msbCall.stream = null;
-    }
-    if (msbCall.pc) {
-        try {
-            msbCall.pc.oniceconnectionstatechange = null;
-            msbCall.pc.onconnectionstatechange = null;
-            msbCall.pc.close();
-        } catch (e) {}
-        msbCall.pc = null;
-    }
-    var a = document.getElementById('msb-remote-call-audio');
-    if (a) { try { a.pause(); a.srcObject = null; } catch (e) {} }
-    if (window.MsbNative && typeof window.MsbNative.resetAudioMode === 'function') {
-        try { window.MsbNative.resetAudioMode(); } catch (e) {}
-    }
-    msbCall.state = 'idle';
-    msbCall.partner = '';
-    msbCall.offer = null;
-    msbCall.callId = '';
-    msbCall.iceQueue = [];
-    var modal = document.getElementById('msb-audio-call-modal');
-    if (modal) {
-        if (closeDelayMs && closeDelayMs > 0) {
-            setTimeout(function() {
-                if (msbCall.state === 'idle') {
-                    modal.style.display = 'none';
-                    var stReset = document.getElementById('msb-call-status');
-                    if (stReset) stReset.style.color = '#facc15';
-                }
-            }, closeDelayMs);
-        } else {
-            modal.style.display = 'none';
-            var stResetNow = document.getElementById('msb-call-status');
-            if (stResetNow) stResetNow.style.color = '#facc15';
-        }
-    }
-
-    if (msbCall.callOnlyMode) {
-        msbCall.callOnlyMode = false;
-        if (window.MsbNative && typeof window.MsbNative.minimizeApp === 'function') {
-            try { window.MsbNative.minimizeApp(); } catch (e) {}
-        }
-    }
-};
-
-
-window.handleMsbAudioCallWS = async function(msg) {
-    if (!msg || !msg.from) return;
-    var me = getMsbCallerName();
-    if (!me) return;
-
-    if (msg.type === 'call_offer') {
-        if ((msbCall.state === 'incoming' || msbCall.state === 'connecting') && (!msbCall.callId || msg.callId === msbCall.callId || msbCall.partner.toLowerCase() === String(msg.from || '').toLowerCase())) {
-            if (!msbCall.offer && msbCall.state === 'incoming') msbCall.offer = msg.sdp;
-            return;
-        }
-        if (msbCall.state !== 'idle') {
-
-            sendMsbCallWS({ type: 'call_end', from: me, to: msg.from, reason: 'busy' });
-            return;
-        }
-        msbCall.partner = msg.from;
-        msbCall.state = 'incoming';
-        msbCall.offer = msg.sdp;
-        msbCall.callId = msg.callId || '';
-        msbCall.iceQueue = [];
-        msbCall.muted = false;
-        msbCall.speaker = true;
-        syncMsbCallControls();
-        showMsbCallModal(msg.from, '📲 Входящий аудиозвонок...', true);
-        var isHiddenApk = Boolean(window.MsbNative) && document.visibilityState !== 'visible';
-        if (!isHiddenApk) {
-            startMsbRing(true);
-            // Гасим дублирующий системный звонок FCM, если мы уже видим экран вызова в открытом APK
-            if (window.MsbNative && typeof window.MsbNative.stopNativeRingtone === 'function') {
-                setTimeout(function() { if (msbCall.state === 'incoming') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 500);
-                setTimeout(function() { if (msbCall.state === 'incoming') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 1400);
-            }
-        }
-        return;
-
-    }
-
-    if (msg.type === 'call_answer' && msbCall.state === 'calling') {
-        stopMsbRing();
-        var stWait = document.getElementById('msb-call-status');
-        if (stWait) stWait.textContent = '🔄 Установка канала...';
-        if (msbCall.pc && msg.sdp) {
-            try {
-                await msbCall.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-                while (msbCall.iceQueue.length > 0) {
-                    var ic = msbCall.iceQueue.shift();
-                    try { await msbCall.pc.addIceCandidate(new RTCIceCandidate(ic)); } catch (e) {}
-                }
-            } catch (e) {}
-        }
-        return;
-    }
-
-    if (msg.type === 'call_ice' && msg.candidate) {
-        if (msbCall.pc && msbCall.pc.remoteDescription && msbCall.pc.remoteDescription.type) {
-            try { await msbCall.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
-        } else {
-            msbCall.iceQueue.push(msg.candidate);
-        }
-        return;
-    }
-
-  if (msg.type === 'call_end') {
-      var fromLow = String(msg.from || '').trim().toLowerCase();
-      var partLow = String(msbCall.partner || '').trim().toLowerCase();
-      if (msbCall.state !== 'idle' && (!partLow || !fromLow || partLow === fromLow)) {
-            var stEl = document.getElementById('msb-call-status');
-            if (stEl) {
-                stEl.textContent = (msg.reason === 'busy') ? '⛔ Абонент занят' :
-                                   (msg.reason === 'declined') ? '❌ Вызов отклонён' : '☎️ Звонок завершён';
-            }
-             stopMsbRing();
-            setTimeout(function() { window.endMsbAudioCall(false); }, 900);
-        }
-    }
-};
-
-window.onNativeCallIntent = function(callerName, action) {
-    if (!callerName) return;
-    var me = getMsbCallerName();
-
-    if (action === 'decline') {
-        window.endMsbAudioCall(true, 'declined');
-        return;
-    }
-
-    // Если нажали "Ответить" из шторки — включаем режим "Только экран звонка"
-    if (action === 'accept') {
-        msbCall.callOnlyMode = true;
-        var splash = document.getElementById('splash-screen');
-        if (splash) splash.style.display = 'none';
-        var msgModal = document.getElementById('messenger-modal');
-        if (msgModal) msgModal.style.display = 'none';
-    } else if (typeof openMessengerWindow === 'function') {
-        openMessengerWindow(callerName);
-    }
-
-    connectWS(true);
-
-    if (msbCall.state === 'idle') {
-        msbCall.partner = callerName;
-        msbCall.state = 'incoming';
-        var modal = ensureMsbCallModal();
-        modal.style.background = '#020617';
-        showMsbCallModal(callerName, action === 'accept' ? '🔄 Соединение...' : '📲 Входящий аудиозвонок...', action !== 'accept');
-    }
-
-    var pullAndConnect = function() {
-        if (msbCall.offer) {
-            if (action === 'accept' && msbCall.state === 'incoming') {
-                window.acceptMsbAudioCall();
-            }
-            return;
-        }
-        if (!me) return;
-        fetch('/api/call/pending?user=' + encodeURIComponent(me) + '&t=' + Date.now())
-            .then(function(r) { return r.json(); })
-            .then(function(d) {
-                if (d && d.ok && d.offerMsg && d.offerMsg.sdp) {
-                    msbCall.partner = d.offerMsg.from || callerName;
-                    msbCall.offer = d.offerMsg.sdp;
-                    msbCall.callId = d.offerMsg.callId || '';
-                    if (Array.isArray(d.iceList)) {
-                        d.iceList.forEach(function(icMsg) {
-                            if (icMsg && icMsg.candidate) msbCall.iceQueue.push(icMsg.candidate);
-                        });
-                    }
-                    if (action === 'accept') {
-                        window.acceptMsbAudioCall();
-                    }
-                }
-            })
-            .catch(function() {});
-    };
-
-    pullAndConnect();
-    var fastPoll = setInterval(function() {
-        if (msbCall.state === 'connected' || msbCall.state === 'idle') {
-            clearInterval(fastPoll);
-            return;
-        }
-        if (msbCall.offer && action === 'accept') {
-            clearInterval(fastPoll);
-            window.acceptMsbAudioCall();
-            return;
-        }
-        pullAndConnect();
-    }, 300);
-    setTimeout(function() { clearInterval(fastPoll); }, 10000);
-};
+initNativeFcmPush();
+setInterval(function() { sendFcmTokenToServer(); }, 10000);

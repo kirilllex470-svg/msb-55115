@@ -1,17 +1,13 @@
 {
-  "name": "msb-55115",
+  "name": "msb55115-journal",
   "version": "1.0.0",
-  "description": "Единый сервер и мессенджер МСБ-55115",
+  "description": "Оперативный журнал событий",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
-  "engines": {
-    "node": ">=18.0.0"
-  },
   "dependencies": {
-    "ws": "^8.16.0",
     "web-push": "^3.6.7",
-    "firebase-admin": "^12.0.0"
+    "ws": "^8.18.0"
   }
 }
