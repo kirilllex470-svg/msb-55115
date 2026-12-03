@@ -6287,6 +6287,11 @@ function stopStreamRoomScreenShare(notifyServer) {
   msbStreamHub.isBroadcaster = false;
   var player = document.getElementById('msb-sroom-player');
   if (player) player.srcObject = null;
+  var natImg = document.getElementById('msb-sroom-native-img');
+  if (natImg) {
+    if (natImg.dataset.blobUrl) URL.revokeObjectURL(natImg.dataset.blobUrl);
+    natImg.remove();
+  }
   var btn = document.getElementById('msb-sroom-share-btn');
   if (btn) btn.textContent = '🖥 Экран';
 }
@@ -6456,20 +6461,51 @@ window.onNativeScreenFrame = function (b64Jpeg) {
 
 window.onNativeScreenShareReady = function (granted) {
   var stBar = document.getElementById('msb-sroom-status-bar');
-  if (!granted) { if (stBar) stBar.textContent = '❌ Запись экрана отклонена.'; return; }
-  msbStreamHub.nativeCaptureActive = true;
-  msbFrameBusy = false;
-  startWebViewStreamKeepAlive();
-
-  if (!msbStreamHub.nativeBridgeCanvas) {
-    msbStreamHub.nativeBridgeCanvas = document.createElement('canvas');
-    msbStreamHub.nativeBridgeCanvas.width = 540;
-    msbStreamHub.nativeBridgeCanvas.height = 960;
-    msbStreamHub.nativeBridgeCtx = msbStreamHub.nativeBridgeCanvas.getContext('2d', { alpha: false });
+  var btn = document.getElementById('msb-sroom-share-btn');
+  if (!granted) {
+    if (stBar) stBar.textContent = '❌ Запись экрана отклонена.';
+    return;
   }
-  var stream = msbStreamHub.nativeBridgeCanvas.captureStream(0);
-  msbStreamHub.nativeBridgeTrack = stream.getVideoTracks()[0] || null;
-  activateLocalBroadcastStream(stream, getActiveChatIdentity());
+  msbStreamHub.nativeCaptureActive = true;
+  msbStreamHub.isBroadcaster = true;
+  if (btn) btn.textContent = '⏹ Стоп';
+  if (stBar) stBar.textContent = '🟢 Прямая трансляция экрана (Фоновый поток 24/7)!';
+  var me = getActiveChatIdentity();
+  if (msbStreamHub.currentRoom && me) {
+    sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
+  }
+};
+
+window.handleMsbBinaryStreamFrame = function (rawData) {
+  if (!msbStreamHub.currentRoom) return;
+  var blob = (rawData instanceof Blob)
+    ? rawData.slice(4, rawData.size, 'image/jpeg')
+    : new Blob([rawData.slice(4)], { type: 'image/jpeg' });
+
+  var wrap = document.getElementById('msb-sroom-video-wrap');
+  var stBar = document.getElementById('msb-sroom-status-bar');
+  if (!wrap) return;
+
+  var imgEl = document.getElementById('msb-sroom-native-img');
+  if (!imgEl) {
+    imgEl = document.createElement('img');
+    imgEl.id = 'msb-sroom-native-img';
+    imgEl.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:5;pointer-events:none;';
+    wrap.insertBefore(imgEl, wrap.firstChild);
+  }
+  imgEl.style.display = 'block';
+  var oldUrl = imgEl.dataset.blobUrl;
+  var nextUrl = URL.createObjectURL(blob);
+  imgEl.dataset.blobUrl = nextUrl;
+  imgEl.src = nextUrl;
+  if (oldUrl) URL.revokeObjectURL(oldUrl);
+
+  if (stBar) {
+    stBar.textContent = msbStreamHub.isBroadcaster
+      ? '🟢 Вы ведёте прямую трансляцию экрана (Фоновый поток)'
+      : '🟢 Прямая трансляция экрана (Фоновый поток)';
+  }
 };
 
 msbEnsureStreamStyles();
+
