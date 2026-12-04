@@ -6218,6 +6218,39 @@ function enqueueRecChunkToServer(blobPart) {
 }
 
 window.toggleSroomScreenRecording = async function () {
+  // Прямая запись 2+ часов сразу в память телефона (Download/*.mp4) в Android APK
+  if (window.MsbNative && typeof window.MsbNative.startNativeStreamRecord === 'function') {
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    var startBtn = document.getElementById('msb-sroom-rec-start-btn');
+    var pill = document.getElementById('msb-sroom-rec-pill');
+
+    if (sroomRecState.nativePhoneRecActive) {
+      var savedPath = window.MsbNative.stopNativeStreamRecord();
+      sroomRecState.nativePhoneRecActive = false;
+      resetSroomRecordingUI();
+      if (stBar) stBar.textContent = '✅ Видео сохранено в память телефона: ' + (savedPath || 'Download');
+      alert('✅ Видеозапись сохранена в память телефона (папка Загрузки / Download):\n' + savedPath);
+      return;
+    }
+
+    var recPath = window.MsbNative.startNativeStreamRecord();
+    if (recPath) {
+      sroomRecState.nativePhoneRecActive = true;
+      sroomRecState.accMs = 0;
+      sroomRecState.segStartTs = Date.now();
+      if (pill) { pill.style.display = 'inline-flex'; pill.classList.remove('paused'); }
+      if (startBtn) { startBtn.textContent = '⏹ Сохранить'; startBtn.style.borderColor = '#4ade80'; }
+      if (sroomRecState.timer) clearInterval(sroomRecState.timer);
+      sroomRecState.timer = setInterval(function () {
+        var elapsed = Date.now() - sroomRecState.segStartTs;
+        var tEl = document.getElementById('msb-sroom-rec-timer');
+        if (tEl) tEl.textContent = 'REC В ПАМЯТЬ ' + formatSroomRecTime(elapsed);
+      }, 500);
+      if (stBar) stBar.textContent = '🔴 Идёт запись сразу в память телефона (папка Download)...';
+      return;
+    }
+  }
+
   if (sroomRecState.recorder && sroomRecState.recorder.state !== 'inactive') {
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (stBar) stBar.textContent = '💾 Завершение 2-часовой записи, докачка последнего фрагмента...';
@@ -6676,6 +6709,13 @@ window.deleteMsbStreamRoom = function () {
 window.leaveMsbStreamRoom = function () {
   var me = getActiveChatIdentity();
   var rId = msbStreamHub.currentRoom ? msbStreamHub.currentRoom.id : '';
+  if (sroomRecState.nativePhoneRecActive && window.MsbNative && typeof window.MsbNative.stopNativeStreamRecord === 'function') {
+    try {
+      window.MsbNative.stopNativeStreamRecord();
+      sroomRecState.nativePhoneRecActive = false;
+      resetSroomRecordingUI();
+    } catch (e) {}
+  }
   if (sroomRecState.recorder && sroomRecState.recorder.state !== 'inactive') {
     try { sroomRecState.recorder.stop(); } catch (e) { resetSroomRecordingUI(); }
   }
