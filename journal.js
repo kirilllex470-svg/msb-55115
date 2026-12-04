@@ -1605,9 +1605,36 @@ function hideAuthMessages() {
     if (err) err.style.display = 'none';
 }
 
+function ensureRegBplaPinInput() {
+    const unitSel = document.getElementById('reg-unit-select');
+    const passInp = document.getElementById('reg-pass');
+    if (!unitSel || !passInp) return null;
+
+    if (!unitSel.getAttribute('data-bpla-bound')) {
+        unitSel.setAttribute('data-bpla-bound', '1');
+        unitSel.addEventListener('change', toggleRegBplaPinField);
+    }
+
+    let pinInp = document.getElementById('reg-bpla-pin');
+    if (!pinInp) {
+        pinInp = document.createElement('input');
+        pinInp.type = 'text';
+        pinInp.id = 'reg-bpla-pin';
+        pinInp.setAttribute('inputmode', 'numeric');
+        pinInp.maxLength = 6;
+        pinInp.placeholder = '🔐 ПИН БПЛА для трансляций (6 цифр)...';
+        pinInp.style.display = 'none';
+        pinInp.oninput = function() {
+            this.value = this.value.replace(/\D/g, '').slice(0, 6);
+        };
+        passInp.insertAdjacentElement('afterend', pinInp);
+    }
+    return pinInp;
+}
+
 function toggleRegBplaPinField() {
     const unitSel = document.getElementById('reg-unit-select');
-    const pinInp = document.getElementById('reg-bpla-pin');
+    const pinInp = ensureRegBplaPinInput();
     if (!unitSel || !pinInp) return;
     const isBpla = String(unitSel.value || '').trim().toUpperCase() === 'БПЛА';
     pinInp.style.display = isBpla ? 'block' : 'none';
