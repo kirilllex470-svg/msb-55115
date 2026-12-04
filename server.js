@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v167';",
+    "const SHELL_CACHE = 'msb55115-shell-v169';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2082,30 +2082,46 @@ const server = http.createServer(function(req, res) {
         });
     }
 
-    if (req.method === 'POST' && urlPath === '/api/stream-rooms/save-rec') {
+    if (req.method === 'POST' && urlPath === '/api/stream-rooms/save-rec-chunk') {
         const uObj = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
-        const origName = decodeURIComponent(uObj.searchParams.get('filename') || 'MSB55115_stream.webm');
-        const ext = (path.extname(origName) || '.webm').toLowerCase();
-        const safeExt = ['.mp4', '.webm', '.mkv'].includes(ext) ? ext : '.webm';
-        const fileName = 'srec_' + crypto.randomBytes(6).toString('hex') + safeExt;
+        const recId = String(uObj.searchParams.get('recId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const extRaw = String(uObj.searchParams.get('ext') || 'webm').toLowerCase();
+        const safeExt = ['mp4', 'webm', 'mkv'].includes(extRaw) ? extRaw : 'webm';
+        const isFirst = uObj.searchParams.get('first') === '1';
+
+        if (!recId) {
+            res.writeHead(400);
+            return res.end(JSON.stringify({ ok: false }));
+        }
+
+        const fileName = 'srec_' + recId + '.' + safeExt;
         const fullPath = path.join(UPLOADS_DIR, fileName);
 
-        const wsRec = fs.createWriteStream(fullPath);
-        req.pipe(wsRec);
-        wsRec.on('finish', function() {
-            // Автоочистка временного файла с сервера через 15 минут после скачивания
+        if (isFirst) {
+            try { if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath); } catch (e) {}
+            // Автоудаление с сервера через 3 часа после старта 2-часовой записи
             setTimeout(function() {
                 fs.unlink(fullPath, function() {});
-            }, 15 * 60 * 1000);
-            return sendJsonCompressed(req, res, 200, {
-                ok: true,
-                url: '/uploads/' + fileName,
-                fileName: origName
+            }, 3 * 60 * 60 * 1000);
+        }
+
+        const chunks = [];
+        req.on('data', function(c) { chunks.push(c); });
+        req.on('end', function() {
+            const buf = Buffer.concat(chunks);
+            fs.appendFile(fullPath, buf, function(err) {
+                if (err) {
+                    res.writeHead(500);
+                    return res.end(JSON.stringify({ ok: false }));
+                }
+                let totalSize = 0;
+                try { totalSize = fs.statSync(fullPath).size; } catch (e) {}
+                return sendJsonCompressed(req, res, 200, {
+                    ok: true,
+                    url: '/uploads/' + fileName,
+                    totalBytes: totalSize
+                });
             });
-        });
-        wsRec.on('error', function() {
-            res.writeHead(500);
-            res.end(JSON.stringify({ ok: false }));
         });
         return;
     }

@@ -6134,19 +6134,25 @@ function appendSroomChatMessage(msgObj, showBottomToast) {
 
 var sroomRecState = {
   recorder: null,
-  chunks: [],
   timer: null,
   accMs: 0,
   segStartTs: 0,
   paused: false,
-  ownCaptureStream: null
+  ownCaptureStream: null,
+  recId: '',
+  ext: 'webm',
+  chunkSeq: 0,
+  uploadChain: Promise.resolve(),
+  uploadedBytes: 0,
+  lastServerUrl: ''
 };
 
 function formatSroomRecTime(ms) {
   var totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
-  var mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  var hh = Math.floor(totalSec / 3600);
+  var mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
   var ss = String(totalSec % 60).padStart(2, '0');
-  return mm + ':' + ss;
+  return hh > 0 ? (hh + ':' + mm + ':' + ss) : (mm + ':' + ss);
 }
 
 function resetSroomRecordingUI() {
@@ -6181,11 +6187,40 @@ function resetSroomRecordingUI() {
   }
 }
 
+function enqueueRecChunkToServer(blobPart) {
+  if (!blobPart || blobPart.size === 0) return;
+  var baseOrig = window.API_ORIGIN || location.origin;
+  var isFirst = (sroomRecState.chunkSeq === 0) ? '1' : '0';
+  sroomRecState.chunkSeq++;
+  var rId = sroomRecState.recId;
+  var ext = sroomRecState.ext;
+
+  sroomRecState.uploadChain = sroomRecState.uploadChain.then(async function () {
+    for (var attempt = 1; attempt <= 4; attempt++) {
+      try {
+        var url = baseOrig + '/api/stream-rooms/save-rec-chunk?recId=' +
+          encodeURIComponent(rId) + '&ext=' + encodeURIComponent(ext) + '&first=' + isFirst;
+        var res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: blobPart
+        });
+        var data = await res.json();
+        if (data && data.ok) {
+          sroomRecState.uploadedBytes = data.totalBytes || (sroomRecState.uploadedBytes + blobPart.size);
+          sroomRecState.lastServerUrl = data.url || '';
+          return;
+        }
+      } catch (e) {}
+      await new Promise(function (r) { setTimeout(r, 1500); });
+    }
+  });
+}
+
 window.toggleSroomScreenRecording = async function () {
-  // Если запись уже идёт — останавливаем и сохраняем файл на устройство
   if (sroomRecState.recorder && sroomRecState.recorder.state !== 'inactive') {
     var stBar = document.getElementById('msb-sroom-status-bar');
-    if (stBar) stBar.textContent = '💾 Сохранение видеозаписи...';
+    if (stBar) stBar.textContent = '💾 Завершение 2-часовой записи, докачка последнего фрагмента...';
     try { sroomRecState.recorder.stop(); } catch (e) { resetSroomRecordingUI(); }
     return;
   }
@@ -6193,7 +6228,6 @@ window.toggleSroomScreenRecording = async function () {
   var player = document.getElementById('msb-sroom-player');
   var recordStream = null;
 
-  // 1. Сначала пробуем захватить активный видеопоток трансляции (из плеера или локального стрима)
   if (msbStreamHub.localScreenStream && msbStreamHub.localScreenStream.getVideoTracks().length > 0) {
     recordStream = msbStreamHub.localScreenStream;
   } else if (player && player.srcObject && player.srcObject.getVideoTracks().length > 0) {
@@ -6202,11 +6236,10 @@ window.toggleSroomScreenRecording = async function () {
     try { recordStream = player.captureStream(); } catch (e) {}
   }
 
-  // 2. Если ведущий стримит из нативного APK (поток в фоне) — запрашиваем системный захват экрана
   if (!recordStream && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
     try {
       recordStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 24, max: 30 } },
+        video: { frameRate: { ideal: 20, max: 24 } },
         audio: true
       });
       sroomRecState.ownCaptureStream = recordStream;
@@ -6221,16 +6254,21 @@ window.toggleSroomScreenRecording = async function () {
   }
 
   var mime = '';
-  if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) mime = 'video/mp4;codecs=avc1,mp4a.40.2';
-  else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
-  else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) mime = 'video/webm;codecs=vp8,opus';
+  if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) mime = 'video/webm;codecs=vp8,opus';
   else if (MediaRecorder.isTypeSupported('video/webm')) mime = 'video/webm';
+  else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
 
-  var opts = { videoBitsPerSecond: 1400000, audioBitsPerSecond: 64000 };
+  var ext = mime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
+  var opts = { videoBitsPerSecond: 900000, audioBitsPerSecond: 48000 };
   if (mime) opts.mimeType = mime;
 
   try {
-    sroomRecState.chunks = [];
+    sroomRecState.recId = Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+    sroomRecState.ext = ext;
+    sroomRecState.chunkSeq = 0;
+    sroomRecState.uploadedBytes = 0;
+    sroomRecState.lastServerUrl = '';
+    sroomRecState.uploadChain = Promise.resolve();
     sroomRecState.accMs = 0;
     sroomRecState.segStartTs = Date.now();
     sroomRecState.paused = false;
@@ -6238,68 +6276,60 @@ window.toggleSroomScreenRecording = async function () {
     var rec = new MediaRecorder(recordStream, opts);
     sroomRecState.recorder = rec;
 
+    // Каждые 10 секунд сливаем кусок на сервер и очищаем его из оперативной памяти телефона
     rec.ondataavailable = function (ev) {
       if (ev.data && ev.data.size > 0) {
-        sroomRecState.chunks.push(ev.data);
+        enqueueRecChunkToServer(ev.data);
       }
     };
 
     rec.onstop = async function () {
-      var usedMime = rec.mimeType || 'video/webm';
-      var ext = usedMime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
-      var blob = new Blob(sroomRecState.chunks, { type: usedMime });
-      sroomRecState.chunks = [];
+      var savedExt = sroomRecState.ext;
       resetSroomRecordingUI();
 
-      if (!blob || blob.size === 0) return;
+      var stBar = document.getElementById('msb-sroom-status-bar');
+      if (stBar) stBar.textContent = '⏳ Финализация видеофайла на сервере...';
 
+      await sroomRecState.uploadChain;
+
+      if (!sroomRecState.lastServerUrl || sroomRecState.uploadedBytes < 1024) {
+        if (stBar) stBar.textContent = '⚠️ Не удалось записать видео (0 КБ).';
+        return;
+      }
+
+      var sizeMb = (sroomRecState.uploadedBytes / (1024 * 1024)).toFixed(1);
       var now = new Date();
       var stamp = now.getFullYear() + '-' +
         String(now.getMonth() + 1).padStart(2, '0') + '-' +
         String(now.getDate()).padStart(2, '0') + '_' +
         String(now.getHours()).padStart(2, '0') + '-' +
-        String(now.getMinutes()).padStart(2, '0') + '-' +
-        String(now.getSeconds()).padStart(2, '0');
-      var fileName = 'MSB55115_stream_' + stamp + '.' + ext;
+        String(now.getMinutes()).padStart(2, '0');
+      var fileName = 'MSB55115_stream_' + stamp + '.' + savedExt;
+      var baseOrig = window.API_ORIGIN || location.origin;
+      var dlUrl = baseOrig + sroomRecState.lastServerUrl + '?dl=1&name=' + encodeURIComponent(fileName);
 
-      var stBar = document.getElementById('msb-sroom-status-bar');
-
-      // В Android APK сохраняем через нативный DownloadManager телефона в папку «Загрузки»
       if (window.MsbNative && typeof window.MsbNative.downloadFile === 'function') {
-        try {
-          if (stBar) stBar.textContent = '⏳ Подготовка файла для сохранения в телефон...';
-          var upRes = await fetch('/api/stream-rooms/save-rec?filename=' + encodeURIComponent(fileName), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream' },
-            body: blob
-          });
-          var upData = await upRes.json();
-          if (upData && upData.ok && upData.url) {
-            var baseOrig = window.API_ORIGIN || location.origin;
-            var dlUrl = baseOrig + upData.url + '?dl=1&name=' + encodeURIComponent(fileName);
-            window.MsbNative.downloadFile(dlUrl, fileName);
-            if (stBar) stBar.textContent = '✅ Запись сохранена в папку «Загрузки»: ' + fileName;
-            return;
-          }
-        } catch (err) {}
+        window.MsbNative.downloadFile(dlUrl, fileName);
+      } else {
+        var a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
       }
 
-      // Для браузера ПК / мобильного браузера — мгновенное скачивание файла
-      var blobUrl = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.style.display = 'none';
-      a.href = blobUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () {
-        document.body.removeChild(a);
-        URL.revokeObjectURL(blobUrl);
-      }, 2000);
-      if (stBar) stBar.textContent = '✅ Видеозапись сохранена: ' + fileName;
+      if (stBar) {
+        stBar.innerHTML = '✅ Запись готова (' + sizeMb + ' МБ)! ' +
+          '<a href="' + dlUrl + '" download="' + fileName + '" ' +
+          'onclick="if(window.MsbNative&&window.MsbNative.downloadFile){event.preventDefault();window.MsbNative.downloadFile(\'' + dlUrl + '\',\'' + fileName + '\');}" ' +
+          'style="color:#4ade80;text-decoration:underline;font-weight:900;">📥 Скачать в Загрузки</a>';
+      }
+      alert('✅ Видеозапись (' + sizeMb + ' МБ) сохранена в папку «Загрузки» (Download):\n' + fileName);
     };
 
-    rec.start(500);
+    // Интервал 10000 мс (10 секунд) — память телефона остаётся свободной даже через 2-3 часа!
+    rec.start(10000);
 
     var pill = document.getElementById('msb-sroom-rec-pill');
     var timerEl = document.getElementById('msb-sroom-rec-timer');
@@ -6324,12 +6354,13 @@ window.toggleSroomScreenRecording = async function () {
     sroomRecState.timer = setInterval(function () {
       if (sroomRecState.paused) return;
       var elapsed = sroomRecState.accMs + (Date.now() - sroomRecState.segStartTs);
+      var mbNow = (sroomRecState.uploadedBytes / (1024 * 1024)).toFixed(1);
       var tEl = document.getElementById('msb-sroom-rec-timer');
-      if (tEl) tEl.textContent = 'REC ' + formatSroomRecTime(elapsed);
-    }, 300);
+      if (tEl) tEl.textContent = 'REC ' + formatSroomRecTime(elapsed) + ' (' + mbNow + ' МБ)';
+    }, 500);
   } catch (e) {
     resetSroomRecordingUI();
-    alert('❌ Не удалось запустить запись экрана на этом устройстве.');
+    alert('❌ Не удалось запустить запись.');
   }
 };
 
