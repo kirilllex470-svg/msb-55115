@@ -1756,7 +1756,7 @@ function applyMsbMessengerDesignMode(mode, skipSave) {
     var optBpla = document.getElementById('msb-bpla-opt-bpla');
     var optDef = document.getElementById('msb-bpla-opt-default');
     if (pill) pill.classList.toggle('is-bpla-active', isBpla);
-    if (lbl) lbl.textContent = isBpla ? 'БПЛА';
+    if (lbl) lbl.textContent = isBpla ? 'БПЛА' : '';
     if (optBpla) optBpla.classList.toggle('active', isBpla);
     if (optDef) optDef.classList.toggle('active', !isBpla);
 }
