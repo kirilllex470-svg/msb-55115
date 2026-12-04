@@ -1865,16 +1865,22 @@ button, .friend-item, .msb-plus-item, .tg-emoji-item, .notif-item {
     opacity: 1 !important;
     text-shadow: 0 0 6px rgba(250, 204, 21, 0.4) !important;
 }
-/* === ВИДЕО-КРУЖОК БЕЗ КВАДРАТА + ЦЕНТРАЛЬНЫЙ ПРОСМОТР И ЗАПИСЬ С КОЛЬЦОМ ПРОГРЕССА === */
-.my-msg .bubble.video-bubble-clean,
-.other-msg .bubble.video-bubble-clean,
-body.theme-military .my-msg .bubble.video-bubble-clean,
-body.theme-military .other-msg .bubble.video-bubble-clean,
-body.theme-rocket .my-msg .bubble.video-bubble-clean,
-body.theme-rocket .other-msg .bubble.video-bubble-clean,
-body.theme-cosmic .my-msg .bubble.video-bubble-clean,
-body.theme-cosmic .other-msg .bubble.video-bubble-clean {
+html body .my-msg .bubble.video-bubble-clean,
+html body .other-msg .bubble.video-bubble-clean,
+html body.theme-military .my-msg .bubble.video-bubble-clean,
+html body.theme-military .other-msg .bubble.video-bubble-clean,
+html body.theme-rocket .my-msg .bubble.video-bubble-clean,
+html body.theme-rocket .other-msg .bubble.video-bubble-clean,
+html body.theme-cosmic .my-msg .bubble.video-bubble-clean,
+html body.theme-cosmic .other-msg .bubble.video-bubble-clean,
+html body.theme-neon .my-msg .bubble.video-bubble-clean,
+html body.theme-neon .other-msg .bubble.video-bubble-clean,
+html body.theme-ocean .my-msg .bubble.video-bubble-clean,
+html body.theme-ocean .other-msg .bubble.video-bubble-clean,
+html body.theme-sunset .my-msg .bubble.video-bubble-clean,
+html body.theme-sunset .other-msg .bubble.video-bubble-clean {
     background: transparent !important;
+    background-image: none !important;
     border: none !important;
     box-shadow: none !important;
     padding: 2px !important;
@@ -5683,12 +5689,27 @@ body.theme-sunset .msb-owner-cutout-wrap {
 }
 body.theme-sunset .msb-owner-big-avatar { border-color: #fcd34d !important; }
 
-/* Сдвигаем строку ввода позывного и меню левее, чтобы полукруг аватарки красиво обволакивал правый угол */
+/* Строка добавления позывного на всю ширину под аватаркой, три точки справа строго под фото */
 #app-sidebar .search-container {
-    padding-right: 102px !important;
+    padding: 36px 12px 10px 12px !important;
+}
+#app-sidebar .msb-friend-add-bar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: 100% !important;
+}
+#app-sidebar .msb-friend-input-capsule {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
+#app-sidebar .msb-sidebar-dots-btn {
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
 }
 #app-sidebar .msb-sidebar-dots-menu {
-    right: 102px !important;
+    right: 12px !important;
+    top: calc(100% + 2px) !important;
 }
 
 /* === ПЛАНЕТА «МОЙ ПРОФИЛЬ» === */

@@ -3874,7 +3874,8 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
         contentHTML = buildMsbVoicePlayerHTML(mediaSrc, msg.id);
     } else if (msg.type === 'video') {
         bubble.classList.add('video-bubble-clean');
-        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + mediaSrc + '" playsinline muted preload="none" onclick="playVideoWithSound(this)"></video></div>';
+        var previewSrc = mediaSrc + (String(mediaSrc).indexOf('#') === -1 ? '#t=0.1' : '');
+        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + previewSrc + '" playsinline muted preload="metadata" onloadeddata="this.currentTime=0.1" onclick="playVideoWithSound(this)"></video></div>';
     } else if (msg.type === 'gif') {
         contentHTML = '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">';
     } else if (msg.type === 'file') {
@@ -6112,6 +6113,7 @@ async function createBroadcasterOfferForViewer(viewerName) {
   msbStreamHub.peers[vKey] = { pc: pc, iceQueue: [], tier: 1, statsTimer: null };
 
   msbStreamHub.localScreenStream.getTracks().forEach(function (track) {
+	  
     pc.addTrack(track, msbStreamHub.localScreenStream);
   });
 
