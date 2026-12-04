@@ -1756,7 +1756,7 @@ function applyMsbMessengerDesignMode(mode, skipSave) {
     var optBpla = document.getElementById('msb-bpla-opt-bpla');
     var optDef = document.getElementById('msb-bpla-opt-default');
     if (pill) pill.classList.toggle('is-bpla-active', isBpla);
-    if (lbl) lbl.textContent = isBpla ? 'БПЛА' : 'Дизайн: БПЛА';
+    if (lbl) lbl.textContent = isBpla ? 'БПЛА';
     if (optBpla) optBpla.classList.toggle('active', isBpla);
     if (optDef) optDef.classList.toggle('active', !isBpla);
 }
@@ -1794,7 +1794,7 @@ function setupSidebarSearchAndDotsMenu() {
         '    <circle class="drone-rotor" cx="5.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
         '    <circle class="drone-rotor" cx="18.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
         '  </svg>',
-        '  <span id="msb-bpla-pill-label">Дизайн: БПЛА</span>',
+        '  <span id="msb-bpla-pill-label"></span>',
         '  <span class="msb-bpla-arrow">▾</span>',
         '</button>',
         '<div id="msb-bpla-dropdown" class="msb-bpla-dropdown">',
@@ -1893,8 +1893,80 @@ var msbShipIsFlying = false;
 var msbMatrixCanvasRaf = null;
 var msbMatrixPaused = false;
 
+var msbShipPatrolRaf = null;
+var msbShipCurX = 175;
+var msbShipCurY = 365;
+var msbShipOrbitAngle = Math.PI * 0.5;
+
+function stopShipClockwisePatrol() {
+    if (msbShipPatrolRaf) {
+        cancelAnimationFrame(msbShipPatrolRaf);
+        msbShipPatrolRaf = null;
+    }
+}
+
+function startShipClockwisePatrol() {
+    stopShipClockwisePatrol();
+    var stage = document.getElementById('msb-planets-cosmos-box');
+    var ship = document.getElementById('msb-cosmos-spaceship');
+    if (!stage || !ship || msbShipIsFlying) return;
+
+    ship.style.transition = 'none';
+    ship.style.opacity = '1';
+    ship.classList.add('is-flying');
+
+    var lastTs = performance.now();
+
+    function patrolStep(nowTs) {
+        if (msbShipIsFlying) {
+            msbShipPatrolRaf = null;
+            return;
+        }
+        var modal = document.getElementById('msb-system-directory-modal');
+        var spaceView = document.getElementById('msb-space-stage-view');
+        if (!modal || modal.style.display === 'none' || !spaceView || spaceView.style.display === 'none') {
+            msbShipPatrolRaf = null;
+            return;
+        }
+
+        var dt = Math.min(0.05, (nowTs - lastTs) / 1000);
+        lastTs = nowTs;
+
+        // Скорость облёта по часовой стрелке (~13.5 сек на полный круг вокруг всех планет)
+        msbShipOrbitAngle += dt * 0.46;
+
+        var w = stage.clientWidth || 350;
+        var h = stage.clientHeight || 400;
+        var cx = w * 0.5;
+        var cy = h * 0.5;
+        var rx = Math.max(120, w * 0.46);
+        var ry = Math.max(145, h * 0.46);
+
+        var nextX = cx + Math.cos(msbShipOrbitAngle) * rx;
+        var nextY = cy + Math.sin(msbShipOrbitAngle) * ry;
+
+        // Касательный вектор по часовой стрелке для поворота носа корабля строго по курсу
+        var vx = -Math.sin(msbShipOrbitAngle) * rx;
+        var vy = Math.cos(msbShipOrbitAngle) * ry;
+        var headingDeg = Math.atan2(vy, vx) * (180 / Math.PI) + 90;
+
+        msbShipCurX = nextX;
+        msbShipCurY = nextY;
+
+        ship.style.left = nextX.toFixed(1) + 'px';
+        ship.style.top = nextY.toFixed(1) + 'px';
+        ship.style.transform = 'translate(-50%, -50%) rotate(' + headingDeg.toFixed(1) + 'deg) scale(0.95)';
+        ship.style.opacity = '1';
+
+        msbShipPatrolRaf = requestAnimationFrame(patrolStep);
+    }
+
+    msbShipPatrolRaf = requestAnimationFrame(patrolStep);
+}
+
 function closeSystemDirectoryModal() {
     stopMatrixSymbolsRain();
+    stopShipClockwisePatrol();
     msbShipIsFlying = false;
     if (msbShipFlightTimer) {
         clearTimeout(msbShipFlightTimer);
@@ -1917,20 +1989,21 @@ function flyShipToPlanetAndOpen(planetWrapEl, onLandedCallback) {
         return;
     }
 
+    stopShipClockwisePatrol();
     msbShipIsFlying = true;
     if (msbShipTrackRaf) {
         cancelAnimationFrame(msbShipTrackRaf);
         msbShipTrackRaf = null;
     }
 
-    // Нацеливаемся именно на круглую сферу планеты, а не на подпись снизу
+    // Стартуем прямо с той точки орбиты, где корабль находился в момент нажатия!
     var targetSphere = planetWrapEl.querySelector('.msb-real-planet') || planetWrapEl;
-    var stageRect = stage.getBoundingClientRect();
-    var startX = stageRect.width * 0.5;
-    var startY = stageRect.height - 14;
+    var startX = msbShipCurX;
+    var startY = msbShipCurY;
     var flightStartTs = performance.now();
     var totalDurationMs = 5000;
     var approachMs = 3500;
+
 
     if (statusBanner) {
         statusBanner.textContent = '🚀 Курс задан! Подлёт к планете...';
@@ -2127,11 +2200,6 @@ function backToSpacePlanetsView() {
         clearTimeout(msbShipFlightTimer);
         msbShipFlightTimer = null;
     }
-    var ship = document.getElementById('msb-cosmos-spaceship');
-    if (ship) {
-        ship.style.opacity = '0';
-        ship.classList.remove('is-flying');
-    }
     var statusBanner = document.getElementById('msb-ship-flight-banner');
     if (statusBanner) statusBanner.classList.remove('show');
 
@@ -2142,7 +2210,9 @@ function backToSpacePlanetsView() {
     if (infoView) infoView.style.display = 'none';
     if (spaceView) spaceView.style.display = 'flex';
     setTimeout(startMatrixSymbolsRain, 40);
+    setTimeout(startShipClockwisePatrol, 60);
 }
+
 window.revealSpaceInfoPlanetView = revealSpaceInfoPlanetView;
 
 var emptyPlanetToastTimer = null;
