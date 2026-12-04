@@ -753,11 +753,17 @@ function openUserProfileModal() {
             '<span class="msb-toggle-slider"></span>',
             '</label>',
             '</div>',
-            '<button type="button" class="viewer-btn" onclick="closeUserProfileModal()">',
+            '<button type="button" class="viewer-btn" style="margin-bottom:10px;" onclick="closeUserProfileModal()">',
             'Закрыть',
+            '</button>',
+            '<button type="button" class="msb-themed-btn" ',
+            'style="background:linear-gradient(135deg,#dc2626,#7f1d1d)!important; border-color:#f87171!important;" ',
+            'onclick="closeUserProfileModal(); if(typeof logoutUser===\'function\') logoutUser();">',
+            '🚪 ВЫЙТИ ИЗ АККАУНТА',
             '</button>',
             '</div>'
         ].join('');
+
 
 
         modal.onclick = function(e) {
@@ -847,6 +853,14 @@ function openWorkNewWindow() {
             el.style.maxWidth = '1400px';
             el.style.margin = '0 auto 16px auto';
             bodySlot.appendChild(el);
+        }
+    });
+
+    workModal.querySelectorAll('button').forEach(function(btn) {
+        var oc = btn.getAttribute('onclick') || '';
+        var tx = (btn.textContent || '').toUpperCase();
+        if (oc.indexOf('logoutUser') !== -1 || btn.classList.contains('logout-btn') || tx.indexOf('ВЫЙТИ') !== -1) {
+            btn.style.display = 'none';
         }
     });
 
@@ -5540,6 +5554,141 @@ window.openSharedContactChat = openSharedContactChat;
         bindScroll();
     }
 })();
+
+function applyCustomChatWallpaper(dataUrl) {
+    var mDiv = document.getElementById('messages');
+    var chatArea = document.querySelector('#messenger-modal .chat-area');
+    var targets = [mDiv, chatArea].filter(Boolean);
+    if (!targets.length) return;
+
+    if (dataUrl) {
+        targets.forEach(function(el) {
+            el.style.setProperty('background-image', 'linear-gradient(rgba(9,13,22,0.45), rgba(9,13,22,0.55)), url("' + dataUrl + '")', 'important');
+            el.style.setProperty('background-size', 'cover', 'important');
+            el.style.setProperty('background-position', 'center center', 'important');
+            el.style.setProperty('background-repeat', 'no-repeat', 'important');
+        });
+    } else {
+        targets.forEach(function(el) {
+            el.style.removeProperty('background-image');
+            el.style.removeProperty('background-size');
+            el.style.removeProperty('background-position');
+            el.style.removeProperty('background-repeat');
+        });
+    }
+}
+
+function handleCustomWallpaperFile(inputEl) {
+    if (!inputEl || !inputEl.files || !inputEl.files[0]) return;
+    var file = inputEl.files[0];
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+        var img = new Image();
+        img.onload = function() {
+            var maxSide = 1280;
+            var w = img.width;
+            var h = img.height;
+            if (w > maxSide || h > maxSide) {
+                if (w > h) { h = Math.round(h * maxSide / w); w = maxSide; }
+                else { w = Math.round(w * maxSide / h); h = maxSide; }
+            }
+            var cvs = document.createElement('canvas');
+            cvs.width = w;
+            cvs.height = h;
+            cvs.getContext('2d').drawImage(img, 0, 0, w, h);
+            var compressed = cvs.toDataURL('image/jpeg', 0.82);
+            try { localStorage.setItem('msb_custom_chat_wallpaper_v1', compressed); } catch (e) {}
+            applyCustomChatWallpaper(compressed);
+        };
+        img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    inputEl.value = '';
+}
+
+function openCustomWallpaperSheet() {
+    var sheet = document.getElementById('msb-wallpaper-sheet');
+    if (!sheet) {
+        sheet = document.createElement('div');
+        sheet.id = 'msb-wallpaper-sheet';
+        sheet.className = 'custom-modal-overlay';
+        sheet.style.zIndex = '240000';
+        sheet.innerHTML = [
+            '<div class="login-box msb-themed-card" style="max-width:340px;">',
+            '  <div class="msb-themed-title" style="font-size:15px;">🖼️ Обои чата МСБ-55115</div>',
+            '  <input type="file" id="msb-wallpaper-file-inp" accept="image/*" style="display:none;" onchange="handleCustomWallpaperFile(this); document.getElementById(\'msb-wallpaper-sheet\').style.display=\'none\';">',
+            '  <button type="button" class="msb-themed-btn" style="margin-bottom:8px;" onclick="var f=document.getElementById(\'msb-wallpaper-file-inp\'); if(f){f.value=\'\'; f.click();}">📷 Выбрать картинку из галереи</button>',
+            '  <button type="button" class="msb-themed-btn-alt" style="margin-bottom:8px;" onclick="try{localStorage.removeItem(\'msb_custom_chat_wallpaper_v1\');}catch(e){} applyCustomChatWallpaper(\'\'); document.getElementById(\'msb-wallpaper-sheet\').style.display=\'none\';">🔄 Вернуть стандартные обои</button>',
+            '  <button type="button" class="viewer-btn" onclick="document.getElementById(\'msb-wallpaper-sheet\').style.display=\'none\'">Отмена</button>',
+            '</div>'
+        ].join('');
+        sheet.onclick = function(e) { if (e.target === sheet) sheet.style.display = 'none'; };
+        document.body.appendChild(sheet);
+    }
+    sheet.style.display = 'flex';
+}
+
+(function initChatWallpaperLongPress() {
+    function bindWallpaperHold() {
+        var savedWp = '';
+        try { savedWp = localStorage.getItem('msb_custom_chat_wallpaper_v1') || ''; } catch (e) {}
+        if (savedWp) applyCustomChatWallpaper(savedWp);
+
+        var mDiv = document.getElementById('messages');
+        if (!mDiv || mDiv.getAttribute('data-wp-hold') === '1') return;
+        mDiv.setAttribute('data-wp-hold', '1');
+
+        var wpTimer = null;
+        var sx = 0, sy = 0;
+
+        mDiv.addEventListener('touchstart', function(e) {
+            // Срабатывает только при зажатии на пустом фоне обоев (не на сообщении, кнопке или видео)
+            if (e.target && e.target.closest('.bubble, button, a, input, textarea, video, audio, img')) return;
+            var t = e.touches && e.touches[0];
+            if (!t) return;
+            sx = t.clientX;
+            sy = t.clientY;
+            if (wpTimer) clearTimeout(wpTimer);
+            wpTimer = setTimeout(function() {
+                wpTimer = null;
+                if (navigator.vibrate) navigator.vibrate(45);
+                openCustomWallpaperSheet();
+            }, 520);
+        }, { passive: true });
+
+        mDiv.addEventListener('touchmove', function(e) {
+            if (!wpTimer) return;
+            var t = e.touches && e.touches[0];
+            if (t && (Math.abs(t.clientX - sx) > 14 || Math.abs(t.clientY - sy) > 14)) {
+                clearTimeout(wpTimer);
+                wpTimer = null;
+            }
+        }, { passive: true });
+
+        mDiv.addEventListener('touchend', function() {
+            if (wpTimer) { clearTimeout(wpTimer); wpTimer = null; }
+        });
+        mDiv.addEventListener('touchcancel', function() {
+            if (wpTimer) { clearTimeout(wpTimer); wpTimer = null; }
+        });
+        mDiv.addEventListener('contextmenu', function(e) {
+            if (e.target && e.target.closest('.bubble, button, a, video, audio, img')) return;
+            e.preventDefault();
+            openCustomWallpaperSheet();
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindWallpaperHold);
+    } else {
+        bindWallpaperHold();
+    }
+    setTimeout(bindWallpaperHold, 500);
+})();
+
+window.applyCustomChatWallpaper = applyCustomChatWallpaper;
+window.handleCustomWallpaperFile = handleCustomWallpaperFile;
+window.openCustomWallpaperSheet = openCustomWallpaperSheet;
 
 function ensureChatClearTrashBtn() {
     mountChatHeaderIntoTopbar();
