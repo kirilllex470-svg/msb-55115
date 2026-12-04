@@ -1745,7 +1745,22 @@ function getFriendActivityScore(f) {
     return seenTs;
 }
 
-
+function applyMsbMessengerDesignMode(mode, skipSave) {
+    var isBpla = (mode === 'bpla');
+    document.body.classList.toggle('design-bpla', isBpla);
+    if (!skipSave) {
+        try { localStorage.setItem('msb_messenger_design_mode', isBpla ? 'bpla' : 'default'); } catch (e) {}
+    }
+    var pill = document.getElementById('msb-bpla-toggle-pill');
+    var lbl = document.getElementById('msb-bpla-pill-label');
+    var optBpla = document.getElementById('msb-bpla-opt-bpla');
+    var optDef = document.getElementById('msb-bpla-opt-default');
+    if (pill) pill.classList.toggle('is-bpla-active', isBpla);
+    if (lbl) lbl.textContent = isBpla ? 'БПЛА HUD' : 'Дизайн: БПЛА';
+    if (optBpla) optBpla.classList.toggle('active', isBpla);
+    if (optDef) optDef.classList.toggle('active', !isBpla);
+}
+window.applyMsbMessengerDesignMode = applyMsbMessengerDesignMode;
 
 function setupSidebarSearchAndDotsMenu() {
     var sContainer = document.querySelector('#app-sidebar .search-container');
@@ -1755,6 +1770,7 @@ function setupSidebarSearchAndDotsMenu() {
     if (!fInput) return;
 
     sContainer.setAttribute('data-dots-upgraded', '1');
+    sContainer.classList.add('has-bpla-switcher');
     sContainer.style.position = 'relative';
 
     sContainer.querySelectorAll('.create-group-btn').forEach(function(b) {
@@ -1764,6 +1780,54 @@ function setupSidebarSearchAndDotsMenu() {
     var sRow = fInput.closest('.search-row') || sContainer;
     sRow.innerHTML = '';
     sRow.className = 'search-row msb-friend-add-bar';
+
+    var bplaAnchor = document.createElement('div');
+    bplaAnchor.className = 'msb-bpla-mode-anchor';
+    bplaAnchor.innerHTML = [
+        '<button type="button" id="msb-bpla-toggle-pill" class="msb-bpla-toggle-pill" title="Переключить дизайн мессенджера на БПЛА">',
+        '  <svg class="msb-drone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">',
+        '    <line x1="6" y1="6" x2="18" y2="18" />',
+        '    <line x1="18" y1="6" x2="6" y2="18" />',
+        '    <rect x="9.5" y="9.5" width="5" height="5" rx="1.2" fill="currentColor" />',
+        '    <circle class="drone-rotor" cx="5.5" cy="5.5" r="3.2" stroke-dasharray="3 2" />',
+        '    <circle class="drone-rotor" cx="18.5" cy="5.5" r="3.2" stroke-dasharray="3 2" />',
+        '    <circle class="drone-rotor" cx="5.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
+        '    <circle class="drone-rotor" cx="18.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
+        '  </svg>',
+        '  <span id="msb-bpla-pill-label">Дизайн: БПЛА</span>',
+        '  <span class="msb-bpla-arrow">▾</span>',
+        '</button>',
+        '<div id="msb-bpla-dropdown" class="msb-bpla-dropdown">',
+        '  <div id="msb-bpla-opt-bpla" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'bpla\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
+        '    <span>🚁</span><span>Включить дизайн БПЛА (FPV HUD)</span>',
+        '  </div>',
+        '  <div id="msb-bpla-opt-default" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'default\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
+        '    <span>🎨</span><span>Стандартная тема МСБ-55115</span>',
+        '  </div>',
+        '</div>'
+    ].join('');
+    sContainer.insertBefore(bplaAnchor, sRow);
+
+    var bplaBtn = document.getElementById('msb-bpla-toggle-pill');
+    var bplaDrop = document.getElementById('msb-bpla-dropdown');
+    if (bplaBtn && bplaDrop) {
+        bplaBtn.onclick = function(e) {
+            e.stopPropagation();
+            var isOpen = bplaDrop.classList.contains('open');
+            bplaDrop.classList.toggle('open', !isOpen);
+            bplaBtn.classList.toggle('open', !isOpen);
+        };
+        document.addEventListener('click', function(ev) {
+            if (bplaDrop.classList.contains('open') && !bplaAnchor.contains(ev.target)) {
+                bplaDrop.classList.remove('open');
+                bplaBtn.classList.remove('open');
+            }
+        });
+    }
+
+    var savedDesign = 'default';
+    try { savedDesign = localStorage.getItem('msb_messenger_design_mode') || 'default'; } catch (e) {}
+    applyMsbMessengerDesignMode(savedDesign, true);
 
     var capsule = document.createElement('div');
     capsule.className = 'msb-friend-input-capsule';

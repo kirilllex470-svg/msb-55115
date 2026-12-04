@@ -6135,4 +6135,324 @@ body.theme-sunset .tg-inside-send-btn.ready-send-rec {
   object-fit: contain !important;
   transform: scale(1.78) !important;
 }
- 
+ /* === РЕЖИМ БПЛА (FPV DRONE HUD DESIGN) — ЧАСТЬ 1 === */
+@keyframes bplaPropSpin {
+    0%   { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+@keyframes bplaPulseGlow {
+    0%, 100% { box-shadow: 0 0 10px rgba(74, 222, 128, 0.35), inset 0 0 8px rgba(34, 197, 94, 0.25); }
+    50%      { box-shadow: 0 0 18px rgba(74, 222, 128, 0.75), inset 0 0 12px rgba(34, 197, 94, 0.45); }
+}
+
+.msb-bpla-mode-anchor {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    margin-bottom: 6px;
+    z-index: 160;
+}
+
+.msb-bpla-toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px 0 8px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #14532d 0%, #052e16 100%) !important;
+    border: 1.5px solid #22c55e !important;
+    color: #bbf7d0 !important;
+    font-size: 12px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    box-shadow: 0 3px 12px rgba(22, 163, 74, 0.4), inset 0 1px 1px rgba(187, 247, 208, 0.3);
+    transition: transform 0.15s ease, box-shadow 0.2s ease;
+    user-select: none;
+}
+
+.msb-bpla-toggle-pill:active {
+    transform: scale(0.95);
+}
+
+.msb-bpla-toggle-pill.is-bpla-active {
+    background: linear-gradient(135deg, #16a34a 0%, #064e3b 100%) !important;
+    border-color: #86efac !important;
+    color: #ffffff !important;
+    animation: bplaPulseGlow 2.4s ease-in-out infinite;
+}
+
+.msb-drone-svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    color: #4ade80;
+    filter: drop-shadow(0 0 4px rgba(74, 222, 128, 0.8));
+}
+
+.msb-bpla-toggle-pill.is-bpla-active .drone-rotor {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bplaPropSpin 0.35s linear infinite;
+}
+
+.msb-bpla-arrow {
+    font-size: 12px;
+    color: #86efac;
+    transition: transform 0.2s ease;
+}
+
+.msb-bpla-toggle-pill.open .msb-bpla-arrow {
+    transform: rotate(180deg);
+}
+/* === РЕЖИМ БПЛА (FPV DRONE HUD DESIGN) — ЧАСТЬ 2 === */
+.msb-bpla-dropdown {
+    display: none;
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    width: 245px;
+    background: rgba(5, 18, 11, 0.97);
+    border: 1.5px solid #22c55e;
+    border-radius: 14px;
+    padding: 6px;
+    flex-direction: column;
+    gap: 5px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.9), 0 0 22px rgba(34, 197, 94, 0.35);
+    z-index: 220;
+    animation: alertPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.msb-bpla-dropdown.open {
+    display: flex;
+}
+
+.msb-bpla-opt {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: rgba(15, 38, 24, 0.78);
+    border: 1px solid rgba(74, 222, 128, 0.25);
+    color: #ecfdf5;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.msb-bpla-opt:hover {
+    background: rgba(22, 163, 74, 0.32);
+    border-color: #4ade80;
+    transform: translateX(2px);
+}
+
+.msb-bpla-opt.active {
+    background: linear-gradient(135deg, rgba(22, 163, 74, 0.55), rgba(6, 46, 26, 0.85));
+    border-color: #86efac;
+    color: #ffffff;
+}
+
+#app-sidebar .search-container.has-bpla-switcher {
+    padding-top: 10px !important;
+}
+
+body.design-bpla #msb-unified-topbar {
+    background: linear-gradient(180deg, #04150c 0%, #020a06 100%) !important;
+    border-bottom: 1.5px solid #22c55e !important;
+    box-shadow: 0 4px 20px rgba(34, 197, 94, 0.25) !important;
+}
+
+body.design-bpla .msb-owner-cutout-wrap {
+    background: #031109 !important;
+    border: 2px solid #4ade80 !important;
+    box-shadow: 0 0 22px rgba(74, 222, 128, 0.55), inset 0 0 10px rgba(34, 197, 94, 0.4) !important;
+}
+
+body.design-bpla .msb-owner-big-avatar,
+body.design-bpla .msb-top-partner-bar #partner-avatar,
+body.design-bpla #messenger-modal .friend-list-avatar {
+    border: 2px solid #4ade80 !important;
+    box-shadow: 0 0 12px rgba(74, 222, 128, 0.5) !important;
+    border-radius: 16px !important;
+}
+
+body.design-bpla #messenger-modal .sidebar {
+    background:
+        linear-gradient(rgba(34, 197, 94, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 197, 94, 0.04) 1px, transparent 1px),
+        linear-gradient(180deg, #04130b 0%, #020805 100%) !important;
+    background-size: 24px 24px, 24px 24px, 100% 100% !important;
+    border-right: 1.5px solid rgba(74, 222, 128, 0.4) !important;
+}
+
+body.design-bpla #messenger-modal .search-container {
+    background: rgba(4, 22, 13, 0.88) !important;
+    border-bottom: 1px solid rgba(74, 222, 128, 0.35) !important;
+}
+
+body.design-bpla .msb-friend-input-capsule {
+    background: #020c07 !important;
+    border: 1.5px solid #22c55e !important;
+    border-radius: 8px !important;
+    box-shadow: inset 0 0 10px rgba(34, 197, 94, 0.18) !important;
+}
+
+body.design-bpla .msb-friend-inside-plus,
+body.design-bpla .msb-sidebar-dots-btn {
+    border-radius: 8px !important;
+    background: linear-gradient(135deg, #15803d, #052e16) !important;
+    border: 1.5px solid #4ade80 !important;
+    color: #bbf7d0 !important;
+    box-shadow: 0 0 10px rgba(34, 197, 94, 0.35) !important;
+}
+/* === РЕЖИМ БПЛА (FPV DRONE HUD DESIGN) — ЧАСТЬ 3 === */
+body.design-bpla .msb-dir-pill {
+    border-radius: 6px !important;
+    background: rgba(6, 40, 22, 0.92) !important;
+    border: 1px solid #4ade80 !important;
+    color: #86efac !important;
+    font-family: monospace !important;
+    letter-spacing: 1px !important;
+}
+
+body.design-bpla #messenger-modal .friend-item {
+    border-radius: 10px !important;
+    background: linear-gradient(135deg, rgba(7, 30, 18, 0.92), rgba(3, 14, 8, 0.96)) !important;
+    border: 1px solid rgba(74, 222, 128, 0.32) !important;
+    border-left: 3.5px solid #22c55e !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65) !important;
+}
+
+body.design-bpla #messenger-modal .friend-item.active {
+    background: linear-gradient(135deg, rgba(22, 101, 52, 0.65), rgba(6, 46, 26, 0.95)) !important;
+    border: 1.5px solid #86efac !important;
+    border-left: 4px solid #4ade80 !important;
+    box-shadow: 0 0 18px rgba(74, 222, 128, 0.35) !important;
+}
+
+body.design-bpla #messenger-modal .friend-name {
+    font-family: "Consolas", "Segoe UI", monospace !important;
+    letter-spacing: 0.3px;
+    color: #ecfdf5 !important;
+}
+
+body.design-bpla .friend-unit-pill {
+    background: rgba(34, 197, 94, 0.2) !important;
+    border: 1px solid #4ade80 !important;
+    color: #86efac !important;
+    border-radius: 4px !important;
+    font-family: monospace !important;
+}
+
+body.design-bpla #messenger-modal #messages {
+    background-color: #020b06 !important;
+    background-image:
+        radial-gradient(circle at 50% 50%, transparent 68px, rgba(74, 222, 128, 0.14) 69px, transparent 71px),
+        radial-gradient(circle at 50% 50%, transparent 138px, rgba(74, 222, 128, 0.10) 139px, transparent 141px),
+        linear-gradient(rgba(34, 197, 94, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 197, 94, 0.08) 1px, transparent 1px) !important;
+    background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px !important;
+    background-position: center center, center center, 0 0, 0 0 !important;
+}
+
+body.design-bpla #messenger-modal .chat-area::before {
+    content: "⌖ FPV-LINK // БПЛА-55115 // TELEMETRY ACTIVE";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: monospace;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: rgba(74, 222, 128, 0.45);
+    background: rgba(2, 12, 7, 0.65);
+    border: 1px solid rgba(74, 222, 128, 0.25);
+    padding: 2px 10px;
+    border-radius: 4px;
+    pointer-events: none;
+    z-index: 6;
+    white-space: nowrap;
+}
+
+body.design-bpla .my-msg .bubble:not(.video-bubble-clean) {
+    border-radius: 12px 4px 12px 12px !important;
+    background: linear-gradient(145deg, #14532d 0%, #064e3b 60%, #022c22 100%) !important;
+    border: 1.5px solid #4ade80 !important;
+    box-shadow: 0 4px 16px rgba(22, 163, 74, 0.35), inset 0 0 12px rgba(74, 222, 128, 0.15) !important;
+}
+
+body.design-bpla .other-msg .bubble:not(.video-bubble-clean) {
+    border-radius: 4px 12px 12px 12px !important;
+    background: linear-gradient(145deg, #071e13 0%, #03110a 100%) !important;
+    border: 1.5px solid rgba(74, 222, 128, 0.48) !important;
+    border-left: 3.5px solid #22c55e !important;
+}
+
+body.design-bpla .msg-quote-block {
+    background: rgba(2, 12, 7, 0.7) !important;
+    border-left: 3px solid #4ade80 !important;
+    border-radius: 4px !important;
+}
+
+body.design-bpla .msg-time {
+    font-family: monospace !important;
+    color: #86efac !important;
+}
+
+body.design-bpla #messenger-modal .input-container {
+    background: linear-gradient(180deg, #04160d 0%, #020a06 100%) !important;
+    border-top: 1.5px solid #22c55e !important;
+}
+
+body.design-bpla .tg-input-capsule {
+    background: #020c07 !important;
+    border: 1.5px solid #4ade80 !important;
+    border-radius: 12px !important;
+    box-shadow: 0 0 16px rgba(34, 197, 94, 0.25), inset 0 0 8px rgba(34, 197, 94, 0.15) !important;
+}
+
+body.design-bpla .tg-inside-send-btn,
+body.design-bpla .msb-radial-tools-row .media-btn,
+body.design-bpla .msb-round-ctrl-btn.send-round-btn {
+    border-radius: 10px !important;
+    background: linear-gradient(135deg, #22c55e 0%, #15803d 100%) !important;
+    border: 1.5px solid #bbf7d0 !important;
+    color: #ffffff !important;
+    box-shadow: 0 0 14px rgba(74, 222, 128, 0.55) !important;
+}
+
+body.design-bpla .tg-plus-btn {
+    color: #4ade80 !important;
+}
+
+body.design-bpla .msb-top-partner-bar,
+body.design-bpla .msb-unified-back-btn,
+body.design-bpla .msb-chat-hub-btn {
+    border-radius: 10px !important;
+    background: linear-gradient(135deg, rgba(6, 40, 22, 0.94), rgba(2, 14, 8, 0.98)) !important;
+    border: 1.5px solid #4ade80 !important;
+    box-shadow: 0 0 12px rgba(34, 197, 94, 0.3) !important;
+}
+
+body.design-bpla .msb-hub-item {
+    border-radius: 10px !important;
+}
+
+body.design-bpla .tg-emoji-drawer,
+body.design-bpla .msb-plus-dropdown,
+body.design-bpla .msb-sidebar-dots-menu {
+    background: rgba(4, 18, 11, 0.97) !important;
+    border: 1.5px solid #4ade80 !important;
+    border-radius: 12px !important;
+}
+
+body.design-bpla .video-round {
+    border: 3px solid #4ade80 !important;
+    box-shadow: 0 0 22px rgba(74, 222, 128, 0.55) !important;
+}
