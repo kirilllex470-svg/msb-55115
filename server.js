@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v165';",
+    "const SHELL_CACHE = 'msb55115-shell-v167';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2080,6 +2080,34 @@ const server = http.createServer(function(req, res) {
             }
             return sendJsonCompressed(req, res, 200, { ok: true });
         });
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/stream-rooms/save-rec') {
+        const uObj = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const origName = decodeURIComponent(uObj.searchParams.get('filename') || 'MSB55115_stream.webm');
+        const ext = (path.extname(origName) || '.webm').toLowerCase();
+        const safeExt = ['.mp4', '.webm', '.mkv'].includes(ext) ? ext : '.webm';
+        const fileName = 'srec_' + crypto.randomBytes(6).toString('hex') + safeExt;
+        const fullPath = path.join(UPLOADS_DIR, fileName);
+
+        const wsRec = fs.createWriteStream(fullPath);
+        req.pipe(wsRec);
+        wsRec.on('finish', function() {
+            // Автоочистка временного файла с сервера через 15 минут после скачивания
+            setTimeout(function() {
+                fs.unlink(fullPath, function() {});
+            }, 15 * 60 * 1000);
+            return sendJsonCompressed(req, res, 200, {
+                ok: true,
+                url: '/uploads/' + fileName,
+                fileName: origName
+            });
+        });
+        wsRec.on('error', function() {
+            res.writeHead(500);
+            res.end(JSON.stringify({ ok: false }));
+        });
+        return;
     }
 
     fs.readFile(path.join(__dirname, 'index.html'), function(err, data) {

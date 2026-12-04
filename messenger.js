@@ -5824,7 +5824,16 @@ function msbEnsureStreamStyles() {
     '.msb-sroom-toast-msg { max-width: 92%; padding: 8px 14px; border-radius: 14px;',
     '  background: rgba(9,13,22,0.9); border: 1.5px solid #38bdf8; color: #f8fafc;',
     '  font-size: 13.5px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,0.8);',
-    '  animation: alertPopIn 0.22s ease; }'
+    '  animation: alertPopIn 0.22s ease; }',
+    '.msb-sroom-rec-pill { position: absolute; top: 10px; left: 50%; transform: translateX(-50%);',
+    '  z-index: 1030; display: none; align-items: center; gap: 7px;',
+    '  padding: 5px 14px; border-radius: 999px; background: rgba(185,28,28,0.92);',
+    '  border: 1.5px solid #fca5a5; color: #fff; font-family: monospace;',
+    '  font-size: 13px; font-weight: 900; box-shadow: 0 4px 16px rgba(239,68,68,0.65); }',
+    '.msb-sroom-rec-pill.paused { background: rgba(180,83,9,0.92); border-color: #fde047; }',
+    '.msb-sroom-rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #fff;',
+    '  animation: pulseLive 1s infinite; }',
+    '.msb-sroom-rec-pill.paused .msb-sroom-rec-dot { animation: none; background: #fde047; }'
   ].join('\n');
   document.head.appendChild(st);
 }
@@ -6046,8 +6055,14 @@ function ensureMsbStreamRoomModal() {
     '      <div class="msb-sroom-drawer-hdr"><span style="color:#4ade80;">👥 В комнате сейчас</span><button type="button" class="modal-close" onclick="toggleSroomSideDrawer(\'users\', false)">&times;</button></div>',
     '      <div id="msb-sroom-users-list" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>',
     '    </div>',
+    '    <div id="msb-sroom-rec-pill" class="msb-sroom-rec-pill">',
+    '      <span class="msb-sroom-rec-dot"></span>',
+    '      <span id="msb-sroom-rec-timer">REC 00:00</span>',
+    '    </div>',
     '    <div id="msb-sroom-toast-box" class="msb-sroom-toast-box"></div>',
     '    <div class="msb-sroom-ctrl-overlay">',
+    '      <button type="button" id="msb-sroom-rec-start-btn" class="msb-sroom-ov-btn" style="border-color:#ef4444; background:rgba(153,27,27,0.9)!important;" onclick="toggleSroomScreenRecording()">⏺ Запись</button>',
+    '      <button type="button" id="msb-sroom-rec-pause-btn" class="msb-sroom-ov-btn" style="display:none; border-color:#f59e0b; background:rgba(146,64,14,0.92)!important;" onclick="toggleSroomScreenRecPause()">⏸ Пауза</button>',
     '      <button type="button" id="msb-sroom-zoom-btn" class="msb-sroom-ov-btn" style="border-color:#22c55e;" onclick="cycleMsbStreamZoom()">🔍 Масштаб: Авто</button>',
     '      <button type="button" id="msb-sroom-fs-btn" class="msb-sroom-ov-btn" onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>',
     '    </div>',
@@ -6116,6 +6131,231 @@ function appendSroomChatMessage(msgObj, showBottomToast) {
     }, 5000);
   }
 }
+
+var sroomRecState = {
+  recorder: null,
+  chunks: [],
+  timer: null,
+  accMs: 0,
+  segStartTs: 0,
+  paused: false,
+  ownCaptureStream: null
+};
+
+function formatSroomRecTime(ms) {
+  var totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+  var mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  var ss = String(totalSec % 60).padStart(2, '0');
+  return mm + ':' + ss;
+}
+
+function resetSroomRecordingUI() {
+  if (sroomRecState.timer) {
+    clearInterval(sroomRecState.timer);
+    sroomRecState.timer = null;
+  }
+  if (sroomRecState.ownCaptureStream) {
+    sroomRecState.ownCaptureStream.getTracks().forEach(function (t) {
+      try { t.stop(); } catch (e) {}
+    });
+    sroomRecState.ownCaptureStream = null;
+  }
+  sroomRecState.recorder = null;
+  sroomRecState.paused = false;
+  sroomRecState.accMs = 0;
+
+  var pill = document.getElementById('msb-sroom-rec-pill');
+  var startBtn = document.getElementById('msb-sroom-rec-start-btn');
+  var pauseBtn = document.getElementById('msb-sroom-rec-pause-btn');
+  if (pill) {
+    pill.style.display = 'none';
+    pill.classList.remove('paused');
+  }
+  if (startBtn) {
+    startBtn.textContent = '⏺ Запись';
+    startBtn.style.borderColor = '#ef4444';
+  }
+  if (pauseBtn) {
+    pauseBtn.style.display = 'none';
+    pauseBtn.textContent = '⏸ Пауза';
+  }
+}
+
+window.toggleSroomScreenRecording = async function () {
+  // Если запись уже идёт — останавливаем и сохраняем файл на устройство
+  if (sroomRecState.recorder && sroomRecState.recorder.state !== 'inactive') {
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    if (stBar) stBar.textContent = '💾 Сохранение видеозаписи...';
+    try { sroomRecState.recorder.stop(); } catch (e) { resetSroomRecordingUI(); }
+    return;
+  }
+
+  var player = document.getElementById('msb-sroom-player');
+  var recordStream = null;
+
+  // 1. Сначала пробуем захватить активный видеопоток трансляции (из плеера или локального стрима)
+  if (msbStreamHub.localScreenStream && msbStreamHub.localScreenStream.getVideoTracks().length > 0) {
+    recordStream = msbStreamHub.localScreenStream;
+  } else if (player && player.srcObject && player.srcObject.getVideoTracks().length > 0) {
+    recordStream = player.srcObject;
+  } else if (player && typeof player.captureStream === 'function' && player.readyState >= 2) {
+    try { recordStream = player.captureStream(); } catch (e) {}
+  }
+
+  // 2. Если ведущий стримит из нативного APK (поток в фоне) — запрашиваем системный захват экрана
+  if (!recordStream && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+    try {
+      recordStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 24, max: 30 } },
+        audio: true
+      });
+      sroomRecState.ownCaptureStream = recordStream;
+    } catch (e) {
+      return;
+    }
+  }
+
+  if (!recordStream) {
+    alert('⚠️ Дождитесь появления картинки трансляции на экране, затем нажмите «⏺ Запись».');
+    return;
+  }
+
+  var mime = '';
+  if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) mime = 'video/mp4;codecs=avc1,mp4a.40.2';
+  else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
+  else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) mime = 'video/webm;codecs=vp8,opus';
+  else if (MediaRecorder.isTypeSupported('video/webm')) mime = 'video/webm';
+
+  var opts = { videoBitsPerSecond: 1400000, audioBitsPerSecond: 64000 };
+  if (mime) opts.mimeType = mime;
+
+  try {
+    sroomRecState.chunks = [];
+    sroomRecState.accMs = 0;
+    sroomRecState.segStartTs = Date.now();
+    sroomRecState.paused = false;
+
+    var rec = new MediaRecorder(recordStream, opts);
+    sroomRecState.recorder = rec;
+
+    rec.ondataavailable = function (ev) {
+      if (ev.data && ev.data.size > 0) {
+        sroomRecState.chunks.push(ev.data);
+      }
+    };
+
+    rec.onstop = async function () {
+      var usedMime = rec.mimeType || 'video/webm';
+      var ext = usedMime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
+      var blob = new Blob(sroomRecState.chunks, { type: usedMime });
+      sroomRecState.chunks = [];
+      resetSroomRecordingUI();
+
+      if (!blob || blob.size === 0) return;
+
+      var now = new Date();
+      var stamp = now.getFullYear() + '-' +
+        String(now.getMonth() + 1).padStart(2, '0') + '-' +
+        String(now.getDate()).padStart(2, '0') + '_' +
+        String(now.getHours()).padStart(2, '0') + '-' +
+        String(now.getMinutes()).padStart(2, '0') + '-' +
+        String(now.getSeconds()).padStart(2, '0');
+      var fileName = 'MSB55115_stream_' + stamp + '.' + ext;
+
+      var stBar = document.getElementById('msb-sroom-status-bar');
+
+      // В Android APK сохраняем через нативный DownloadManager телефона в папку «Загрузки»
+      if (window.MsbNative && typeof window.MsbNative.downloadFile === 'function') {
+        try {
+          if (stBar) stBar.textContent = '⏳ Подготовка файла для сохранения в телефон...';
+          var upRes = await fetch('/api/stream-rooms/save-rec?filename=' + encodeURIComponent(fileName), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: blob
+          });
+          var upData = await upRes.json();
+          if (upData && upData.ok && upData.url) {
+            var baseOrig = window.API_ORIGIN || location.origin;
+            var dlUrl = baseOrig + upData.url + '?dl=1&name=' + encodeURIComponent(fileName);
+            window.MsbNative.downloadFile(dlUrl, fileName);
+            if (stBar) stBar.textContent = '✅ Запись сохранена в папку «Загрузки»: ' + fileName;
+            return;
+          }
+        } catch (err) {}
+      }
+
+      // Для браузера ПК / мобильного браузера — мгновенное скачивание файла
+      var blobUrl = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(blobUrl);
+      }, 2000);
+      if (stBar) stBar.textContent = '✅ Видеозапись сохранена: ' + fileName;
+    };
+
+    rec.start(500);
+
+    var pill = document.getElementById('msb-sroom-rec-pill');
+    var timerEl = document.getElementById('msb-sroom-rec-timer');
+    var startBtn = document.getElementById('msb-sroom-rec-start-btn');
+    var pauseBtn = document.getElementById('msb-sroom-rec-pause-btn');
+
+    if (pill) {
+      pill.style.display = 'inline-flex';
+      pill.classList.remove('paused');
+    }
+    if (timerEl) timerEl.textContent = 'REC 00:00';
+    if (startBtn) {
+      startBtn.textContent = '⏹ Сохранить';
+      startBtn.style.borderColor = '#4ade80';
+    }
+    if (pauseBtn) {
+      pauseBtn.style.display = 'inline-block';
+      pauseBtn.textContent = '⏸ Пауза';
+    }
+
+    if (sroomRecState.timer) clearInterval(sroomRecState.timer);
+    sroomRecState.timer = setInterval(function () {
+      if (sroomRecState.paused) return;
+      var elapsed = sroomRecState.accMs + (Date.now() - sroomRecState.segStartTs);
+      var tEl = document.getElementById('msb-sroom-rec-timer');
+      if (tEl) tEl.textContent = 'REC ' + formatSroomRecTime(elapsed);
+    }, 300);
+  } catch (e) {
+    resetSroomRecordingUI();
+    alert('❌ Не удалось запустить запись экрана на этом устройстве.');
+  }
+};
+
+window.toggleSroomScreenRecPause = function () {
+  var rec = sroomRecState.recorder;
+  if (!rec || rec.state === 'inactive') return;
+
+  var pill = document.getElementById('msb-sroom-rec-pill');
+  var timerEl = document.getElementById('msb-sroom-rec-timer');
+  var pauseBtn = document.getElementById('msb-sroom-rec-pause-btn');
+
+  if (rec.state === 'recording') {
+    try { rec.pause(); } catch (e) { return; }
+    sroomRecState.accMs += (Date.now() - sroomRecState.segStartTs);
+    sroomRecState.paused = true;
+    if (pill) pill.classList.add('paused');
+    if (timerEl) timerEl.textContent = 'ПАУЗА ' + formatSroomRecTime(sroomRecState.accMs);
+    if (pauseBtn) pauseBtn.textContent = '▶️ Продолжить';
+  } else if (rec.state === 'paused') {
+    try { rec.resume(); } catch (e) { return; }
+    sroomRecState.segStartTs = Date.now();
+    sroomRecState.paused = false;
+    if (pill) pill.classList.remove('paused');
+    if (pauseBtn) pauseBtn.textContent = '⏸ Пауза';
+  }
+};
 
 window.cycleMsbStreamZoom = function () {
   var wrap = document.getElementById('msb-sroom-video-wrap');
@@ -6405,6 +6645,9 @@ window.deleteMsbStreamRoom = function () {
 window.leaveMsbStreamRoom = function () {
   var me = getActiveChatIdentity();
   var rId = msbStreamHub.currentRoom ? msbStreamHub.currentRoom.id : '';
+  if (sroomRecState.recorder && sroomRecState.recorder.state !== 'inactive') {
+    try { sroomRecState.recorder.stop(); } catch (e) { resetSroomRecordingUI(); }
+  }
   try { toggleSroomSideDrawer('chat', false); toggleSroomSideDrawer('users', false); } catch (e) {}
   try { releaseStreamWakeLock(); } catch (e) {}
   try { stopStreamRoomScreenShare(true); } catch (e) {}
