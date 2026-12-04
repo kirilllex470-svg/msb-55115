@@ -1605,9 +1605,20 @@ function hideAuthMessages() {
     if (err) err.style.display = 'none';
 }
 
+function toggleRegBplaPinField() {
+    const unitSel = document.getElementById('reg-unit-select');
+    const pinInp = document.getElementById('reg-bpla-pin');
+    if (!unitSel || !pinInp) return;
+    const isBpla = String(unitSel.value || '').trim().toUpperCase() === 'БПЛА';
+    pinInp.style.display = isBpla ? 'block' : 'none';
+    if (!isBpla) pinInp.value = '';
+}
+window.toggleRegBplaPinField = toggleRegBplaPinField;
+
 function openRegisterModal() {
     document.getElementById('register-modal').style.display = 'flex';
     document.getElementById('reg-status-msg').style.display = 'none';
+    toggleRegBplaPinField();
 }
 
 function closeRegisterModal() {
@@ -1618,6 +1629,9 @@ function submitRegistration() {
     const unit = document.getElementById('reg-unit-select').value;
     const callsign = document.getElementById('reg-callsign').value.trim();
     const password = document.getElementById('reg-pass').value.trim();
+    const bplaPinInp = document.getElementById('reg-bpla-pin');
+    const bplaPin = bplaPinInp ? bplaPinInp.value.trim() : '';
+    const isBpla = String(unit || '').trim().toUpperCase() === 'БПЛА';
     const msgEl = document.getElementById('reg-status-msg');
     if (!unit || !callsign || !password) {
         msgEl.style.color = '#ef4444';
@@ -1625,10 +1639,16 @@ function submitRegistration() {
         msgEl.style.display = 'block';
         return;
     }
+    if (isBpla && !/^\d{6}$/.test(bplaPin)) {
+        msgEl.style.color = '#ef4444';
+        msgEl.innerText = '❌ Для подразделения БПЛА укажите 6-значный ПИН трансляций!';
+        msgEl.style.display = 'block';
+        return;
+    }
     fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unit: unit, username: callsign, password: password })
+        body: JSON.stringify({ unit: unit, username: callsign, password: password, streamPin: bplaPin })
     })
     .then(function(r) { return r.json(); })
     .then(function(data) {
@@ -1638,6 +1658,7 @@ function submitRegistration() {
             msgEl.innerText = '✅ Заявка отправлена АДМИНУ! Ожидайте одобрения.';
             document.getElementById('reg-callsign').value = '';
             document.getElementById('reg-pass').value = '';
+            if (bplaPinInp) bplaPinInp.value = '';
         } else {
             msgEl.style.color = '#ef4444';
             msgEl.innerText = '❌ ' + (data.message || 'Ошибка регистрации');
@@ -1818,9 +1839,12 @@ function fetchAdminUsersList() {
         });
         if (approved.length === 0) aBox.innerHTML = '<div style="color:#64748b;">Пока нет пользователей</div>';
         approved.forEach(function(u) {
-            const pinBadge = u.pinCode
+            const bplaPinBadge = u.streamPin
+                ? (' | 🎥 ПИН БПЛА: <code style="color:#38bdf8; font-weight:bold;">' + u.streamPin + '</code>')
+                : '';
+            const pinBadge = (u.pinCode
                 ? (' | 🔐 ПИН: <code style="color:#facc15; font-weight:bold;">' + u.pinCode + '</code> (Вопрос: <i>' + (u.pinQuestion || '-') + '</i> / Ответ: <b>' + (u.pinAnswer || '-') + '</b>)')
-                : ' | <span style="color:#64748b;">ПИН не задан</span>';
+                : ' | <span style="color:#64748b;">ПИН не задан</span>') + bplaPinBadge;
             const row = document.createElement('div');
             row.className = 'user-row-card';
             row.innerHTML = '<div style="flex:1;"><div><b>' + u.username + '</b> (' + u.unit + ') — Пароль: <code style="color:#4ade80; font-weight:bold;">' + u.password + '</code>' + pinBadge + '</div>' + renderPermCheckboxes(u) + '</div><button class="lb-btn" style="background:#ef4444; padding:5px 10px;" onclick="adminUserAction(\'' + u.key + '\', \'delete\')">🗑️ Удалить</button>';

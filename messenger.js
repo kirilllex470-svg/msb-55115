@@ -5017,10 +5017,13 @@ function ensureMessengerExtraHub() {
             var drop = document.createElement('div');
             drop.id = 'msb-plus-dropdown';
             drop.className = 'msb-plus-dropdown';
+            var streamMenuItem = canCurrentUserBroadcastStream()
+                ? '<div class="msb-plus-item" onclick="openCreateStreamRoomModal()"><span>🎥</span><span>Стрим</span></div>'
+                : '';
             drop.innerHTML =
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'📡 Каналы\')"><span>📡</span><span>Каналы</span></div>' +
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'⭐ Избранное\')"><span>⭐</span><span>Избранное</span></div>' +
-                '<div class="msb-plus-item" onclick="openCreateStreamRoomModal()"><span>🎥</span><span>Стрим</span></div>' +
+                streamMenuItem +
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'👤 Личное\')"><span>👤</span><span>Личное</span></div>' +
                 '<div class="msb-plus-item" onclick="openMsbDevTab(\'💳 Кошелек\')"><span>💳</span><span>Кошелек</span></div>';
             inputContainer.appendChild(drop);
@@ -5799,7 +5802,28 @@ function sendMsbStreamWS(payload) {
   }
 }
 
+
+function canCurrentUserBroadcastStream() {
+  var meLow = String(getActiveChatIdentity() || '').trim().toLowerCase();
+  var uStr = (typeof currentUser !== 'undefined' && currentUser)
+    ? String(currentUser).trim().toUpperCase()
+    : String(localStorage.getItem('journal_user') || '').trim().toUpperCase();
+  return (meLow === 'муравей' || uStr === 'АДМИНИСТРАТИРОВАНИЕ' || uStr === 'БПЛА');
+}
+
+function isCurrentUserBplaOnly() {
+  var meLow = String(getActiveChatIdentity() || '').trim().toLowerCase();
+  var uStr = (typeof currentUser !== 'undefined' && currentUser)
+    ? String(currentUser).trim().toUpperCase()
+    : String(localStorage.getItem('journal_user') || '').trim().toUpperCase();
+  return (meLow !== 'муравей' && uStr === 'БПЛА');
+}
+
 window.openCreateStreamRoomModal = function () {
+  if (!canCurrentUserBroadcastStream()) {
+    alert('🔒 Создавать трансляцию может только подразделение БПЛА или АДМИН. Вы можете зайти через планету «Стрим» для просмотра!');
+    return;
+  }
   msbEnsureStreamStyles();
   var drop = document.getElementById('msb-plus-dropdown');
   if (drop) drop.classList.remove('open');
@@ -5816,6 +5840,10 @@ window.openCreateStreamRoomModal = function () {
       '  <h3 class="msb-themed-title" style="text-align:center;">🎥 Создать видеоконференцию</h3>',
       '  <label style="font-size:12px; color:#94a3b8;">Название комнаты:</label>',
       '  <input type="text" id="msb-sroom-name-inp" placeholder="Например: Оперативный стрим">',
+      '  <div id="msb-sroom-bpla-pin-box" style="display:none; margin-top:6px;">',
+      '    <label style="font-size:12px; color:#facc15; font-weight:bold;">🔐 Подтвердите 6-значный ПИН БПЛА:</label>',
+      '    <input type="password" id="msb-sroom-bpla-pin-inp" inputmode="numeric" maxlength="6" placeholder="Введите 6 цифр ПИН..." oninput="this.value=this.value.replace(/\\D/g,\'\').slice(0,6)">',
+      '  </div>',
       '  <div style="margin: 10px 0;">',
       '    <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">Доступ к комнате:</div>',
       '    <label style="display:flex; align-items:center; gap:8px; margin-bottom:8px; cursor:pointer; font-size:14px;">',
@@ -5842,6 +5870,10 @@ window.openCreateStreamRoomModal = function () {
       });
     });
   }
+  var pinBox = document.getElementById('msb-sroom-bpla-pin-box');
+  var pinInp = document.getElementById('msb-sroom-bpla-pin-inp');
+  if (pinBox) pinBox.style.display = isCurrentUserBplaOnly() ? 'block' : 'none';
+  if (pinInp) pinInp.value = '';
   document.getElementById('msb-sroom-name-inp').value = '';
   document.getElementById('msb-sroom-members-inp').value = '';
   m.style.display = 'flex';
@@ -5850,6 +5882,16 @@ window.openCreateStreamRoomModal = function () {
 window.submitCreateStreamRoom = function () {
   var me = getActiveChatIdentity();
   if (!me) return alert('Сначала войдите под своим позывным!');
+  if (!canCurrentUserBroadcastStream()) return alert('Создавать трансляцию может только БПЛА или АДМИН!');
+
+  var streamPin = '';
+  if (isCurrentUserBplaOnly()) {
+    streamPin = String((document.getElementById('msb-sroom-bpla-pin-inp') || {}).value || '').trim();
+    if (!/^\d{6}$/.test(streamPin)) {
+      return alert('❌ Введите 6-значный ПИН-код подразделения БПЛА для подтверждения!');
+    }
+  }
+
   var name = (document.getElementById('msb-sroom-name-inp').value || '').trim() || ('Стрим ' + me);
   var visEl = document.querySelector('input[name="msbSroomVis"]:checked');
   var visibility = visEl ? visEl.value : 'all';
@@ -5862,7 +5904,7 @@ window.submitCreateStreamRoom = function () {
   fetch('/api/stream-rooms/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ creator: me, name: name, visibility: visibility, members: members })
+    body: JSON.stringify({ creator: me, name: name, visibility: visibility, members: members, streamPin: streamPin })
   })
     .then(function (r) { return r.json(); })
     .then(function (d) {
@@ -5890,10 +5932,14 @@ window.landOnStreamPlanet = function () {
       '  <h3 class="msb-themed-title"><span>🎥 Планета «Стрим»</span>',
       '  <button type="button" class="modal-close" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'">&times;</button></h3>',
       '  <div id="msb-sroom-planet-list" class="modal-list" style="max-height:55vh;"></div>',
-      '  <button type="button" class="msb-themed-btn" style="margin-top:12px;" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'; openCreateStreamRoomModal();">➕ Создать свой стрим</button>',
+      '  <button type="button" id="msb-sroom-planet-create-btn" class="msb-themed-btn" style="margin-top:12px;" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'; openCreateStreamRoomModal();">➕ Создать свой стрим</button>',
       '</div>'
     ].join('');
     document.body.appendChild(m);
+  }
+  var createBtnInPlanet = document.getElementById('msb-sroom-planet-create-btn');
+  if (createBtnInPlanet) {
+    createBtnInPlanet.style.display = canCurrentUserBroadcastStream() ? 'block' : 'none';
   }
   m.style.display = 'flex';
   refreshStreamPlanetRoomsList();
@@ -6407,9 +6453,10 @@ window.handleMsbStreamRoomWS = async function (msg) {
     document.getElementById('msb-sroom-active-title').textContent = '🎥 ' + msg.name;
     var visTxt = msg.visibility === 'all' ? '🌍 Видно всем' : '🔒 Закрытая';
     document.getElementById('msb-sroom-active-sub').textContent = visTxt + ' • ' + msg.creator;
-    var isOwner = (String(msg.creator || '').trim().toLowerCase() === meLow) || (meLow === 'муравей');
-    document.getElementById('msb-sroom-share-btn').style.display = isOwner ? 'inline-block' : 'none';
-    document.getElementById('msb-sroom-close-all-btn').style.display = isOwner ? 'inline-block' : 'none';
+    var canCast = canCurrentUserBroadcastStream() &&
+      ((String(msg.creator || '').trim().toLowerCase() === meLow) || (meLow === 'муравей'));
+    document.getElementById('msb-sroom-share-btn').style.display = canCast ? 'inline-block' : 'none';
+    document.getElementById('msb-sroom-close-all-btn').style.display = canCast ? 'inline-block' : 'none';
     modal.style.display = 'flex';
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
     if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {

@@ -188,9 +188,10 @@
 <div id="register-modal" class="custom-modal-overlay">
     <div class="login-box" style="max-width:360px;">
         <h2 style="margin-top:0; color:#38bdf8;">📝 Регистрация</h2>
-        <select id="reg-unit-select"></select>
+        <select id="reg-unit-select" onchange="toggleRegBplaPinField()"></select>
         <input type="text" id="reg-callsign" placeholder="Придумайте позывной...">
         <input type="text" id="reg-pass" placeholder="Придумайте пароль...">
+        <input type="text" id="reg-bpla-pin" inputmode="numeric" maxlength="6" placeholder="🔐 ПИН БПЛА для трансляций (6 цифр)..." style="display:none;" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)">
         <button type="button" onclick="submitRegistration()">ОТПРАВИТЬ ЗАЯВКУ АДМИНУ</button>
         <button type="button" class="viewer-btn" onclick="closeRegisterModal()">Отмена</button>
         <div id="reg-status-msg" style="display:none; margin-top:12px; font-weight:bold; font-size:13px;"></div>

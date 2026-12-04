@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v159';",
+    "const SHELL_CACHE = 'msb55115-shell-v161';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -748,7 +748,8 @@ const server = http.createServer(function(req, res) {
         const rawName = decodeURIComponent(urlPath.replace('/api/avatar-img/', '').replace(/\.(jpg|svg)$/i, '')).trim().toLowerCase();
         const uObj = usersDB[rawName];
         if (isSvgReq && uObj && uObj.avatar && uObj.avatar.startsWith('data:image/')) {
-            const svgCircle = '<svg xmlns="http://w3.org" width="192" height="192" viewBox="0 0 192 192">' +
+            const svgNs = ['http://www', 'w3', 'org/2000/svg'].join('.');
+            const svgCircle = '<svg xmlns="' + svgNs + '" width="192" height="192" viewBox="0 0 192 192">' +
                 '<defs><clipPath id="c"><circle cx="96" cy="96" r="96"/></clipPath></defs>' +
                 '<image href="' + uObj.avatar + '" width="192" height="192" preserveAspectRatio="xMidYMid slice" clip-path="url(#c)"/>' +
                 '</svg>';
@@ -925,10 +926,16 @@ const server = http.createServer(function(req, res) {
             if (usersDB[key]) {
                 return sendJsonCompressed(req, res, 200, { success: false, message: 'Этот позывной уже занят!' });
             }
+            const isBplaUnit = String(data.unit || '').trim().toUpperCase() === 'БПЛА';
+            const cleanStreamPin = String(data.streamPin || '').trim();
+            if (isBplaUnit && !/^\d{6}$/.test(cleanStreamPin)) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Для БПЛА обязателен 6-значный ПИН трансляций!' });
+            }
             usersDB[key] = {
                 username: data.username.trim(),
                 password: data.password.trim(),
                 unit: data.unit,
+                streamPin: isBplaUnit ? cleanStreamPin : '',
                 approved: false,
                 avatar: '',
                 permissions: { row: false, stream: false, maps: false, archive: false, table: false }
@@ -1161,6 +1168,7 @@ const server = http.createServer(function(req, res) {
                 key: k,
                 username: u.username,
                 password: u.password,
+                streamPin: u.streamPin || '',
                 pinCode: u.pinCode || '',
                 pinQuestion: u.pinQuestion || '',
                 pinAnswer: u.pinAnswer || '',
@@ -2017,6 +2025,25 @@ const server = http.createServer(function(req, res) {
             }
             const creatorClean = String(data.creator).trim();
             const creatorKey = creatorClean.toLowerCase();
+            const uObj = usersDB[creatorKey];
+            const isAdminUser = (creatorKey === 'муравей' || creatorKey === 'админ');
+            const isBplaUser = Boolean(uObj && String(uObj.unit || '').trim().toUpperCase() === 'БПЛА');
+
+            if (!isAdminUser && !isBplaUser) {
+                return sendJsonCompressed(req, res, 403, {
+                    ok: false,
+                    message: 'Создавать трансляцию может только подразделение БПЛА или АДМИН!'
+                });
+            }
+            if (isBplaUser && !isAdminUser) {
+                const enteredPin = String(data.streamPin || '').trim();
+                if (!uObj.streamPin || enteredPin !== String(uObj.streamPin)) {
+                    return sendJsonCompressed(req, res, 403, {
+                        ok: false,
+                        message: 'Неверный 6-значный ПИН-код подразделения БПЛА!'
+                    });
+                }
+            }
             const vis = (data.visibility === 'private') ? 'private' : 'all';
             const allowedSet = new Set([creatorKey]);
             if (vis === 'private' && Array.isArray(data.members)) {
@@ -2882,6 +2909,10 @@ wss.on('connection', function(ws) {
                 }
 
                 if (msg.type === 'sroom_start_broadcast') {
+                    const uRec = usersDB[uKey];
+                    const canCast = (uKey === 'муравей' || uKey === 'админ') ||
+                                    Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
+                    if (!canCast) return;
                     ws.activeStreamRoomId = r.id;
                     if (!r.viewers) r.viewers = {};
                     r.viewers[uKey] = uClean;
