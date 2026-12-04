@@ -916,11 +916,11 @@ jobs:
                   WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                   DisplayMetrics dm = new DisplayMetrics();
                   wm.getDefaultDisplay().getRealMetrics(dm);
-                  int capW = Math.min(720, (dm.widthPixels / 2) * 2);
-                  int capH = Math.min(1280, (dm.heightPixels / 2) * 2);
+                  int capW = Math.min(900, (dm.widthPixels / 2) * 2);
+                  int capH = Math.min(1600, (dm.heightPixels / 2) * 2);
                   if (dm.widthPixels > dm.heightPixels) {
-                      capW = Math.min(1280, (dm.widthPixels / 2) * 2);
-                      capH = Math.min(720, (dm.heightPixels / 2) * 2);
+                      capW = Math.min(900, (dm.widthPixels / 2) * 2);
+                      capH = Math.min(1600, (dm.heightPixels / 2) * 2);
                   }
 
                   surfaceHelper = SurfaceTextureHelper.create("MsbWebRtcCap", eglBase.getEglBaseContext());
@@ -1047,8 +1047,8 @@ jobs:
                       RtpParameters params = vSender.getParameters();
                       if (!params.encodings.isEmpty()) {
                           RtpParameters.Encoding enc = params.encodings.get(0);
-                          enc.minBitrateBps = 150_000;
-                          enc.maxBitrateBps = 1_250_000;
+                          enc.minBitrateBps = 180_000;
+                          enc.maxBitrateBps = 1_380_000;
                           enc.maxFramerate = 24;
                           vSender.setParameters(params);
                       }
