@@ -840,6 +840,11 @@ jobs:
               private final Map<String, List<IceCandidate>> pendingIce = new ConcurrentHashMap<>();
               private final List<PeerConnection.IceServer> iceServers = new ArrayList<>();
 
+              private static volatile MsbScreenShareService instance = null;
+              private VideoFileRenderer fileRenderer;
+              private volatile boolean isRecordingToPhone = false;
+              private String currentRecordPath = "";
+
               private OkHttpClient wsClient;
               private volatile WebSocket directWs;
               private volatile boolean isRunning = false;
@@ -849,11 +854,62 @@ jobs:
               private String userName = "";
               private String serverOrigin = "";
 
+              public static String startPhoneRecording() {
+                  MsbScreenShareService svc = instance;
+                  if (svc == null || !svc.isRunning || svc.localVideoTrack == null) return "";
+                  if (svc.isRecordingToPhone) return svc.currentRecordPath;
+                  try {
+                      java.io.File dlDir = android.os.Environment.getExternalStoragePublicDirectory(
+                          android.os.Environment.DIRECTORY_DOWNLOADS
+                      );
+                      if (!dlDir.exists()) dlDir.mkdirs();
+                      String fname = "MSB55115_stream_" + System.currentTimeMillis() + ".mp4";
+                      java.io.File outFile = new java.io.File(dlDir, fname);
+                      svc.currentRecordPath = outFile.getAbsolutePath();
+                      svc.fileRenderer = new VideoFileRenderer(
+                          svc.currentRecordPath,
+                          720,
+                          1280,
+                          svc.eglBase.getEglBaseContext()
+                      );
+                      svc.localVideoTrack.addSink(svc.fileRenderer);
+                      svc.isRecordingToPhone = true;
+                      return svc.currentRecordPath;
+                  } catch (Exception e) {
+                      svc.isRecordingToPhone = false;
+                      return "";
+                  }
+              }
+
+              public static String stopPhoneRecording() {
+                  MsbScreenShareService svc = instance;
+                  if (svc == null || !svc.isRecordingToPhone) return "";
+                  String saved = svc.currentRecordPath;
+                  svc.isRecordingToPhone = false;
+                  try {
+                      if (svc.localVideoTrack != null && svc.fileRenderer != null) {
+                          svc.localVideoTrack.removeSink(svc.fileRenderer);
+                      }
+                      if (svc.fileRenderer != null) {
+                          svc.fileRenderer.release();
+                          svc.fileRenderer = null;
+                      }
+                      android.media.MediaScannerConnection.scanFile(
+                          svc.getApplicationContext(),
+                          new String[]{ saved },
+                          new String[]{ "video/mp4" },
+                          null
+                      );
+                  } catch (Exception ignored) {}
+                  return saved;
+              }
+
               @Override
               public IBinder onBind(Intent intent) { return null; }
 
               @Override
               public int onStartCommand(Intent intent, int flags, int id) {
+                  instance = this;
                   startAsForeground();
                   if (intent == null) { stopSelf(); return START_NOT_STICKY; }
                   int resCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
@@ -1108,6 +1164,8 @@ jobs:
 
               @Override
               public void onDestroy() {
+                  stopPhoneRecording();
+                  instance = null;
                   isRunning = false;
                   sendJson(directWs, "sroom_stop_broadcast", null, null, null);
                   if (directWs != null) { try { directWs.close(1000, "stop"); } catch (Exception ignored) {} }
@@ -1473,6 +1531,16 @@ jobs:
                               stopService(new Intent(MainActivity.this, MsbScreenShareService.class));
                           } catch (Exception ignored) {}
                       });
+                  }
+
+                  @JavascriptInterface
+                  public String startNativeStreamRecord() {
+                      return MsbScreenShareService.startPhoneRecording();
+                  }
+
+                  @JavascriptInterface
+                  public String stopNativeStreamRecord() {
+                      return MsbScreenShareService.stopPhoneRecording();
                   }
 
                   @JavascriptInterface
