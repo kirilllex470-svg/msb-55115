@@ -5790,7 +5790,41 @@ function msbEnsureStreamStyles() {
     '  #msb-sroom-active-sub, #msb-sroom-status-bar,',
     '  #msb-sroom-viewers-bar { display: none !important; }',
     '  .msb-sroom-top-hdr { padding: 2px 4px !important; }',
-    '}'
+    '}',
+    '.msb-sroom-side-fab { position: absolute; top: 50%; transform: translateY(-50%);',
+    '  z-index: 1020; width: 46px !important; height: 46px !important; min-width: 46px !important;',
+    '  border-radius: 50% !important; padding: 0 !important; display: flex;',
+    '  align-items: center; justify-content: center; font-size: 20px !important;',
+    '  background: rgba(15,23,42,0.88) !important; border: 1.5px solid #38bdf8 !important;',
+    '  color: #fff !important; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.75); }',
+    '.msb-sroom-side-fab.left { left: 10px; }',
+    '.msb-sroom-side-fab.right { right: 10px; border-color: #22c55e !important; }',
+    '.msb-sroom-fab-badge { position: absolute; top: -4px; right: -4px;',
+    '  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;',
+    '  background: #22c55e; color: #052e16; font-size: 11px; font-weight: 900;',
+    '  display: flex; align-items: center; justify-content: center; }',
+    '.msb-sroom-drawer { display: none; position: absolute; top: 56px; bottom: 68px;',
+    '  width: min(300px, 84vw); z-index: 1050; background: rgba(9,13,22,0.95);',
+    '  border: 1.5px solid #38bdf8; border-radius: 16px; padding: 10px;',
+    '  flex-direction: column; box-shadow: 0 12px 32px rgba(0,0,0,0.85); }',
+    '.msb-sroom-drawer.left { left: 10px; }',
+    '.msb-sroom-drawer.right { right: 10px; border-color: #22c55e; }',
+    '.msb-sroom-drawer-hdr { display: flex; justify-content: space-between;',
+    '  align-items: center; padding-bottom: 8px; margin-bottom: 8px;',
+    '  border-bottom: 1px solid rgba(255,255,255,0.12); font-weight: 800; font-size: 14px; }',
+    '.msb-sroom-member-row { display: flex; align-items: center; gap: 10px;',
+    '  padding: 7px 8px; border-radius: 10px; background: rgba(30,41,59,0.65); }',
+    '.msb-sroom-chat-msgs { flex: 1; overflow-y: auto; display: flex;',
+    '  flex-direction: column; gap: 6px; padding-right: 2px; margin-bottom: 8px; }',
+    '.msb-sroom-chat-msg { background: rgba(30,41,59,0.85); border-radius: 10px;',
+    '  padding: 6px 9px; font-size: 13px; line-height: 1.35; word-break: break-word; }',
+    '.msb-sroom-toast-box { position: absolute; left: 14px; right: 14px;',
+    '  bottom: calc(64px + env(safe-area-inset-bottom, 0px)); z-index: 1040;',
+    '  display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }',
+    '.msb-sroom-toast-msg { max-width: 92%; padding: 8px 14px; border-radius: 14px;',
+    '  background: rgba(9,13,22,0.9); border: 1.5px solid #38bdf8; color: #f8fafc;',
+    '  font-size: 13.5px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,0.8);',
+    '  animation: alertPopIn 0.22s ease; }'
   ].join('\n');
   document.head.appendChild(st);
 }
@@ -5998,6 +6032,21 @@ function ensureMsbStreamRoomModal() {
     '  </div>',
     '  <div id="msb-sroom-video-wrap" class="msb-sroom-video-wrap">',
     '    <video id="msb-sroom-player" autoplay playsinline></video>',
+    '    <button type="button" class="msb-sroom-side-fab left" onclick="toggleSroomSideDrawer(\'chat\')" title="Общий чат комнаты">💬</button>',
+    '    <button type="button" class="msb-sroom-side-fab right" onclick="toggleSroomSideDrawer(\'users\')" title="Участники в комнате">👥<span id="msb-sroom-fab-count" class="msb-sroom-fab-badge">1</span></button>',
+    '    <div id="msb-sroom-chat-drawer" class="msb-sroom-drawer left">',
+    '      <div class="msb-sroom-drawer-hdr"><span style="color:#38bdf8;">💬 Чат эфира</span><button type="button" class="modal-close" onclick="toggleSroomSideDrawer(\'chat\', false)">&times;</button></div>',
+    '      <div id="msb-sroom-chat-msgs" class="msb-sroom-chat-msgs"></div>',
+    '      <div style="display:flex; gap:6px;">',
+    '        <input type="text" id="msb-sroom-chat-inp" class="search-input" style="height:38px; font-size:14px;" placeholder="Сообщение в эфир..." onkeydown="if(event.key===\'Enter\') sendSroomRoomChatMsg()">',
+    '        <button type="button" class="msb-dir-act-btn chat" style="padding:0 12px;" onclick="sendSroomRoomChatMsg()">➤</button>',
+    '      </div>',
+    '    </div>',
+    '    <div id="msb-sroom-users-drawer" class="msb-sroom-drawer right">',
+    '      <div class="msb-sroom-drawer-hdr"><span style="color:#4ade80;">👥 В комнате сейчас</span><button type="button" class="modal-close" onclick="toggleSroomSideDrawer(\'users\', false)">&times;</button></div>',
+    '      <div id="msb-sroom-users-list" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>',
+    '    </div>',
+    '    <div id="msb-sroom-toast-box" class="msb-sroom-toast-box"></div>',
     '    <div class="msb-sroom-ctrl-overlay">',
     '      <button type="button" id="msb-sroom-zoom-btn" class="msb-sroom-ov-btn" style="border-color:#22c55e;" onclick="cycleMsbStreamZoom()">🔍 Масштаб: Авто</button>',
     '      <button type="button" id="msb-sroom-fs-btn" class="msb-sroom-ov-btn" onclick="toggleMsbStreamFullscreen()">⛶ На весь экран</button>',
@@ -6010,6 +6059,64 @@ function ensureMsbStreamRoomModal() {
   document.body.appendChild(m);
   return m;
 }
+
+window.toggleSroomSideDrawer = function (which, forceState) {
+  var chatDr = document.getElementById('msb-sroom-chat-drawer');
+  var usersDr = document.getElementById('msb-sroom-users-drawer');
+  var target = (which === 'chat') ? chatDr : usersDr;
+  var other = (which === 'chat') ? usersDr : chatDr;
+  if (!target) return;
+  var show = (typeof forceState === 'boolean') ? forceState : (target.style.display !== 'flex');
+  if (other) other.style.display = 'none';
+  target.style.display = show ? 'flex' : 'none';
+  if (show && which === 'chat') {
+    var box = document.getElementById('msb-sroom-chat-msgs');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+};
+
+window.sendSroomRoomChatMsg = function () {
+  var inp = document.getElementById('msb-sroom-chat-inp');
+  var me = getActiveChatIdentity();
+  if (!inp || !me || !msbStreamHub.currentRoom) return;
+  var txt = inp.value.trim();
+  if (!txt) return;
+  inp.value = '';
+  sendMsbStreamWS({
+    type: 'sroom_chat_send',
+    roomId: msbStreamHub.currentRoom.id,
+    user: me,
+    text: txt
+  });
+};
+
+function appendSroomChatMessage(msgObj, showBottomToast) {
+  var box = document.getElementById('msb-sroom-chat-msgs');
+  if (box && msgObj) {
+    var row = document.createElement('div');
+    row.className = 'msb-sroom-chat-msg';
+    row.innerHTML =
+      '<div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:2px;">' +
+        '<b style="color:#38bdf8;">' + escapeEdgeHtml(msgObj.sender || 'Боец') + '</b>' +
+        '<span style="color:#94a3b8;">' + escapeEdgeHtml(msgObj.time || '') + '</span>' +
+      '</div>' +
+      '<div style="color:#f8fafc;">' + escapeEdgeHtml(msgObj.text || '') + '</div>';
+    box.appendChild(row);
+    box.scrollTop = box.scrollHeight;
+  }
+  if (showBottomToast && msgObj) {
+    var toastBox = document.getElementById('msb-sroom-toast-box');
+    if (!toastBox) return;
+    var toast = document.createElement('div');
+    toast.className = 'msb-sroom-toast-msg';
+    toast.innerHTML = '<span style="color:#38bdf8;">' + escapeEdgeHtml(msgObj.sender || 'Боец') + ':</span> ' + escapeEdgeHtml(msgObj.text || '');
+    toastBox.appendChild(toast);
+    setTimeout(function () {
+      if (toast && toast.parentNode) toast.remove();
+    }, 5000);
+  }
+}
+
 window.cycleMsbStreamZoom = function () {
   var wrap = document.getElementById('msb-sroom-video-wrap');
   var btn = document.getElementById('msb-sroom-zoom-btn');
@@ -6298,6 +6405,7 @@ window.deleteMsbStreamRoom = function () {
 window.leaveMsbStreamRoom = function () {
   var me = getActiveChatIdentity();
   var rId = msbStreamHub.currentRoom ? msbStreamHub.currentRoom.id : '';
+  try { toggleSroomSideDrawer('chat', false); toggleSroomSideDrawer('users', false); } catch (e) {}
   try { releaseStreamWakeLock(); } catch (e) {}
   try { stopStreamRoomScreenShare(true); } catch (e) {}
   try { closeAllStreamRtcPeers(); } catch (e) {}
@@ -6312,12 +6420,38 @@ window.leaveMsbStreamRoom = function () {
   var m = document.getElementById('msb-sroom-active-modal');
   if (m) m.style.display = 'none';
 };
-
-
 function updateStreamRoomViewersUI(participants, broadcaster) {
   if (Array.isArray(participants)) {
     msbStreamHub.participants = participants.slice();
   }
+  var list = Array.isArray(msbStreamHub.participants) ? msbStreamHub.participants : [];
+  var badge = document.getElementById('msb-sroom-fab-count');
+  if (badge) badge.textContent = String(list.length);
+
+  var usersBox = document.getElementById('msb-sroom-users-list');
+  if (usersBox) {
+    usersBox.innerHTML = '';
+    var bLow = String(broadcaster || '').trim().toLowerCase();
+    list.forEach(function (name) {
+      var avData = (typeof getCachedUserAvatar === 'function') ? getCachedUserAvatar(name, '') : '';
+      var avHtml = avData
+        ? '<img src="' + avData + '" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">'
+        : escapeEdgeHtml(String(name || '?').substring(0, 2).toUpperCase());
+      var isCast = bLow && String(name || '').trim().toLowerCase() === bLow;
+      var roleTag = isCast ? ' <span style="color:#f43f5e;font-size:11px;font-weight:800;">• 🔴 ЭФИР</span>' : '';
+      var row = document.createElement('div');
+      row.className = 'msb-sroom-member-row';
+      row.innerHTML =
+        '<div class="avatar" style="width:34px;height:34px;border-radius:50%;font-size:12px;">' +
+          avHtml + '<span class="online-dot online"></span>' +
+        '</div>' +
+        '<div style="font-weight:700;font-size:13.5px;color:#f8fafc;min-width:0;flex:1;">' +
+          escapeEdgeHtml(name) + roleTag +
+        '</div>';
+      usersBox.appendChild(row);
+    });
+  }
+
   var vBar = document.getElementById('msb-sroom-viewers-bar');
   var stBar = document.getElementById('msb-sroom-status-bar');
   if (vBar && Array.isArray(participants)) {
@@ -6458,12 +6592,23 @@ window.handleMsbStreamRoomWS = async function (msg) {
     document.getElementById('msb-sroom-share-btn').style.display = canCast ? 'inline-block' : 'none';
     document.getElementById('msb-sroom-close-all-btn').style.display = canCast ? 'inline-block' : 'none';
     modal.style.display = 'flex';
+    var chatBox = document.getElementById('msb-sroom-chat-msgs');
+    if (chatBox) {
+      chatBox.innerHTML = '';
+      if (Array.isArray(msg.messages)) {
+        msg.messages.forEach(function (cm) { appendSroomChatMessage(cm, false); });
+      }
+    }
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
     if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
       msg.participants.forEach(function (p) {
         if (String(p).trim().toLowerCase() !== meLow) createBroadcasterOfferForViewer(p);
       });
     }
+    return;
+  }
+  if (msg.type === 'sroom_chat_msg' && msg.msg) {
+    appendSroomChatMessage(msg.msg, true);
     return;
   }
   if (msg.type === 'sroom_viewer_ready' && msg.viewer && msbStreamHub.isBroadcaster) {
