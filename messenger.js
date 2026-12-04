@@ -5994,23 +5994,24 @@ window.toggleMsbStreamFullscreen = function () {
 };
 
 var STREAM_TIERS = [
-  { maxBitrate: 1250000, scaleDown: 1.0,  maxFps: 24, label: 'HD 24fps' },
-  { maxBitrate: 750000,  scaleDown: 1.25, maxFps: 20, label: 'Среднее 20fps' },
-  { maxBitrate: 380000,  scaleDown: 1.65, maxFps: 15, label: 'Эконом 15fps' },
-  { maxBitrate: 150000,  scaleDown: 2.2,  maxFps: 10, label: 'Слабая сеть 10fps' }
+  { maxBitrate: 1380000, scaleDown: 1.0,  maxFps: 24, label: 'Full HD Чёткое' },
+  { maxBitrate: 880000,  scaleDown: 1.15, maxFps: 20, label: 'HD Стандарт' },
+  { maxBitrate: 450000,  scaleDown: 1.5,  maxFps: 15, label: 'Эконом 15fps' },
+  { maxBitrate: 180000,  scaleDown: 2.0,  maxFps: 10, label: 'Слабая сеть 10fps' }
 ];
 
 function applyAdaptiveTier(pc, tierIdx) {
-  var p = STREAM_TIERS[tierIdx] || STREAM_TIERS[1];
+  var p = STREAM_TIERS[tierIdx] || STREAM_TIERS[0];
   try {
     pc.getSenders().forEach(function (sender) {
       if (sender.track && sender.track.kind === 'video') {
+        if ('contentHint' in sender.track) sender.track.contentHint = 'detail';
         var params = sender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
         params.encodings[0].maxBitrate = p.maxBitrate;
         params.encodings[0].maxFramerate = p.maxFps;
         params.encodings[0].scaleResolutionDownBy = p.scaleDown;
-        params.degradationPreference = 'maintain-framerate';
+        params.degradationPreference = 'maintain-resolution';
         sender.setParameters(params).catch(function () {});
       }
     });
