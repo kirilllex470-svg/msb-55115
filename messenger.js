@@ -1756,7 +1756,7 @@ function applyMsbMessengerDesignMode(mode, skipSave) {
     var optBpla = document.getElementById('msb-bpla-opt-bpla');
     var optDef = document.getElementById('msb-bpla-opt-default');
     if (pill) pill.classList.toggle('is-bpla-active', isBpla);
-    if (lbl) lbl.textContent = isBpla ? 'БПЛА HUD' : 'Дизайн: БПЛА';
+    if (lbl) lbl.textContent = isBpla ? 'БПЛА' : 'Дизайн: БПЛА';
     if (optBpla) optBpla.classList.toggle('active', isBpla);
     if (optDef) optDef.classList.toggle('active', !isBpla);
 }
@@ -1799,10 +1799,10 @@ function setupSidebarSearchAndDotsMenu() {
         '</button>',
         '<div id="msb-bpla-dropdown" class="msb-bpla-dropdown">',
         '  <div id="msb-bpla-opt-bpla" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'bpla\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
-        '    <span>🚁</span><span>Включить дизайн БПЛА (FPV HUD)</span>',
+        '    <span>🚁</span><span>Включить дизайн БПЛА</span>',
         '  </div>',
         '  <div id="msb-bpla-opt-default" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'default\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
-        '    <span>🎨</span><span>Стандартная тема МСБ-55115</span>',
+        '    <span>🎨</span><span>Откатить дизайн МСБ-55115</span>',
         '  </div>',
         '</div>'
     ].join('');
