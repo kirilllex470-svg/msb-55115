@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v185';",
+    "const SHELL_CACHE = 'msb55115-shell-v187';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -942,13 +942,15 @@ const server = http.createServer(function(req, res) {
             };
             writeJSON(USERS_FILE, usersDB);
             broadcastWS({ type: 'users_updated' });
+            const regAlertText = '📝 НОВАЯ ЗАЯВКА НА РЕГИСТРАЦИЮ: Позывной (' + data.username.trim() + ') (' + data.unit + '). Откройте "Пользователи и заявки"!';
             broadcastAlert(
-                data.unit,
+                'СИСТЕМА МСБ-55115',
                 '#38bdf8',
                 getServerDateTime(),
                 'АДМИН',
-                '📝 НОВАЯ ЗАЯВКА НА РЕГИСТРАЦИЮ: Позывной (' + data.username.trim() + ') (' + data.unit + '). Откройте "Пользователи и заявки"!'
+                regAlertText
             );
+            sendChatBackgroundPushOnly('СИСТЕМА МСБ-55115', 'муравей', regAlertText);
             return sendJsonCompressed(req, res, 200, { success: true });
         });
     }
@@ -2653,9 +2655,10 @@ function broadcastAlert(sender, color, timeStr, target, text) {
         const uLow = String(item.user || '').trim().toLowerCase();
         const cLow = String(item.callsign || '').trim().toLowerCase();
         if (cLow && (sLow === cLow || sLow.includes('(' + cLow + ')'))) continue;
+        const isAdminAlias = (tLow === 'админ') && (uLow === 'администратирование' || uLow === 'админ' || cLow === 'муравей' || cLow === 'админ');
         const matchCallsign = cLow && cLow === tLow;
         const matchUnit = isUnitTarget && uLow === tLow;
-        if (target === 'ВСЕМ' || matchCallsign || matchUnit) {
+        if (target === 'ВСЕМ' || matchCallsign || matchUnit || isAdminAlias) {
             webpush.sendNotification(item.sub, payload, pushOptions).catch(function(err) {
                 if (err && (err.statusCode === 410 || err.statusCode === 404)) {
                     const curIdx = pushSubscriptions.indexOf(item);

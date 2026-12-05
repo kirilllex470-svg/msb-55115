@@ -3655,6 +3655,70 @@ html body.theme-sunset #messenger-modal #messages {
     justify-content: center;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
 }
+
+/* Значок входящей заявки в друзья в верхней шапке (на месте треугольника) */
+@keyframes msbFriendReqPulse {
+    0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 10px rgba(74, 222, 128, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+    }
+    50% {
+        transform: scale(1.08);
+        box-shadow: 0 0 20px rgba(74, 222, 128, 0.92), inset 0 1px 2px rgba(255, 255, 255, 0.6);
+    }
+}
+
+.msb-top-freq-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 38px;
+    padding: 0 11px;
+    margin: 0 auto;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(22, 163, 74, 0.34), rgba(6, 78, 59, 0.65)) !important;
+    border: 1.5px solid #4ade80 !important;
+    color: #dcfce7 !important;
+    cursor: pointer;
+    flex-shrink: 0;
+    animation: msbFriendReqPulse 1.6s ease-in-out infinite !important;
+    transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.msb-top-freq-btn:active {
+    transform: scale(0.92) !important;
+    filter: brightness(1.2);
+}
+
+.msb-freq-ico {
+    font-size: 19px;
+    line-height: 1;
+    filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.85));
+}
+
+.msb-freq-badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #4ade80;
+    color: #052e16;
+    font-size: 12px;
+    font-weight: 900;
+    font-family: monospace;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+.msb-clean-topbar.in-active-chat .msb-top-freq-btn {
+    margin: 0 !important;
+    padding: 0 8px !important;
+    height: 36px !important;
+}
 /* === ВЕРХНЯЯ ШАПКА: ПРОФИЛЬ В СПИСКЕ ДРУЗЕЙ / СОБЕСЕДНИК И ЗВОНКИ В ЧАТЕ === */
 #messenger-modal .chat-header {
     display: none !important;

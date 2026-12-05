@@ -680,6 +680,10 @@ function ensureCleanMessengerTopbar() {
         '<button type="button" id="msb-top-back-btn" class="msb-unified-back-btn" onclick="handleUnifiedMessengerBack()">',
         '<span class="back-arrow-icon">‹</span><span>‹</span>',
         '</button>',
+        '<button type="button" id="msb-top-freq-btn" class="msb-top-freq-btn" style="display:none;" onclick="openFriendRequestsConfirmModal()" title="Входящая заявка в друзья">',
+        '<span class="msb-freq-ico">👤</span>',
+        '<span id="msb-top-freq-count" class="msb-freq-badge">1</span>',
+        '</button>',
         '<button type="button" id="msb-top-update-btn" class="msb-top-update-btn" style="display:none;" onclick="applyPendingInterfaceUpdate()" title="Обновите интерфейс МСБ-55115">',
         '<span class="msb-upd-triangle">⚠️</span>',
         '<span id="msb-top-update-count" class="msb-upd-badge">1</span>',
@@ -694,7 +698,9 @@ function ensureCleanMessengerTopbar() {
     modal.insertBefore(topbar, modal.firstChild);
     mountChatHeaderIntoTopbar();
     if (typeof window.syncTopUpdateBadgeUI === 'function') window.syncTopUpdateBadgeUI();
+    syncTopFriendRequestsBadge();
     updateTopBackButtonVisibility();
+
 
 
 }
@@ -1702,7 +1708,93 @@ function loadFriendsAndRequests(lightweight) {
         }).catch(function() { isFetchingFriends = false; });
 }
 
+function syncTopFriendRequestsBadge() {
+    var btn = document.getElementById('msb-top-freq-btn');
+    var cntEl = document.getElementById('msb-top-freq-count');
+    var count = Array.isArray(friendRequests) ? friendRequests.length : 0;
+    if (!btn) return;
+    if (count > 0) {
+        btn.style.display = 'inline-flex';
+        if (cntEl) cntEl.textContent = String(count);
+        btn.title = 'Заявка в друзья от: ' + friendRequests.join(', ');
+    } else {
+        btn.style.display = 'none';
+    }
+}
+window.syncTopFriendRequestsBadge = syncTopFriendRequestsBadge;
+
+function openFriendRequestsConfirmModal() {
+    var list = Array.isArray(friendRequests) ? friendRequests.slice() : [];
+    if (list.length === 0) {
+        syncTopFriendRequestsBadge();
+        return;
+    }
+
+    var modal = document.getElementById('msb-freq-confirm-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'msb-freq-confirm-modal';
+        modal.className = 'custom-modal-overlay';
+        modal.style.zIndex = '242000';
+        modal.onclick = function(e) {
+            if (e.target === modal) modal.style.display = 'none';
+        };
+        document.body.appendChild(modal);
+    }
+
+    var itemsHtml = list.map(function(reqName) {
+        var safeJs = String(reqName || '').replace(/'/g, "\\'");
+        var avData = (typeof getCachedUserAvatar === 'function') ? getCachedUserAvatar(reqName, '') : '';
+        var avInner = avData
+            ? '<img src="' + avData + '" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">'
+            : escapeEdgeHtml(String(reqName || '?').substring(0, 2).toUpperCase());
+
+        return [
+            '<div style="display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:14px; background:rgba(15,23,42,0.82); border:1.5px solid rgba(74,222,128,0.45); margin-bottom:10px;">',
+            '  <div style="display:flex; align-items:center; gap:12px;">',
+            '    <div class="avatar" style="width:46px; height:46px; border-radius:50%; font-size:15px;">' + avInner + '</div>',
+            '    <div style="text-align:left; min-width:0; flex:1;">',
+            '      <div style="font-size:16px; font-weight:900; color:#f8fafc;">' + escapeEdgeHtml(reqName) + '</div>',
+            '      <div style="font-size:12.5px; color:#86efac;">Хочет добавить вас в друзья</div>',
+            '    </div>',
+            '  </div>',
+            '  <div style="display:flex; gap:8px;">',
+            '    <button type="button" class="msb-themed-btn" style="flex:1; padding:10px;" onclick="confirmFriendReqFromModal(\'' + safeJs + '\', \'accept\')">✅ Принять</button>',
+            '    <button type="button" class="msb-work-close-btn" style="flex:1; padding:10px;" onclick="confirmFriendReqFromModal(\'' + safeJs + '\', \'decline\')">❌ Отклонить</button>',
+            '  </div>',
+            '</div>'
+        ].join('');
+    }).join('');
+
+    modal.innerHTML = [
+        '<div class="login-box msb-themed-card" style="max-width:360px;">',
+        '  <h3 class="msb-themed-title">👤 Заявка в друзья</h3>',
+        '  <div style="max-height:55vh; overflow-y:auto;">' + itemsHtml + '</div>',
+        '  <button type="button" class="viewer-btn" onclick="document.getElementById(\'msb-freq-confirm-modal\').style.display=\'none\'">Закрыть</button>',
+        '</div>'
+    ].join('');
+
+    modal.style.display = 'flex';
+}
+window.openFriendRequestsConfirmModal = openFriendRequestsConfirmModal;
+
+function confirmFriendReqFromModal(fromUser, action) {
+    friendRequests = friendRequests.filter(function(r) {
+        return String(r || '').trim().toLowerCase() !== String(fromUser || '').trim().toLowerCase();
+    });
+    syncTopFriendRequestsBadge();
+    handleRequest(fromUser, action);
+    if (friendRequests.length > 0) {
+        openFriendRequestsConfirmModal();
+    } else {
+        var modal = document.getElementById('msb-freq-confirm-modal');
+        if (modal) modal.style.display = 'none';
+    }
+}
+window.confirmFriendReqFromModal = confirmFriendReqFromModal;
+
 function renderRequests() {
+    syncTopFriendRequestsBadge();
     var box = document.getElementById('requests-box');
     if (!box) return;
     var sig = friendRequests.join('|');
