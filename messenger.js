@@ -7221,6 +7221,9 @@ function activateLocalBroadcastStream(stream, me) {
   var stBar = document.getElementById('msb-sroom-status-bar');
   var btn = document.getElementById('msb-sroom-share-btn');
 
+  stream.getAudioTracks().forEach(function (t) {
+    t.enabled = !msbStreamHub.voiceMuted;
+  });
   msbStreamHub.localScreenStream = stream;
   msbStreamHub.isBroadcaster = true;
   btn.textContent = '⏹ Стоп';
@@ -7471,6 +7474,11 @@ window.toggleSroomVoiceMic = async function () {
   msbStreamHub.localVoiceStream.getAudioTracks().forEach(function (t) {
     t.enabled = !msbStreamHub.voiceMuted;
   });
+  if (msbStreamHub.localScreenStream) {
+    msbStreamHub.localScreenStream.getAudioTracks().forEach(function (t) {
+      t.enabled = !msbStreamHub.voiceMuted;
+    });
+  }
 
   if (btn) {
     if (msbStreamHub.voiceMuted) {
