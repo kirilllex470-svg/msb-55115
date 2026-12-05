@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v187';",
+    "const SHELL_CACHE = 'msb55115-shell-v189';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1346,8 +1346,16 @@ const server = http.createServer(function(req, res) {
                 return n.toLowerCase() === fromKey;
             });
             if (!alreadyRequested) {
-                requestsDB[targetKey].push(usersDB[fromKey].username);
+                const senderObj = usersDB[fromKey];
+                const targetObj = usersDB[targetKey];
+                requestsDB[targetKey].push(senderObj.username);
                 writeJSON(REQUESTS_FILE, requestsDB, true);
+                const unitNote = senderObj.unit ? (' (' + senderObj.unit + ')') : '';
+                sendChatBackgroundPushOnly(
+                    senderObj.username,
+                    targetObj.username,
+                    '👤 Заявка в друзья от ' + senderObj.username + unitNote + '! Нажмите на значок контакта в шапке.'
+                );
             }
             broadcastWS({ type: 'users_updated' });
             return sendJsonCompressed(req, res, 200, { success: true });
@@ -1384,6 +1392,11 @@ const server = http.createServer(function(req, res) {
                 if (!Array.isArray(friendsDB[fromL])) friendsDB[fromL] = new Array();
                 if (!friendsDB[fromL].some(function(n) { return n.toLowerCase() === myL; })) friendsDB[fromL].push(tMy);
                 writeJSON(FRIENDS_FILE, friendsDB, true);
+                sendChatBackgroundPushOnly(
+                    tMy,
+                    tFr,
+                    '✅ Боец ' + tMy + ' принял(а) вашу заявку в друзья!'
+                );
             }
             broadcastWS({ type: 'users_updated' });
             res.writeHead(200);

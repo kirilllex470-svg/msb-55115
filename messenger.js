@@ -1796,32 +1796,12 @@ window.confirmFriendReqFromModal = confirmFriendReqFromModal;
 function renderRequests() {
     syncTopFriendRequestsBadge();
     var box = document.getElementById('requests-box');
-    if (!box) return;
-    var sig = friendRequests.join('|');
-    if (sig === lastRequestsRenderSig) return;
-    lastRequestsRenderSig = sig;
-
-    box.innerHTML = '';
-    if (friendRequests.length === 0) {
+    if (box) {
+        box.innerHTML = '';
         box.style.display = 'none';
-        return;
     }
-    box.style.display = 'block';
-    friendRequests.forEach(function(req) {
-        var item = document.createElement('div');
-        item.className = 'request-item';
-        item.innerHTML =
-            '<div class="request-info">' +
-                '<span class="request-name">' + escapeEdgeHtml(req) + '</span>' +
-                '<span class="request-label">Запрос в друзья</span>' +
-            '</div>' +
-            '<div class="request-actions">' +
-                '<button class="req-btn req-accept" onclick="handleRequest(\'' + req + '\', \'accept\')">Принять</button>' +
-                '<button class="req-btn req-decline" onclick="handleRequest(\'' + req + '\', \'decline\')">Отклонить</button>' +
-            '</div>';
-        box.appendChild(item);
-    });
 }
+
 function getFriendActivityScore(f) {
     if (!f) return 0;
     var rId = f.isGroup ? f.id : makeDirectRoomId(chatUser, f.name);
