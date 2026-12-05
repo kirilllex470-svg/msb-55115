@@ -7010,20 +7010,21 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     if (!player) return;
     var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
     player.srcObject = stream;
-    player.muted = true;
-    player.play().catch(function () {});
+    player.muted = false;
+    player.volume = 1.0;
+    player.play().catch(function () {
+      player.muted = true;
+      player.play().catch(function () {});
+      var unmuteOnce = function () {
+        player.muted = false;
+        player.volume = 1.0;
+        document.removeEventListener('click', unmuteOnce);
+        document.removeEventListener('touchstart', unmuteOnce);
+      };
+      document.addEventListener('click', unmuteOnce, { once: true });
+      document.addEventListener('touchstart', unmuteOnce, { once: true });
+    });
     if (stBar) stBar.textContent = '🟢 Прямой WebRTC-поток от ' + broadcasterName;
-  };
-
-  pc.oniceconnectionstatechange = function () {
-    var stBar = document.getElementById('msb-sroom-status-bar');
-    if (!stBar) return;
-    if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') {
-      stBar.textContent = '🔄 Переподключение WebRTC-потока...';
-      if (msbStreamHub.currentRoom) {
-        sendMsbStreamWS({ type: 'sroom_join', roomId: msbStreamHub.currentRoom.id, user: me });
-      }
-    }
   };
 
   try {
