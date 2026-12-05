@@ -833,9 +833,11 @@ jobs:
               private SurfaceTextureHelper surfaceHelper;
               private VideoSource videoSource;
               private VideoTrack localVideoTrack;
+              private org.webrtc.audio.AudioDeviceModule adm;
               private AudioSource audioSource;
               private AudioTrack localAudioTrack;
-
+              private android.media.AudioRecord sysAudioRecord;
+              private Thread sysAudioThread;
               private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
               private final Map<String, List<IceCandidate>> pendingIce = new ConcurrentHashMap<>();
               private final List<PeerConnection.IceServer> iceServers = new ArrayList<>();
@@ -959,11 +961,10 @@ jobs:
                       PeerConnectionFactory.InitializationOptions.builder(getApplicationContext())
                           .setEnableInternalTracer(false).createInitializationOptions()
                   );
-                  org.webrtc.audio.AudioDeviceModule adm =
-                      org.webrtc.audio.JavaAudioDeviceModule.builder(getApplicationContext())
-                          .setUseHardwareAcousticEchoCanceler(true)
-                          .setUseHardwareNoiseSuppressor(true)
-                          .createAudioDeviceModule();
+                  adm = org.webrtc.audio.JavaAudioDeviceModule.builder(getApplicationContext())
+                      .setUseHardwareAcousticEchoCanceler(true)
+                      .setUseHardwareNoiseSuppressor(true)
+                      .createAudioDeviceModule();
 
                   DefaultVideoEncoderFactory enc = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
                   DefaultVideoDecoderFactory dec = new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
@@ -972,7 +973,6 @@ jobs:
                       .setVideoEncoderFactory(enc)
                       .setVideoDecoderFactory(dec)
                       .createPeerConnectionFactory();
-                  adm.release();
 
                   screenCapturer = new ScreenCapturerAndroid(permData, new MediaProjection.Callback() {
                       @Override
@@ -1003,6 +1003,54 @@ jobs:
                   audioSource = factory.createAudioSource(new MediaConstraints());
                   localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
                   localAudioTrack.setEnabled(true);
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && screenCapturer instanceof ScreenCapturerAndroid) {
+                      try {
+                          MediaProjection mp = ((ScreenCapturerAndroid) screenCapturer).getMediaProjection();
+                          if (mp != null) {
+                              android.media.AudioPlaybackCaptureConfiguration apcConfig =
+                                  new android.media.AudioPlaybackCaptureConfiguration.Builder(mp)
+                                      .addMatchingUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                      .addMatchingUsage(android.media.AudioAttributes.USAGE_GAME)
+                                      .addMatchingUsage(android.media.AudioAttributes.USAGE_UNKNOWN)
+                                      .build();
+                              int sampleRate = 48000;
+                              int minBuf = android.media.AudioRecord.getMinBufferSize(
+                                  sampleRate,
+                                  android.media.AudioFormat.CHANNEL_IN_MONO,
+                                  android.media.AudioFormat.ENCODING_PCM_16BIT
+                              );
+                              sysAudioRecord = new android.media.AudioRecord.Builder()
+                                  .setAudioFormat(new android.media.AudioFormat.Builder()
+                                      .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                      .setSampleRate(sampleRate)
+                                      .setChannelMask(android.media.AudioFormat.CHANNEL_IN_MONO)
+                                      .build())
+                                  .setBufferSizeInBytes(Math.max(minBuf * 2, 4096))
+                                  .setAudioPlaybackCaptureConfig(apcConfig)
+                                  .build();
+                              if (sysAudioRecord.getState() == android.media.AudioRecord.STATE_INITIALIZED) {
+                                  sysAudioRecord.startRecording();
+                                  final int chunkBytes = (sampleRate / 100) * 2;
+                                  sysAudioThread = new Thread(() -> {
+                                      byte[] pcm = new byte[chunkBytes];
+                                      while (isRunning && sysAudioRecord != null) {
+                                          int read = sysAudioRecord.read(pcm, 0, pcm.length);
+                                          if (read > 0 && adm != null) {
+                                              try {
+                                                  java.lang.reflect.Method m = adm.getClass().getMethod(
+                                                      "pushRecordedAudioSamples", byte[].class, int.class, int.class, int.class
+                                                  );
+                                                  m.invoke(adm, pcm, sampleRate, 1, read);
+                                              } catch (Throwable ignored) {}
+                                          }
+                                      }
+                                  }, "MsbSysAudioCap");
+                                  sysAudioThread.start();
+                              }
+                          }
+                      } catch (Throwable ignored) {}
+                  }
               }
 
               private void connectSignalingWs() {
@@ -1192,11 +1240,13 @@ jobs:
                   if (directWs != null) { try { directWs.close(1000, "stop"); } catch (Exception ignored) {} }
                   for (PeerConnection pc : peers.values()) { try { pc.close(); } catch (Exception ignored) {} }
                   peers.clear();
+                  try { if (sysAudioRecord != null) { sysAudioRecord.stop(); sysAudioRecord.release(); sysAudioRecord = null; } } catch (Exception ignored) {}
                   try { if (screenCapturer != null) { screenCapturer.stopCapture(); screenCapturer.dispose(); } } catch (Exception ignored) {}
                   try { if (videoSource != null) videoSource.dispose(); } catch (Exception ignored) {}
                   try { if (audioSource != null) audioSource.dispose(); } catch (Exception ignored) {}
                   try { if (surfaceHelper != null) surfaceHelper.dispose(); } catch (Exception ignored) {}
                   try { if (factory != null) factory.dispose(); } catch (Exception ignored) {}
+                  try { if (adm != null) { adm.release(); adm = null; } } catch (Exception ignored) {}
                   try { if (eglBase != null) eglBase.release(); } catch (Exception ignored) {}
                   if (wakeLock != null && wakeLock.isHeld()) { try { wakeLock.release(); } catch (Exception ignored) {} }
                   super.onDestroy();
