@@ -1799,15 +1799,14 @@ function setupSidebarSearchAndDotsMenu() {
         '</button>',
         '<div id="msb-bpla-dropdown" class="msb-bpla-dropdown">',
         '  <div id="msb-bpla-opt-bpla" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'bpla\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
-        '    <span>🚁</span><span>Включить дизайн БПЛА</span>',
+        '    <span>🚁</span><span>⌖HD БПЛА⌖</span>',
         '  </div>',
         '  <div id="msb-bpla-opt-default" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'default\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
-        '    <span>🎨</span><span>Откатить дизайн МСБ-55115</span>',
+        '    <span>🎨</span><span>⌖МСБ-55115⌖</span>',
         '  </div>',
         '</div>'
     ].join('');
     sContainer.insertBefore(bplaAnchor, sRow);
-
     var bplaBtn = document.getElementById('msb-bpla-toggle-pill');
     var bplaDrop = document.getElementById('msb-bpla-dropdown');
     if (bplaBtn && bplaDrop) {
