@@ -6233,18 +6233,18 @@ body.design-bpla .msb-drone-svg .drone-rotor {
 .msb-bpla-dropdown {
     display: none;
     position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    width: 245px;
-    background: rgba(5, 18, 11, 0.62) !important;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    top: calc(100% + 2px);
+    left: 2px;
+    width: auto;
+    min-width: 150px;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border: none !important;
-    border-radius: 16px;
-    padding: 6px;
+    padding: 2px 0;
     flex-direction: column;
     gap: 6px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65) !important;
+    box-shadow: none !important;
     z-index: 220;
     animation: alertPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1),
                msbGentleFloat 3.4s ease-in-out infinite;
@@ -6257,29 +6257,31 @@ body.design-bpla .msb-drone-svg .drone-rotor {
 .msb-bpla-opt {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 9px 12px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.06) !important;
+    gap: 8px;
+    padding: 4px 6px;
+    background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    color: #ecfdf5;
-    font-size: 13px;
-    font-weight: 800;
+    color: #f8fafc;
+    font-size: 13.5px;
+    font-weight: 900;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.85);
     cursor: pointer;
-    transition: background 0.15s ease, transform 0.15s ease;
+    white-space: nowrap;
+    transition: transform 0.15s ease, color 0.15s ease;
 }
 
 .msb-bpla-opt:hover {
-    background: rgba(74, 222, 128, 0.18) !important;
-    transform: translateX(3px);
+    background: transparent !important;
+    color: #86efac;
+    transform: translateX(4px);
 }
 
 .msb-bpla-opt.active {
-    background: rgba(34, 197, 94, 0.26) !important;
+    background: transparent !important;
     border: none !important;
-    color: #86efac;
-    text-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
+    color: #4ade80;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 12px rgba(74, 222, 128, 0.85);
 }
 
 #app-sidebar .search-container.has-bpla-switcher {

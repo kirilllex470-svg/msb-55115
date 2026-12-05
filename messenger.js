@@ -1808,10 +1808,10 @@ function setupSidebarSearchAndDotsMenu() {
         '      <circle class="drone-rotor" cx="5.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
         '      <circle class="drone-rotor" cx="18.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
         '    </svg>',
-        '    <span>Включить дизайн БПЛА</span>',
+        '    <span>БПЛА</span>',
         '  </div>',
         '  <div id="msb-bpla-opt-default" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'default\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
-        '    <span>🎨</span><span>Откатить дизайн МСБ-55115</span>',
+        '    <span>🛡️</span><span>МСБ-55115</span>',
         '  </div>',
         '</div>'
     ].join('');
