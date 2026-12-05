@@ -6074,17 +6074,18 @@ var msbStreamHub = {
 
 var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
+var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
 var MSB_SROOM_RTC_CFG = {
   iceCandidatePoolSize: 2,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
+  iceTransportPolicy: 'relay',
   iceServers: [
     {
       urls: 'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
       username: 'msb55115',
       credential: 'msb_pass_55115'
-    },
-    { urls: 'stun:' + ['74', '125', '250', '129'].join(SROOM_DOT) + ':19302' }
+    }
   ]
 };
 
@@ -7174,11 +7175,12 @@ window.toggleStreamRoomScreenShare = async function () {
   if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
     stBar.textContent = '⏳ Разрешите запись экрана в окне Android...';
     if (typeof window.MsbNative.setStreamRoomContext === 'function') {
-      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, API_ORIGIN);
+      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, SROOM_SELECTEL_ORIGIN);
     }
     window.MsbNative.startScreenShare();
     return;
   }
+
 
   try {
     var stream = await navigator.mediaDevices.getDisplayMedia({
