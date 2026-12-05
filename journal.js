@@ -1,8 +1,34 @@
-const MSB_SERVER_ORIGIN = localStorage.getItem('msb_server_url') || 'https://msb-55115-kirill000000007.mia0.amvera.tech';
+const AMVERA_ORIGIN = 'https://' + ['msb-55115-kirill000000007', 'mia0', 'amvera', 'tech'].join('.');
+const SELECTEL_BRIDGE_ORIGIN = 'http://' + ['130', '49', '211', '32'].join('.');
+const MSB_SERVER_ORIGIN = localStorage.getItem('msb_server_url') || AMVERA_ORIGIN;
 const IS_LOCAL_APK = Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.hostname !== 'msb-55115-kirill000000007.mia0.amvera.tech';
-const API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
+let API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
 
-
+if (IS_LOCAL_APK) {
+    (function autoProbeMsbRoute() {
+        const ctrl = new AbortController();
+        const t = setTimeout(function() { ctrl.abort(); }, 2500);
+        fetch(AMVERA_ORIGIN + '/api/ping?t=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' })
+            .then(function(r) {
+                clearTimeout(t);
+                if (r.ok && API_ORIGIN !== AMVERA_ORIGIN) {
+                    API_ORIGIN = AMVERA_ORIGIN;
+                    window.API_ORIGIN = API_ORIGIN;
+                    localStorage.setItem('msb_server_url', AMVERA_ORIGIN);
+                    if (typeof connectWS === 'function') connectWS(true);
+                }
+            })
+            .catch(function() {
+                clearTimeout(t);
+                if (API_ORIGIN !== SELECTEL_BRIDGE_ORIGIN) {
+                    API_ORIGIN = SELECTEL_BRIDGE_ORIGIN;
+                    window.API_ORIGIN = API_ORIGIN;
+                    localStorage.setItem('msb_server_url', SELECTEL_BRIDGE_ORIGIN);
+                    if (typeof connectWS === 'function') connectWS(true);
+                }
+            });
+    })();
+}
 window.API_ORIGIN = API_ORIGIN;
 window.resolveMsbMediaUrl = function(u) {
     if (!u) return '';
