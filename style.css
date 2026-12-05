@@ -6155,34 +6155,49 @@ body.theme-sunset .tg-inside-send-btn.ready-send-rec {
     z-index: 160;
 }
 
+@keyframes msbGentleFloat {
+    0%, 100% { transform: translateY(0px); }
+    50%      { transform: translateY(-3px); }
+}
+
 .msb-bpla-toggle-pill {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     height: 32px;
-    padding: 0 11px 0 8px;
+    padding: 0 6px;
     border-radius: 10px;
-    background: linear-gradient(135deg, #14532d 0%, #052e16 100%) !important;
-    border: 1.5px solid #22c55e !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
     color: #bbf7d0 !important;
-    font-size: 12px !important;
+    font-size: 12.5px !important;
     font-weight: 800 !important;
     letter-spacing: 0.4px;
     cursor: pointer;
-    box-shadow: 0 3px 12px rgba(22, 163, 74, 0.4), inset 0 1px 1px rgba(187, 247, 208, 0.3);
-    transition: transform 0.15s ease, box-shadow 0.2s ease;
+    animation: msbGentleFloat 3s ease-in-out infinite;
+    transition: transform 0.15s ease, filter 0.2s ease;
     user-select: none;
 }
 
 .msb-bpla-toggle-pill:active {
-    transform: scale(0.95);
+    transform: scale(0.93);
 }
 
 .msb-bpla-toggle-pill.is-bpla-active {
-    background: linear-gradient(135deg, #16a34a 0%, #064e3b 100%) !important;
-    border-color: #86efac !important;
-    color: #ffffff !important;
-    animation: bplaPulseGlow 2.4s ease-in-out infinite;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #4ade80 !important;
+    text-shadow: 0 0 10px rgba(74, 222, 128, 0.75);
+}
+
+.msb-rifle-svg {
+    width: 30px;
+    height: 18px;
+    flex-shrink: 0;
+    color: #4ade80;
+    filter: drop-shadow(0 2px 6px rgba(74, 222, 128, 0.65));
 }
 
 .msb-drone-svg {
@@ -6190,7 +6205,13 @@ body.theme-sunset .tg-inside-send-btn.ready-send-rec {
     height: 20px;
     flex-shrink: 0;
     color: #4ade80;
-    filter: drop-shadow(0 0 4px rgba(74, 222, 128, 0.8));
+    filter: drop-shadow(0 0 5px rgba(74, 222, 128, 0.8));
+}
+
+body.design-bpla .msb-drone-svg .drone-rotor {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bplaPropSpin 0.35s linear infinite;
 }
 
 .msb-bpla-toggle-pill.is-bpla-active .drone-rotor {
@@ -6212,18 +6233,21 @@ body.theme-sunset .tg-inside-send-btn.ready-send-rec {
 .msb-bpla-dropdown {
     display: none;
     position: absolute;
-    top: calc(100% + 5px);
+    top: calc(100% + 4px);
     left: 0;
     width: 245px;
-    background: rgba(5, 18, 11, 0.97);
-    border: 1.5px solid #22c55e;
-    border-radius: 14px;
+    background: rgba(5, 18, 11, 0.62) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: none !important;
+    border-radius: 16px;
     padding: 6px;
     flex-direction: column;
-    gap: 5px;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.9), 0 0 22px rgba(34, 197, 94, 0.35);
+    gap: 6px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65) !important;
     z-index: 220;
-    animation: alertPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: alertPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+               msbGentleFloat 3.4s ease-in-out infinite;
 }
 
 .msb-bpla-dropdown.open {
@@ -6233,28 +6257,29 @@ body.theme-sunset .tg-inside-send-btn.ready-send-rec {
 .msb-bpla-opt {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 9px 11px;
-    border-radius: 10px;
-    background: rgba(15, 38, 24, 0.78);
-    border: 1px solid rgba(74, 222, 128, 0.25);
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: none !important;
+    box-shadow: none !important;
     color: #ecfdf5;
     font-size: 13px;
     font-weight: 800;
     cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .msb-bpla-opt:hover {
-    background: rgba(22, 163, 74, 0.32);
-    border-color: #4ade80;
-    transform: translateX(2px);
+    background: rgba(74, 222, 128, 0.18) !important;
+    transform: translateX(3px);
 }
 
 .msb-bpla-opt.active {
-    background: linear-gradient(135deg, rgba(22, 163, 74, 0.55), rgba(6, 46, 26, 0.85));
-    border-color: #86efac;
-    color: #ffffff;
+    background: rgba(34, 197, 94, 0.26) !important;
+    border: none !important;
+    color: #86efac;
+    text-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
 }
 
 #app-sidebar .search-container.has-bpla-switcher {

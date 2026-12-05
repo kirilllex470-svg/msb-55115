@@ -1784,28 +1784,38 @@ function setupSidebarSearchAndDotsMenu() {
     var bplaAnchor = document.createElement('div');
     bplaAnchor.className = 'msb-bpla-mode-anchor';
     bplaAnchor.innerHTML = [
-        '<button type="button" id="msb-bpla-toggle-pill" class="msb-bpla-toggle-pill" title="Переключить дизайн мессенджера на БПЛА">',
-        '  <svg class="msb-drone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">',
-        '    <line x1="6" y1="6" x2="18" y2="18" />',
-        '    <line x1="18" y1="6" x2="6" y2="18" />',
-        '    <rect x="9.5" y="9.5" width="5" height="5" rx="1.2" fill="currentColor" />',
-        '    <circle class="drone-rotor" cx="5.5" cy="5.5" r="3.2" stroke-dasharray="3 2" />',
-        '    <circle class="drone-rotor" cx="18.5" cy="5.5" r="3.2" stroke-dasharray="3 2" />',
-        '    <circle class="drone-rotor" cx="5.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
-        '    <circle class="drone-rotor" cx="18.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
+        '<button type="button" id="msb-bpla-toggle-pill" class="msb-bpla-toggle-pill" title="Выбор стиля интерфейса">',
+        '  <svg class="msb-rifle-svg" viewBox="0 0 36 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">',
+        '    <path d="M2 12 L7 10 L11 10 L11 13 L6 14 L2 15 Z" fill="currentColor" />',
+        '    <rect x="11" y="9" width="12" height="3.2" rx="0.8" fill="currentColor" />',
+        '    <line x1="23" y1="10" x2="34" y2="10" stroke-width="2" />',
+        '    <line x1="25" y1="8.2" x2="31" y2="8.2" stroke-width="1.3" />',
+        '    <line x1="32.5" y1="7.5" x2="32.5" y2="10" stroke-width="1.5" />',
+        '    <path d="M17.5 12.2 L19.2 17.5 L16.8 18 L15.2 12.2 Z" fill="currentColor" />',
+        '    <path d="M12.2 12.2 L11.5 16 L13.3 16 L13.8 12.2 Z" fill="currentColor" />',
         '  </svg>',
         '  <span id="msb-bpla-pill-label"></span>',
         '  <span class="msb-bpla-arrow">▾</span>',
         '</button>',
         '<div id="msb-bpla-dropdown" class="msb-bpla-dropdown">',
         '  <div id="msb-bpla-opt-bpla" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'bpla\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
-        '    <span>🚁</span><span>⌖HD БПЛА⌖</span>',
+        '    <svg class="msb-drone-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">',
+        '      <line x1="6" y1="6" x2="18" y2="18" />',
+        '      <line x1="18" y1="6" x2="6" y2="18" />',
+        '      <rect x="9.5" y="9.5" width="5" height="5" rx="1.2" fill="currentColor" />',
+        '      <circle class="drone-rotor" cx="5.5" cy="5.5" r="3.2" stroke-dasharray="3 2" />',
+        '      <circle class="drone-rotor" cx="18.5" cy="5.5" r="3.2" stroke-dasharray="3 2" />',
+        '      <circle class="drone-rotor" cx="5.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
+        '      <circle class="drone-rotor" cx="18.5" cy="18.5" r="3.2" stroke-dasharray="3 2" />',
+        '    </svg>',
+        '    <span>Включить дизайн БПЛА</span>',
         '  </div>',
         '  <div id="msb-bpla-opt-default" class="msb-bpla-opt" onclick="applyMsbMessengerDesignMode(\'default\'); document.getElementById(\'msb-bpla-dropdown\').classList.remove(\'open\'); document.getElementById(\'msb-bpla-toggle-pill\').classList.remove(\'open\');">',
-        '    <span>🎨</span><span>⌖МСБ-55115⌖</span>',
+        '    <span>🎨</span><span>Откатить дизайн МСБ-55115</span>',
         '  </div>',
         '</div>'
     ].join('');
+
     sContainer.insertBefore(bplaAnchor, sRow);
     var bplaBtn = document.getElementById('msb-bpla-toggle-pill');
     var bplaDrop = document.getElementById('msb-bpla-dropdown');
