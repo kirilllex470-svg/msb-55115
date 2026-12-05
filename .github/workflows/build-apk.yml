@@ -942,30 +942,28 @@ jobs:
               }
 
               private void initIceServers() {
-                  iceServers = new ArrayList<>();
-                  iceServers.add(PeerConnection.IceServer.builder("turn:130.49.211.32:443?transport=tcp")
+                  iceServers.clear();
+                  iceServers.add(PeerConnection.IceServer.builder(
+                      Arrays.asList(
+                          "turn:130.49.211.32:443?transport=udp",
+                          "turn:130.49.211.32:443?transport=tcp"
+                      ))
                       .setUsername("msb55115")
                       .setPassword("msb_pass_55115")
                       .createIceServer());
                   iceServers.add(PeerConnection.IceServer.builder("stun:74.125.250.129:19302").createIceServer());
               }
-
               private void initWebRtcScreenTrack(Intent permData) {
                   eglBase = EglBase.create();
                   PeerConnectionFactory.initialize(
                       PeerConnectionFactory.InitializationOptions.builder(getApplicationContext())
                           .setEnableInternalTracer(false).createInitializationOptions()
                   );
-                  org.webrtc.audio.JavaAudioDeviceModule.Builder admBuilder =
+                  org.webrtc.audio.AudioDeviceModule adm =
                       org.webrtc.audio.JavaAudioDeviceModule.builder(getApplicationContext())
                           .setUseHardwareAcousticEchoCanceler(true)
-                          .setUseHardwareNoiseSuppressor(true);
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                      try {
-                          admBuilder.setMediaProjectionPermissionResultData(permData);
-                      } catch (Throwable ignored) {}
-                  }
-                  org.webrtc.audio.AudioDeviceModule adm = admBuilder.createAudioDeviceModule();
+                          .setUseHardwareNoiseSuppressor(true)
+                          .createAudioDeviceModule();
 
                   DefaultVideoEncoderFactory enc = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
                   DefaultVideoDecoderFactory dec = new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
