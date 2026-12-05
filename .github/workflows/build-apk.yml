@@ -177,9 +177,9 @@ jobs:
               "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "VIBRATE",
               "WAKE_LOCK", "REQUEST_INSTALL_PACKAGES", "USE_FULL_SCREEN_INTENT",
               "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION",
+              "FOREGROUND_SERVICE_MICROPHONE",
               "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
           ]
-
           tag = "<uses-permission android:name=\"android.permission.{}\" />"
           perms = "\n    ".join([tag.format(n) for n in names])
           old_p = tag.format("INTERNET")
@@ -223,7 +223,7 @@ jobs:
               "        <service android:name=\".MsbScreenShareService\"",
               "            android:enabled=\"true\"",
               "            android:exported=\"false\"",
-              "            android:foregroundServiceType=\"mediaProjection\" />",
+              "            android:foregroundServiceType=\"mediaProjection|microphone\" />",
               "    </application>"
           ])
           queries_xml = "\n".join([
@@ -1169,7 +1169,14 @@ jobs:
                       .setContentTitle("🎥 Адаптивный WebRTC-стрим")
                       .setContentText("МСБ-55115 • Автоподстройка под скорость сети")
                       .setOngoing(true).build();
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      int fgsTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+                      if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+                              == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                          fgsTypes |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                      }
+                      startForeground(NOTIF_ID, notif, fgsTypes);
+                  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                       startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
                   } else {
                       startForeground(NOTIF_ID, notif);
