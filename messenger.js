@@ -6076,19 +6076,22 @@ var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
 var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
 var MSB_SROOM_RTC_CFG = {
-  iceCandidatePoolSize: 2,
+  iceCandidatePoolSize: 4,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
-  iceTransportPolicy: 'relay',
+  iceTransportPolicy: 'all',
   iceServers: [
     {
-      urls: 'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
+      urls: [
+        'turn:' + SROOM_TURN_IP + ':443?transport=udp',
+        'turn:' + SROOM_TURN_IP + ':443?transport=tcp'
+      ],
       username: 'msb55115',
       credential: 'msb_pass_55115'
-    }
+    },
+    { urls: 'stun:' + ['74', '125', '250', '129'].join(SROOM_DOT) + ':19302' }
   ]
 };
-
 function msbEnsureStreamStyles() {
   var old = document.getElementById('msb-sroom-injected-css');
   if (old) old.remove();

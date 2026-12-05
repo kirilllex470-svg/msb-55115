@@ -3154,7 +3154,10 @@ var MSB_RTC_CFG = {
     iceTransportPolicy: 'all',
     iceServers: [
         {
-            urls: 'turn:' + MSB_TURN_IP + ':443?transport=tcp',
+            urls: [
+                'turn:' + MSB_TURN_IP + ':443?transport=udp',
+                'turn:' + MSB_TURN_IP + ':443?transport=tcp'
+            ],
             username: 'msb55115',
             credential: 'msb_pass_55115'
         },
