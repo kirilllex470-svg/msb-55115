@@ -6073,14 +6073,18 @@ var msbStreamHub = {
 };
 
 var SROOM_DOT = String.fromCharCode(46);
+var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
 var MSB_SROOM_RTC_CFG = {
-  iceCandidatePoolSize: 4,
+  iceCandidatePoolSize: 2,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
   iceServers: [
-    { urls: 'stun:' + ['74', '125', '250', '129'].join(SROOM_DOT) + ':19302' },
-    { urls: 'stun:' + ['162', '159', '207', '0'].join(SROOM_DOT) + ':3478' },
-    { urls: 'stun:' + ['stun', 'l', 'google', 'com'].join(SROOM_DOT) + ':19302' }
+    {
+      urls: 'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
+      username: 'msb55115',
+      credential: 'msb_pass_55115'
+    },
+    { urls: 'stun:' + ['74', '125', '250', '129'].join(SROOM_DOT) + ':19302' }
   ]
 };
 

@@ -3120,16 +3120,22 @@ var msbCall = {
 };
 
 var DOT = String.fromCharCode(46);
+var MSB_TURN_IP = ['130', '49', '211', '32'].join(DOT);
 var MSB_RTC_CFG = {
-    iceCandidatePoolSize: 4,
+    iceCandidatePoolSize: 2,
     bundlePolicy: 'max-bundle',
     rtcpMuxPolicy: 'require',
+    iceTransportPolicy: 'all',
     iceServers: [
-        { urls: 'stun:' + ['74', '125', '250', '129'].join(DOT) + ':19302' },
-        { urls: 'stun:' + ['162', '159', '207', '0'].join(DOT) + ':3478' },
-        { urls: 'stun:' + ['stun', 'l', 'google', 'com'].join(DOT) + ':19302' }
+        {
+            urls: 'turn:' + MSB_TURN_IP + ':443?transport=tcp',
+            username: 'msb55115',
+            credential: 'msb_pass_55115'
+        },
+        { urls: 'stun:' + ['74', '125', '250', '129'].join(DOT) + ':19302' }
     ]
 };
+
 function getMsbCallerName() {
     var name = '';
     if (typeof getActiveChatIdentity === 'function') name = getActiveChatIdentity();
