@@ -7009,22 +7009,29 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (!player) return;
     var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
-    player.srcObject = stream;
-    player.muted = false;
-    player.volume = 1.0;
-    player.play().catch(function () {
-      player.muted = true;
-      player.play().catch(function () {});
-      var unmuteOnce = function () {
-        player.muted = false;
-        player.volume = 1.0;
-        document.removeEventListener('click', unmuteOnce);
-        document.removeEventListener('touchstart', unmuteOnce);
-      };
-      document.addEventListener('click', unmuteOnce, { once: true });
-      document.addEventListener('touchstart', unmuteOnce, { once: true });
-    });
-    if (stBar) stBar.textContent = '🟢 Прямой WebRTC-поток от ' + broadcasterName;
+    if (ev.track && ev.track.kind === 'audio') {
+      var audEl = document.getElementById('msb-sroom-remote-audio');
+      if (!audEl) {
+        audEl = document.createElement('audio');
+        audEl.id = 'msb-sroom-remote-audio';
+        audEl.autoplay = true;
+        audEl.setAttribute('playsinline', '');
+        document.body.appendChild(audEl);
+      }
+      audEl.srcObject = stream;
+      audEl.muted = false;
+      audEl.volume = 1.0;
+      audEl.play().catch(function () {});
+    } else {
+      player.srcObject = stream;
+      player.muted = false;
+      player.volume = 1.0;
+      player.play().catch(function () {
+        player.muted = true;
+        player.play().catch(function () {});
+      });
+    }
+    if (stBar) stBar.textContent = '🟢 Прямой WebRTC-поток со звуком от ' + broadcasterName;
   };
 
   try {
@@ -7323,6 +7330,8 @@ window.handleMsbStreamRoomWS = async function (msg) {
       if (msbStreamHub.viewerPc) { try { msbStreamHub.viewerPc.close(); } catch (e) {} msbStreamHub.viewerPc = null; }
       var player = document.getElementById('msb-sroom-player');
       if (player) player.srcObject = null;
+      var remAud = document.getElementById('msb-sroom-remote-audio');
+      if (remAud) { try { remAud.pause(); remAud.srcObject = null; remAud.remove(); } catch (e) {} }
       var fastCvs = document.getElementById('msb-sroom-fast-canvas');
       if (fastCvs) fastCvs.remove();
       var stBar = document.getElementById('msb-sroom-status-bar');
