@@ -6069,7 +6069,10 @@ var msbStreamHub = {
   viewerIceQueue: [],
   broadcasterName: '',
   nativeBridgeCanvas: null,
-  nativeBridgeCtx: null
+  nativeBridgeCtx: null,
+  localVoiceStream: null,
+  voiceMuted: true,
+  voicePeers: {}
 };
 
 var SROOM_DOT = String.fromCharCode(46);
@@ -6433,6 +6436,7 @@ function ensureMsbStreamRoomModal() {
     '    </div>',
     '    <div id="msb-sroom-toast-box" class="msb-sroom-toast-box"></div>',
     '    <div class="msb-sroom-ctrl-overlay">',
+    '      <button type="button" id="msb-sroom-mic-btn" class="msb-sroom-ov-btn" style="border-color:#94a3b8;" onclick="toggleSroomVoiceMic()">🔇 Микрофон</button>',
     '      <button type="button" id="msb-sroom-rec-start-btn" class="msb-sroom-ov-btn" style="border-color:#ef4444; background:rgba(153,27,27,0.9)!important;" onclick="toggleSroomScreenRecording()">⏺ Запись</button>',
     '      <button type="button" id="msb-sroom-rec-pause-btn" class="msb-sroom-ov-btn" style="display:none; border-color:#f59e0b; background:rgba(146,64,14,0.92)!important;" onclick="toggleSroomScreenRecPause()">⏸ Пауза</button>',
     '      <button type="button" id="msb-sroom-zoom-btn" class="msb-sroom-ov-btn" style="border-color:#22c55e;" onclick="cycleMsbStreamZoom()">🔍 Масштаб: Авто</button>',
@@ -7103,6 +7107,13 @@ window.leaveMsbStreamRoom = function () {
   try { releaseStreamWakeLock(); } catch (e) {}
   try { stopStreamRoomScreenShare(true); } catch (e) {}
   try { closeAllStreamRtcPeers(); } catch (e) {}
+  try { closeAllVoicePeers(); } catch (e) {} // [НОВЫЙ КОД] Отключаем микрофон и закрываем все аудио-соединения
+  var micBtn = document.getElementById('msb-sroom-mic-btn'); // [НОВЫЙ КОД] Сбрасываем кнопку микрофона в исходное состояние
+  if (micBtn) {
+    micBtn.textContent = '🔇 Микрофон';
+    micBtn.style.borderColor = '#94a3b8';
+    micBtn.style.background = 'rgba(15, 23, 42, 0.88)';
+  }
   if (rId && me) {
     sendMsbStreamWS({ type: 'sroom_leave', roomId: rId, user: me });
   }
@@ -7114,6 +7125,7 @@ window.leaveMsbStreamRoom = function () {
   var m = document.getElementById('msb-sroom-active-modal');
   if (m) m.style.display = 'none';
 };
+
 function updateStreamRoomViewersUI(participants, broadcaster) {
   if (Array.isArray(participants)) {
     msbStreamHub.participants = participants.slice();
@@ -7312,6 +7324,17 @@ window.handleMsbStreamRoomWS = async function (msg) {
   }
   if (msg.type === 'sroom_State' || msg.type === 'sroom_broadcaster_started') {
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
+
+    // [НОВЫЙ КОД] Если у нас включён микрофон — подключаем голос к новым участникам комнаты:
+    if (msbStreamHub.localVoiceStream && Array.isArray(msg.participants)) {
+      msg.participants.forEach(function (p) {
+        var pk = String(p).trim().toLowerCase();
+        if (pk && pk !== meLow && !msbStreamHub.voicePeers[pk]) {
+          createVoicePeerConnection(p, true);
+        }
+      });
+    }
+
     if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
       msg.participants.forEach(function (p) {
         var pk = String(p).trim().toLowerCase();
@@ -7325,6 +7348,41 @@ window.handleMsbStreamRoomWS = async function (msg) {
     }
     return;
   }
+
+  // [НОВЫЙ КОД] Приём и установка голосового соединения от любого участника:
+  if (msg.type === 'sroom_voice_sig' && msg.from) {
+    var vFromLow = String(msg.from).trim().toLowerCase();
+    var vEntry = msbStreamHub.voicePeers[vFromLow];
+    if (msg.sdp) {
+      if (msg.sdp.type === 'offer') {
+        var vPc = createVoicePeerConnection(msg.from, false);
+        await vPc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        var vAns = await vPc.createAnswer();
+        await vPc.setLocalDescription(vAns);
+        sendMsbStreamWS({
+          type: 'sroom_voice_sig',
+          roomId: msbStreamHub.currentRoom.id,
+          from: me,
+          to: msg.from,
+          sdp: vPc.localDescription
+        });
+      } else if (msg.sdp.type === 'answer' && vEntry && vEntry.pc) {
+        await vEntry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        while (vEntry.iceQueue.length > 0) {
+          var vCand = vEntry.iceQueue.shift();
+          try { await vEntry.pc.addIceCandidate(new RTCIceCandidate(vCand)); } catch (e) {}
+        }
+      }
+    } else if (msg.candidate && vEntry && vEntry.pc) {
+      if (vEntry.pc.remoteDescription && vEntry.pc.remoteDescription.type) {
+        try { await vEntry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
+      } else {
+        vEntry.iceQueue.push(msg.candidate);
+      }
+    }
+    return;
+  }
+
   if (msg.type === 'sroom_broadcast_stopped') {
     if (!msbStreamHub.isBroadcaster) {
       if (msbStreamHub.viewerPc) { try { msbStreamHub.viewerPc.close(); } catch (e) {} msbStreamHub.viewerPc = null; }
@@ -7374,6 +7432,136 @@ window.handleMsbStreamRoomWS = async function (msg) {
   }
 };
 
+// [НОВЫЙ КОД] Управление микрофоном и общим голосовым каналом в комнате стрима:
+window.toggleSroomVoiceMic = async function () {
+  var btn = document.getElementById('msb-sroom-mic-btn');
+  var me = getActiveChatIdentity();
+  if (!msbStreamHub.currentRoom || !me) return;
+
+  if (!msbStreamHub.localVoiceStream) {
+    try {
+      msbStreamHub.localVoiceStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        },
+        video: false
+      });
+      msbStreamHub.voiceMuted = false;
+
+      if (btn) {
+        btn.textContent = '🎙️ Микрофон';
+        btn.style.borderColor = '#22c55e';
+        btn.style.background = 'rgba(22, 101, 52, 0.9)';
+      }
+      var meLow = me.toLowerCase();
+      (msbStreamHub.participants || []).forEach(function (p) {
+        if (String(p).trim().toLowerCase() !== meLow) {
+          createVoicePeerConnection(p, true);
+        }
+      });
+    } catch (e) {
+      alert('❌ Нет доступа к микрофону!');
+    }
+    return;
+  }
+
+  msbStreamHub.voiceMuted = !msbStreamHub.voiceMuted;
+  msbStreamHub.localVoiceStream.getAudioTracks().forEach(function (t) {
+    t.enabled = !msbStreamHub.voiceMuted;
+  });
+
+  if (btn) {
+    if (msbStreamHub.voiceMuted) {
+      btn.textContent = '🔇 Микрофон';
+      btn.style.borderColor = '#94a3b8';
+      btn.style.background = 'rgba(15, 23, 42, 0.88)';
+    } else {
+      btn.textContent = '🎙️ Микрофон';
+      btn.style.borderColor = '#22c55e';
+      btn.style.background = 'rgba(22, 101, 52, 0.9)';
+    }
+  }
+};
+
+function createVoicePeerConnection(peerName, isInitiator) {
+  var me = getActiveChatIdentity();
+  var pKey = String(peerName || '').trim().toLowerCase();
+  if (!pKey || !me || pKey === me.toLowerCase() || !msbStreamHub.currentRoom) return;
+
+  if (msbStreamHub.voicePeers[pKey]) {
+    try { msbStreamHub.voicePeers[pKey].pc.close(); } catch (e) {}
+  }
+
+  var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
+  msbStreamHub.voicePeers[pKey] = { pc: pc, iceQueue: [] };
+
+  if (msbStreamHub.localVoiceStream) {
+    msbStreamHub.localVoiceStream.getTracks().forEach(function (track) {
+      pc.addTrack(track, msbStreamHub.localVoiceStream);
+    });
+  }
+
+  pc.onicecandidate = function (ev) {
+    if (ev.candidate && msbStreamHub.currentRoom) {
+      sendMsbStreamWS({
+        type: 'sroom_voice_sig',
+        roomId: msbStreamHub.currentRoom.id,
+        from: me,
+        to: peerName,
+        candidate: ev.candidate
+      });
+    }
+  };
+
+  pc.ontrack = function (ev) {
+    var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+    var audId = 'msb-sroom-voice-aud-' + pKey.replace(/[^a-z0-9а-яё]/gi, '_');
+    var audEl = document.getElementById(audId);
+    if (!audEl) {
+      audEl = document.createElement('audio');
+      audEl.id = audId;
+      audEl.autoplay = true;
+      audEl.setAttribute('playsinline', '');
+      document.body.appendChild(audEl);
+    }
+    audEl.srcObject = stream;
+    audEl.muted = false;
+    audEl.play().catch(function () {});
+  };
+
+  if (isInitiator) {
+    pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false })
+      .then(function (offer) { return pc.setLocalDescription(offer); })
+      .then(function () {
+        sendMsbStreamWS({
+          type: 'sroom_voice_sig',
+          roomId: msbStreamHub.currentRoom.id,
+          from: me,
+          to: peerName,
+          sdp: pc.localDescription
+        });
+      })
+      .catch(function () {});
+  }
+  return pc;
+}
+
+function closeAllVoicePeers() {
+  Object.keys(msbStreamHub.voicePeers).forEach(function (k) {
+    try { if (msbStreamHub.voicePeers[k].pc) msbStreamHub.voicePeers[k].pc.close(); } catch (e) {}
+  });
+  msbStreamHub.voicePeers = {};
+  if (msbStreamHub.localVoiceStream) {
+    msbStreamHub.localVoiceStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+    msbStreamHub.localVoiceStream = null;
+  }
+  msbStreamHub.voiceMuted = true;
+  document.querySelectorAll('[id^="msb-sroom-voice-aud-"]').forEach(function (el) { el.remove(); });
+}
+// [КОНЕЦ НОВОГО КОДА]
+
 window.onNativeScreenShareReady = function (granted) {
   var stBar = document.getElementById('msb-sroom-status-bar');
   var btn = document.getElementById('msb-sroom-share-btn');
@@ -7388,3 +7576,4 @@ window.onNativeScreenShareReady = function (granted) {
 };
 
 msbEnsureStreamStyles();
+

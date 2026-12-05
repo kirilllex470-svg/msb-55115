@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v201';",
+    "const SHELL_CACHE = 'msb55115-shell-v203';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -3015,23 +3015,23 @@ wss.on('connection', function(ws) {
                     return;
                 }
 
-                if (msg.type === 'sroom_webrtc_sig' && msg.to) {
-                    const targetLow = String(msg.to).trim().toLowerCase();
-                    const pkt = JSON.stringify({
-                        type: 'sroom_webrtc_sig',
-                        roomId: r.id,
-                        from: uClean,
-                        to: msg.to,
-                        sdp: msg.sdp || null,
-                        candidate: msg.candidate || null
-                    });
-                    wss.clients.forEach(function(cl) {
-                        if (cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
-                            try { cl.send(pkt); } catch (e) {}
-                        }
-                    });
-                    return;
-                }
+if ((msg.type === 'sroom_webrtc_sig' || msg.type === 'sroom_voice_sig') && msg.to) {
+    const targetLow = String(msg.to).trim().toLowerCase();
+    const pkt = JSON.stringify({
+        type: msg.type,
+        roomId: r.id,
+        from: uClean,
+        to: msg.to,
+        sdp: msg.sdp || null,
+        candidate: msg.candidate || null
+    });
+    wss.clients.forEach(function(cl) {
+        if (cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
+            try { cl.send(pkt); } catch (e) {}
+        }
+    });
+    return;
+}
 
                 if (msg.type === 'sroom_chat_send' && msg.text) {
                     const chatMsg = {
