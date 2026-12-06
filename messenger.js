@@ -7017,7 +7017,22 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
   msbStreamHub.viewerPc = pc;
 
+  pc.oniceconnectionstatechange = function () {
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    if (!stBar) return;
+    var st = pc.iceConnectionState;
+    if (st === 'checking') stBar.textContent = '🔄 Пробиваем канал (TURN 130.49.211.32)...';
+    else if (st === 'connected' || st === 'completed') stBar.textContent = '🟢 Канал WebRTC установлен, ждём кадры...';
+    else if (st === 'failed' || st === 'disconnected') {
+      stBar.textContent = '⚠️ Обрыв WebRTC (' + st + '), переподключение...';
+      if (msbStreamHub.currentRoom) {
+        sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
+      }
+    }
+  };
+
   pc.onicecandidate = function (ev) {
+
     if (ev.candidate && msbStreamHub.currentRoom) {
       sendMsbStreamWS({
         type: 'sroom_webrtc_sig',
@@ -7230,7 +7245,7 @@ window.toggleStreamRoomScreenShare = async function () {
       msbStreamHub.localVoiceStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
       msbStreamHub.localVoiceStream = null;
     }
-    var activeOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0) ? window.API_ORIGIN : SROOM_SELECTEL_ORIGIN;
+      var activeOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0) ? window.API_ORIGIN : location.origin;
     if (typeof window.MsbNative.setStreamRoomContext === 'function') {
       window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, activeOrigin);
     }
