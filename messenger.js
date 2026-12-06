@@ -7004,8 +7004,15 @@ async function createBroadcasterOfferForViewer(viewerName) {
 async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   if (!msbStreamHub.currentRoom) return;
   var me = getActiveChatIdentity();
-  if (msbStreamHub.viewerPc) {
-    try { msbStreamHub.viewerPc.close(); } catch (e) {}
+  var oldPc = msbStreamHub.viewerPc;
+  if (oldPc && (oldPc.iceConnectionState === 'connected' || oldPc.iceConnectionState === 'completed')) {
+    var plCheck = document.getElementById('msb-sroom-player');
+    if (plCheck && plCheck.srcObject && plCheck.srcObject.getVideoTracks().length > 0 && !plCheck.paused) {
+      return;
+    }
+  }
+  if (oldPc) {
+    try { oldPc.close(); } catch (e) {}
   }
   msbStreamHub.broadcasterName = broadcasterName;
 
@@ -7064,7 +7071,9 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       player.style.opacity = '1';
       player.style.visibility = 'visible';
       player.autoplay = true;
-      player.srcObject = stream;
+      if (player.srcObject !== stream) {
+        player.srcObject = stream;
+      }
       player.setAttribute('playsinline', '');
       player.playsInline = true;
       player.muted = true;
@@ -7422,8 +7431,13 @@ window.handleMsbStreamRoomWS = async function (msg) {
         }
       });
     } else if (!msbStreamHub.isBroadcaster && msg.type === 'sroom_broadcaster_started' && msbStreamHub.currentRoom) {
-      sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
+      var vpcNow = msbStreamHub.viewerPc;
+      var alreadyAlive = vpcNow && (vpcNow.iceConnectionState === 'checking' || vpcNow.iceConnectionState === 'connected' || vpcNow.iceConnectionState === 'completed');
+      if (!alreadyAlive) {
+        sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
+      }
     }
+
     return;
   }
 
