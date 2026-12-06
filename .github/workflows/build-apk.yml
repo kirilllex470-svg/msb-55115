@@ -1085,7 +1085,15 @@ jobs:
                       } else if ("sroom_viewer_ready".equals(type)) {
                           String v = msg.optString("viewer");
                           if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
-                              createOfferForViewer(v);
+                              PeerConnection ex = peers.get(v.toLowerCase());
+                              boolean isWorking = (ex != null) && (
+                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CONNECTED ||
+                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.COMPLETED ||
+                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CHECKING
+                              );
+                              if (!isWorking) {
+                                  createOfferForViewer(v);
+                              }
                           }
                       } else if ("sroom_webrtc_sig".equals(type)) {
                           String key = msg.optString("from").toLowerCase();
