@@ -7004,25 +7004,20 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   if (!msbStreamHub.currentRoom) return;
   var me = getActiveChatIdentity();
   var nowTs = Date.now();
-  if (msbStreamHub._lastOfferTs && (nowTs - msbStreamHub._lastOfferTs) < 8000) {
-    var plCheck = document.getElementById('msb-sroom-player');
-    if (plCheck && plCheck.srcObject && plCheck.srcObject.getVideoTracks().length > 0) {
+  var oldPc = msbStreamHub.viewerPc;
+
+  // Не рвём соединение, если оно уже устанавливается или установлено менее 10 сек назад
+  if (oldPc && msbStreamHub._lastOfferTs && (nowTs - msbStreamHub._lastOfferTs) < 10000) {
+    if (oldPc.iceConnectionState !== 'failed' && oldPc.iceConnectionState !== 'closed') {
       return;
     }
   }
   msbStreamHub._lastOfferTs = nowTs;
 
-  var oldPc = msbStreamHub.viewerPc;
-  if (oldPc && (oldPc.iceConnectionState === 'connected' || oldPc.iceConnectionState === 'completed' || oldPc.iceConnectionState === 'checking')) {
-    var plCheck2 = document.getElementById('msb-sroom-player');
-    if (plCheck2 && plCheck2.srcObject && plCheck2.srcObject.getVideoTracks().length > 0) {
-      return;
-    }
-  }
-
   if (oldPc) {
     try { oldPc.close(); } catch (e) {}
   }
+
   msbStreamHub.broadcasterName = broadcasterName;
 
   var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
@@ -7059,38 +7054,48 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     }
   };
 
-  var remoteCombinedStream = new MediaStream();
+  var remoteVideoStream = new MediaStream();
+  var remoteAudioStream = new MediaStream();
   pc.ontrack = function (ev) {
     var player = document.getElementById('msb-sroom-player');
     var stBar = document.getElementById('msb-sroom-status-bar');
-    if (!player) return;
+    if (!player || !ev.track) return;
 
-    if (ev.track) {
-      remoteCombinedStream.addTrack(ev.track);
-    }
-
-    if (ev.track && ev.track.kind === 'video') {
+    if (ev.track.kind === 'audio') {
+      remoteAudioStream.addTrack(ev.track);
+      var audEl = document.getElementById('msb-sroom-remote-audio');
+      if (!audEl) {
+        audEl = document.createElement('audio');
+        audEl.id = 'msb-sroom-remote-audio';
+        audEl.autoplay = true;
+        audEl.setAttribute('playsinline', '');
+        document.body.appendChild(audEl);
+      }
+      audEl.srcObject = remoteAudioStream;
+      audEl.muted = false;
+      audEl.volume = 1.0;
+      audEl.play().catch(function () {});
+    } else if (ev.track.kind === 'video') {
+      remoteVideoStream.addTrack(ev.track);
       var fastCvs = document.getElementById('msb-sroom-fast-canvas');
       if (fastCvs) fastCvs.remove();
       player.style.display = 'block';
       player.style.opacity = '1';
       player.style.visibility = 'visible';
       player.setAttribute('playsinline', '');
+      player.setAttribute('autoplay', '');
       player.playsInline = true;
       player.muted = true;
-
-      if (player.srcObject !== remoteCombinedStream) {
-        player.srcObject = remoteCombinedStream;
-      }
-      player.play().then(function () {
-        setTimeout(function () { player.muted = false; }, 400);
-      }).catch(function () {});
+      player.srcObject = remoteVideoStream;
+      player.onloadedmetadata = function () {
+        player.play().catch(function () {});
+      };
+      player.play().catch(function () {});
     }
 
-    var vCnt = remoteCombinedStream.getVideoTracks().length;
-    var aCnt = remoteCombinedStream.getAudioTracks().length;
-    if (stBar) stBar.textContent = '🟢 Эфир от ' + broadcasterName + ' (видео: ' + vCnt + ', звук: ' + aCnt + ')';
+    if (stBar) stBar.textContent = '🟢 Прямой эфир от ' + broadcasterName;
   };
+
 
   try {
     await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
@@ -7167,6 +7172,8 @@ window.leaveMsbStreamRoom = function () {
   }
   try { closeAllStreamRtcPeers(); } catch (e) {}
   try { closeAllVoicePeers(); } catch (e) {}
+  var remAud = document.getElementById('msb-sroom-remote-audio');
+  if (remAud) remAud.remove();
   var micBtn = document.getElementById('msb-sroom-mic-btn'); // [НОВЫЙ КОД] Сбрасываем кнопку микрофона в исходное состояние
   if (micBtn) {
     micBtn.textContent = '🔇 Микрофон';
@@ -7232,9 +7239,13 @@ function updateStreamRoomViewersUI(participants, broadcaster) {
     vBar.textContent = '👥 В комнате (' + participants.length + '): ' + participants.join(', ');
   }
   if (stBar && !msbStreamHub.isBroadcaster) {
-    stBar.textContent = broadcaster
-      ? ('🔄 Установка WebRTC с ' + broadcaster + '...')
-      : 'Ожидание начала трансляции...';
+    var plCur = document.getElementById('msb-sroom-player');
+    var alreadyPlaying = plCur && plCur.srcObject && plCur.srcObject.getVideoTracks().length > 0;
+    if (!alreadyPlaying) {
+      stBar.textContent = broadcaster
+        ? ('🔄 Установка WebRTC с ' + broadcaster + '...')
+        : 'Ожидание начала трансляции...';
+    }
   }
 }
 
@@ -7383,17 +7394,12 @@ window.handleMsbStreamRoomWS = async function (msg) {
       });
      } else if (!msbStreamHub.isBroadcaster && msg.broadcaster) {
       sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msg.roomId, user: me });
-      setTimeout(function () {
-        if (msbStreamHub.currentRoom && !msbStreamHub.isBroadcaster && !msbStreamHub.viewerPc) {
-          sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msg.roomId, user: me });
-        }
-      }, 1200);
       if (msbStreamHub.retryOfferTimer) clearInterval(msbStreamHub.retryOfferTimer);
       var tries = 0;
       msbStreamHub.retryOfferTimer = setInterval(function () {
         tries++;
         var pl = document.getElementById('msb-sroom-player');
-        var hasVideo = pl && pl.srcObject && pl.srcObject.getVideoTracks().length > 0;
+        var hasVideo = pl && pl.srcObject && pl.srcObject.getVideoTracks().length > 0 && pl.readyState >= 2;
         var vpc = msbStreamHub.viewerPc;
         var isConnectingNow = vpc && (vpc.iceConnectionState === 'checking' || vpc.iceConnectionState === 'connected' || vpc.iceConnectionState === 'completed');
         if (!msbStreamHub.currentRoom || msbStreamHub.isBroadcaster || hasVideo || tries > 6) {
@@ -7404,8 +7410,9 @@ window.handleMsbStreamRoomWS = async function (msg) {
         if (!isConnectingNow) {
           sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
         }
-      }, 6500);
+      }, 8000);
     }
+
     return;
   }
   if (msg.type === 'sroom_chat_msg' && msg.msg) {
