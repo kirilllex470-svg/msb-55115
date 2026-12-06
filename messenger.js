@@ -6948,6 +6948,7 @@ function closeAllStreamRtcPeers() {
 }
 
 async function createBroadcasterOfferForViewer(viewerName) {
+  if (msbStreamHub.nativeCaptureActive) return;
   if (!msbStreamHub.isBroadcaster || !msbStreamHub.localScreenStream || !msbStreamHub.currentRoom) return;
   var me = getActiveChatIdentity();
   var vKey = String(viewerName || '').trim().toLowerCase();
@@ -7131,10 +7132,12 @@ window.rejoinMsbStreamRoomAfterReconnect = function () {
   var me = getActiveChatIdentity();
   if (!me) return;
   sendMsbStreamWS({ type: 'sroom_join', roomId: msbStreamHub.currentRoom.id, user: me });
-  if (msbStreamHub.isBroadcaster) {
+  // Если эфир ведёт нативная служба Android (MsbScreenShareService), WebView не должен перехватывать роль ведущего!
+  if (msbStreamHub.isBroadcaster && !msbStreamHub.nativeCaptureActive) {
     sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
   }
 };
+
 
 window.deleteMsbStreamRoom = function () {
   var me = getActiveChatIdentity();
@@ -7719,8 +7722,22 @@ window.onNativeScreenShareReady = function (granted) {
     window.MsbNative.setStreamMicMuted(Boolean(msbStreamHub.voiceMuted));
   }
   if (btn) btn.textContent = '⏹ Стоп';
-  if (stBar) stBar.textContent = '🟢 Нативный WebRTC эфир активен (автокачество)!';
+  if (stBar) stBar.textContent = '🟢 Нативный эфир активен!';
+};
+
+// Обратная совместимость со старыми версиями APK (покадровая передача Base64)
+window.onNativeScreenFrame = function (b64) {
+  if (!b64 || !msbStreamHub.currentRoom) return;
+  var me = getActiveChatIdentity();
+  if (!me) return;
+  sendMsbStreamWS({
+    type: 'sroom_media_chunk',
+    roomId: msbStreamHub.currentRoom.id,
+    user: me,
+    chunk: b64
+  });
 };
 
 msbEnsureStreamStyles();
+
 

@@ -2990,18 +2990,37 @@ wss.on('connection', function(ws) {
                     return;
                 }
 
-                if (msg.type === 'sroom_start_broadcast') {
-                    const uRec = usersDB[uKey];
-                    const canCast = (uKey === 'муравей' || uKey === 'админ') ||
-                                    Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
-                    if (!canCast) return;
-                    wss.clients.forEach(function(cl) {
-                        if (cl !== ws && cl.activeStreamRoomId === r.id && cl.userIdentity === uKey) {
-                            cl.isBroadcasterWs = false;
-                        }
-                    });
-                    ws.activeStreamRoomId = r.id;
-                    ws.isBroadcasterWs = true;
+if (msg.type === 'sroom_start_broadcast') {
+    const uRec = usersDB[uKey];
+    const canCast = (uKey === 'муравей' || uKey === 'админ') ||
+                    Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
+    if (!canCast) return;
+
+    // Проверяем, не подключена ли уже нативная Android-служба стрима у этого пользователя
+    let hasNativeCastSocket = false;
+    wss.clients.forEach(function(cl) {
+        if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.activeStreamRoomId === r.id && cl.userIdentity === uKey && cl.isNativeCastWs) {
+            hasNativeCastSocket = true;
+        }
+    });
+
+    if (msg.isNativeCast) {
+        ws.isNativeCastWs = true;
+    }
+
+    // Если запрос пришёл от обычного WebView, а нативный сокет уже транслирует — не перехватываем роль!
+    if (hasNativeCastSocket && !msg.isNativeCast) {
+        return;
+    }
+
+    wss.clients.forEach(function(cl) {
+        if (cl !== ws && cl.activeStreamRoomId === r.id && cl.userIdentity === uKey) {
+            cl.isBroadcasterWs = false;
+        }
+    });
+    ws.activeStreamRoomId = r.id;
+    ws.isBroadcasterWs = true;
+
                     if (!r.viewers) r.viewers = {};
                     r.viewers[uKey] = uClean;
                     r.broadcaster = uClean;

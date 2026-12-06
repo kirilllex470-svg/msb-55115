@@ -1,34 +1,7 @@
 const AMVERA_ORIGIN = 'https://' + ['msb-55115-kirill000000007', 'mia0', 'amvera', 'tech'].join('.');
-const SELECTEL_BRIDGE_ORIGIN = 'http://' + ['130', '49', '211', '32'].join('.');
 const MSB_SERVER_ORIGIN = AMVERA_ORIGIN;
 const IS_LOCAL_APK = Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.hostname !== 'msb-55115-kirill000000007.mia0.amvera.tech';
 let API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
-
-if (IS_LOCAL_APK) {
-    (function autoProbeMsbRoute() {
-        const ctrl = new AbortController();
-        const t = setTimeout(function() { ctrl.abort(); }, 4500);
-        fetch(AMVERA_ORIGIN + '/api/ping?t=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' })
-            .then(function(r) {
-                clearTimeout(t);
-                if (r.ok && API_ORIGIN !== AMVERA_ORIGIN) {
-                    API_ORIGIN = AMVERA_ORIGIN;
-                    window.API_ORIGIN = API_ORIGIN;
-                    localStorage.setItem('msb_server_url', AMVERA_ORIGIN);
-                    if (typeof connectWS === 'function') connectWS(true);
-                }
-            })
-            .catch(function() {
-                clearTimeout(t);
-                if (API_ORIGIN !== SELECTEL_BRIDGE_ORIGIN) {
-                    API_ORIGIN = SELECTEL_BRIDGE_ORIGIN;
-                    window.API_ORIGIN = API_ORIGIN;
-                    localStorage.setItem('msb_server_url', SELECTEL_BRIDGE_ORIGIN);
-                    if (typeof connectWS === 'function') connectWS(true);
-                }
-            });
-    })();
-}
 window.API_ORIGIN = API_ORIGIN;
 window.resolveMsbMediaUrl = function(u) {
     if (!u) return '';
@@ -1018,17 +991,19 @@ async function forceReloadApp() {
     syncTopUpdateBadgeUI();
 
     if (IS_LOCAL_APK) {
+        // Очищаем ранее скачанный OTA-кэш, чтобы APK всегда использовал свои встроенные файлы из www/
         try {
-            const res = await fetch('/api/web-ota?t=' + Date.now());
-            const ota = await res.json();
-            if (ota && ota.ok && ota.version) {
-                localStorage.setItem('msb_ota_cache_v1', JSON.stringify(ota));
-                localStorage.setItem('msb_last_ota_hash', 'ota_' + ota.version);
-            }
+            localStorage.removeItem('msb_ota_cache_v1');
+            localStorage.removeItem('msb_last_ota_hash');
+            localStorage.removeItem('msb_next_ota_hash');
         } catch (e) {}
+        if (typeof checkApkRemoteUpdate === 'function') {
+            checkApkRemoteUpdate(true);
+        }
         location.reload();
         return;
     }
+
 
     try {
         if ('caches' in window) {
