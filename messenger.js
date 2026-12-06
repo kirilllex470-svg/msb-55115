@@ -164,20 +164,34 @@ function syncMessengerWeakBanner(isWeak) {
             clearTimeout(msbWeakBannerTimer);
             msbWeakBannerTimer = null;
         }
-        banner.style.display = 'none';
+        if (banner.style.display === 'flex') {
+            banner.classList.add('is-reconnected');
+            banner.innerHTML = '✅ Связь восстановлена';
+            setTimeout(function() {
+                banner.style.display = 'none';
+                banner.classList.remove('is-reconnected');
+            }, 1500);
+        }
         return;
     }
 
-    if (banner.style.display === 'block' || msbWeakBannerTimer) return;
+    if (banner.style.display === 'flex' || msbWeakBannerTimer) return;
 
     msbWeakBannerTimer = setTimeout(function() {
         msbWeakBannerTimer = null;
         if (window.msbIsWeakNetwork || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
             var b = ensureMessengerWeakBannerEl();
-            if (b) b.style.display = 'block';
+            if (b) {
+                b.classList.remove('is-reconnected');
+                b.innerHTML = (typeof window.getMsbWeakPhraseHTML === 'function')
+                    ? window.getMsbWeakPhraseHTML()
+                    : '⏳ Ожидание сети...';
+                b.style.display = 'flex';
+            }
         }
-    }, 6000);
+    }, 3500);
 }
+
 window.syncMessengerWeakBanner = syncMessengerWeakBanner;
 
 function showNetworkErrorBanner() {
@@ -6079,22 +6093,22 @@ var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
 var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
 var MSB_SROOM_RTC_CFG = {
-  iceCandidatePoolSize: 4,
+  iceCandidatePoolSize: 2,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
   iceTransportPolicy: 'all',
   iceServers: [
     {
       urls: [
-        'turn:' + SROOM_TURN_IP + ':443?transport=udp',
-        'turn:' + SROOM_TURN_IP + ':443?transport=tcp'
+        'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
+        'turn:' + SROOM_TURN_IP + ':443?transport=udp'
       ],
       username: 'msb55115',
       credential: 'msb_pass_55115'
-    },
-    { urls: 'stun:' + ['74', '125', '250', '129'].join(SROOM_DOT) + ':19302' }
+    }
   ]
 };
+
 function msbEnsureStreamStyles() {
   var old = document.getElementById('msb-sroom-injected-css');
   if (old) old.remove();

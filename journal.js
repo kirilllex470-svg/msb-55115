@@ -7,7 +7,7 @@ let API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
 if (IS_LOCAL_APK) {
     (function autoProbeMsbRoute() {
         const ctrl = new AbortController();
-        const t = setTimeout(function() { ctrl.abort(); }, 2500);
+        const t = setTimeout(function() { ctrl.abort(); }, 1200);
         fetch(AMVERA_ORIGIN + '/api/ping?t=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' })
             .then(function(r) {
                 clearTimeout(t);
@@ -2627,16 +2627,12 @@ var msbBootWaitTimer = null;
 var lastEdgePullAt = 0;
 
 function getMsbWeakPhraseHTML() {
-    return '📡 (ищем сеть, закрытый протокол <span class="msb-jumping-word">МСБ55115</span>, обновляемся... ждите)';
+    return '<span class="msb-max-net-dot"></span> Ожидание сети • <span class="msb-jumping-word">МСБ-55115</span>...';
 }
 window.getMsbWeakPhraseHTML = getMsbWeakPhraseHTML;
 
 function ensureWeakBootOverlay() {
-    if (document.getElementById('msb-weak-boot-overlay')) return;
-    var ov = document.createElement('div');
-    ov.id = 'msb-weak-boot-overlay';
-    ov.innerHTML = '<div class="msb-weak-boot-card"><div class="msb-weak-spinner"></div><div>' + getMsbWeakPhraseHTML() + '</div></div>';
-    document.body.appendChild(ov);
+    // Полноэкранный блок отключён — интерфейс всегда открыт как в MAX
 }
 
 function evaluateNetworkWeakness() {
@@ -2656,9 +2652,7 @@ function updateWeakNetworkUI() {
     }
 
     var bootOv = document.getElementById('msb-weak-boot-overlay');
-    if (bootOv) {
-        bootOv.style.display = (!msbInitialSyncDone && weakNow) ? 'flex' : 'none';
-    }
+    if (bootOv) bootOv.style.display = 'none';
     if (typeof window.syncMessengerWeakBanner === 'function') {
         window.syncMessengerWeakBanner(weakNow);
     }
@@ -2686,11 +2680,9 @@ window.markMsbServerAlive = function(isFullInit) {
 };
 
 (function initWeakNetworkWatcher() {
-    ensureWeakBootOverlay();
     msbBootWaitTimer = setTimeout(function() {
         if (!msbInitialSyncDone) {
-            ensureWeakBootOverlay();
-            if (evaluateNetworkWeakness()) document.getElementById('msb-weak-boot-overlay').style.display = 'flex';
+            updateWeakNetworkUI();
             triggerImmediateEdgePull();
         }
     }, 2500);
@@ -3155,13 +3147,12 @@ var MSB_RTC_CFG = {
     iceServers: [
         {
             urls: [
-                'turn:' + MSB_TURN_IP + ':443?transport=udp',
-                'turn:' + MSB_TURN_IP + ':443?transport=tcp'
+                'turn:' + MSB_TURN_IP + ':443?transport=tcp',
+                'turn:' + MSB_TURN_IP + ':443?transport=udp'
             ],
             username: 'msb55115',
             credential: 'msb_pass_55115'
-        },
-        { urls: 'stun:' + ['74', '125', '250', '129'].join(DOT) + ':19302' }
+        }
     ]
 };
 
