@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v223';",
+    "const SHELL_CACHE = 'msb55115-shell-v224';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2986,34 +2986,19 @@ wss.on('connection', function(ws) {
                     const canCast = (uKey === 'муравей' || uKey === 'админ') ||
                                     Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
                     if (!canCast) return;
-                    const alreadyCasting = Boolean(r.broadcaster && r.broadcaster.toLowerCase() === uKey && ws.isBroadcasterWs);
-                    wss.clients.forEach(function(cl) {
-                        if (cl !== ws && cl.activeStreamRoomId === r.id && cl.userIdentity === uKey) {
-                            cl.isBroadcasterWs = false;
-                        }
-                    });
                     ws.activeStreamRoomId = r.id;
-                    ws.isBroadcasterWs = true;
                     if (!r.viewers) r.viewers = {};
                     r.viewers[uKey] = uClean;
                     r.broadcaster = uClean;
-                    if (!alreadyCasting) {
-                        broadcastToStreamRoom(r.id, {
-                            type: 'sroom_broadcaster_started',
-                            roomId: r.id,
-                            broadcaster: uClean,
-                            participants: Object.values(r.viewers)
-                        });
-                        Object.keys(r.viewers).forEach(function(vk) {
-                            if (vk !== uKey) {
-                                try { ws.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: r.viewers[vk] })); } catch (e) {}
-                            }
-                        });
-                        broadcastWS({ type: 'sroom_list_updated' });
-                    }
+                    broadcastToStreamRoom(r.id, {
+                        type: 'sroom_broadcaster_started',
+                        roomId: r.id,
+                        broadcaster: uClean,
+                        participants: Object.values(r.viewers)
+                    });
+                    broadcastWS({ type: 'sroom_list_updated' });
                     return;
                 }
-
 
                 if (msg.type === 'sroom_stop_broadcast') {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
@@ -3045,7 +3030,6 @@ wss.on('connection', function(ws) {
 
 if ((msg.type === 'sroom_webrtc_sig' || msg.type === 'sroom_voice_sig') && msg.to) {
     const targetLow = String(msg.to).trim().toLowerCase();
-    const bLow = String(r.broadcaster || '').trim().toLowerCase();
     const pkt = JSON.stringify({
         type: msg.type,
         roomId: r.id,
@@ -3054,22 +3038,11 @@ if ((msg.type === 'sroom_webrtc_sig' || msg.type === 'sroom_voice_sig') && msg.t
         sdp: msg.sdp || null,
         candidate: msg.candidate || null
     });
-    let deliveredToCast = false;
-    if (msg.type === 'sroom_webrtc_sig' && targetLow === bLow) {
-        wss.clients.forEach(function(cl) {
-            if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id && cl.isBroadcasterWs) {
-                deliveredToCast = true;
-                try { cl.send(pkt); } catch (e) {}
-            }
-        });
-    }
-    if (!deliveredToCast) {
-        wss.clients.forEach(function(cl) {
-            if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
-                try { cl.send(pkt); } catch (e) {}
-            }
-        });
-    }
+    wss.clients.forEach(function(cl) {
+        if (cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
+            try { cl.send(pkt); } catch (e) {}
+        }
+    });
     return;
 }
 

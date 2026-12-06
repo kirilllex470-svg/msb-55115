@@ -7265,16 +7265,8 @@ window.toggleStreamRoomScreenShare = async function () {
 
   if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
     stBar.textContent = '⏳ Разрешите запись экрана в окне Android...';
-    if (msbStreamHub.localVoiceStream) {
-      msbStreamHub.localVoiceStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
-      msbStreamHub.localVoiceStream = null;
-    }
-    var activeOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0) ? window.API_ORIGIN : location.origin;
     if (typeof window.MsbNative.setStreamRoomContext === 'function') {
-      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, activeOrigin);
-    }
-    if (typeof window.MsbNative.setStreamMicMuted === 'function') {
-      window.MsbNative.setStreamMicMuted(Boolean(msbStreamHub.voiceMuted));
+      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, SROOM_SELECTEL_ORIGIN);
     }
     window.MsbNative.startScreenShare();
     return;
