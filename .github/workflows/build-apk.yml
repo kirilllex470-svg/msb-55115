@@ -841,11 +841,23 @@ jobs:
               private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
               private final Map<String, List<IceCandidate>> pendingIce = new ConcurrentHashMap<>();
               private final List<PeerConnection.IceServer> iceServers = new ArrayList<>();
-
               private static volatile MsbScreenShareService instance = null;
+              private static volatile boolean micMutedState = true;
               private VideoFileRenderer fileRenderer;
               private volatile boolean isRecordingToPhone = false;
               private String currentRecordPath = "";
+
+              public static void setMicMuted(boolean muted) {
+                  micMutedState = muted;
+                  MsbScreenShareService svc = instance;
+                  if (svc != null) {
+                      try {
+                          if (svc.adm != null) svc.adm.setMicrophoneMute(muted);
+                          if (svc.localAudioTrack != null) svc.localAudioTrack.setEnabled(!muted);
+                      } catch (Exception ignored) {}
+                  }
+              }
+
 
               private OkHttpClient wsClient;
               private volatile WebSocket directWs;
@@ -926,6 +938,7 @@ jobs:
                   userName = intent.getStringExtra("user");
                   if (userName == null || userName.isEmpty()) userName = sp.getString("stream_user", "");
                   serverOrigin = intent.getStringExtra("origin");
+                  if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("stream_origin", "");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("origin", "");
 
                   try {
@@ -953,7 +966,6 @@ jobs:
                       .setUsername("msb55115")
                       .setPassword("msb_pass_55115")
                       .createIceServer());
-                  iceServers.add(PeerConnection.IceServer.builder("stun:74.125.250.129:19302").createIceServer());
               }
               private void initWebRtcScreenTrack(Intent permData) {
                   eglBase = EglBase.create();
@@ -998,56 +1010,10 @@ jobs:
                   localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
                   localVideoTrack.setEnabled(true);
 
-                  // Подключаем захват внутреннего звука Rutube / видео (Android 10+)
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && screenCapturer instanceof ScreenCapturerAndroid) {
-                      try {
-                          MediaProjection mp = ((ScreenCapturerAndroid) screenCapturer).getMediaProjection();
-                          if (mp != null) {
-                              android.media.AudioPlaybackCaptureConfiguration apcConfig =
-                                  new android.media.AudioPlaybackCaptureConfiguration.Builder(mp)
-                                      .addMatchingUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                                      .addMatchingUsage(android.media.AudioAttributes.USAGE_GAME)
-                                      .addMatchingUsage(android.media.AudioAttributes.USAGE_UNKNOWN)
-                                      .build();
-                              int sampleRate = 48000;
-                              int minBuf = android.media.AudioRecord.getMinBufferSize(
-                                  sampleRate,
-                                  android.media.AudioFormat.CHANNEL_IN_MONO,
-                                  android.media.AudioFormat.ENCODING_PCM_16BIT
-                              );
-                              sysAudioRecord = new android.media.AudioRecord.Builder()
-                                  .setAudioFormat(new android.media.AudioFormat.Builder()
-                                      .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
-                                      .setSampleRate(sampleRate)
-                                      .setChannelMask(android.media.AudioFormat.CHANNEL_IN_MONO)
-                                      .build())
-                                  .setBufferSizeInBytes(Math.max(minBuf * 2, 4096))
-                                  .setAudioPlaybackCaptureConfig(apcConfig)
-                                  .build();
-
-                              if (sysAudioRecord.getState() == android.media.AudioRecord.STATE_INITIALIZED) {
-                                  // Подменяем внутренний AudioRecord внутри JavaAudioDeviceModule -> WebRtcAudioRecord
-                                  java.lang.reflect.Field fInput = adm.getClass().getDeclaredField("audioInput");
-                                  fInput.setAccessible(true);
-                                  Object webRtcAudioRec = fInput.get(adm);
-                                  java.lang.reflect.Field fRec = webRtcAudioRec.getClass().getDeclaredField("audioRecord");
-                                  fRec.setAccessible(true);
-                                  android.media.AudioRecord oldMicRec = (android.media.AudioRecord) fRec.get(webRtcAudioRec);
-                                  if (oldMicRec != null) {
-                                      try { oldMicRec.release(); } catch (Throwable ignored) {}
-                                  }
-                                  fRec.set(webRtcAudioRec, sysAudioRecord);
-                              } else {
-                                  sysAudioRecord.release();
-                                  sysAudioRecord = null;
-                              }
-                          }
-                      } catch (Throwable ignored) {}
-                  }
-
                   audioSource = factory.createAudioSource(new MediaConstraints());
                   localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
-                  localAudioTrack.setEnabled(true);
+                  adm.setMicrophoneMute(micMutedState);
+                  localAudioTrack.setEnabled(!micMutedState);
               }
 
               private void connectSignalingWs() {
@@ -1084,8 +1050,15 @@ jobs:
                           if (parts != null) {
                               for (int i = 0; i < parts.length(); i++) {
                                   String v = parts.optString(i);
-                                  if (!v.isEmpty() && !v.equalsIgnoreCase(userName) && !peers.containsKey(v.toLowerCase())) {
-                                      createOfferForViewer(v);
+                                  if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
+                                      PeerConnection existing = peers.get(v.toLowerCase());
+                                      boolean needOffer = (existing == null)
+                                          || existing.iceConnectionState() == PeerConnection.IceConnectionState.DISCONNECTED
+                                          || existing.iceConnectionState() == PeerConnection.IceConnectionState.FAILED
+                                          || existing.iceConnectionState() == PeerConnection.IceConnectionState.CLOSED;
+                                      if (needOffer) {
+                                          createOfferForViewer(v);
+                                      }
                                   }
                               }
                           }
@@ -1382,9 +1355,11 @@ jobs:
                           svc.putExtra("resultCode", resultCode);
                           svc.putExtra("resultData", data);
                           android.content.SharedPreferences sp = getSharedPreferences("msb_prefs", MODE_PRIVATE);
+                          String targetOrig = sp.getString("stream_origin", "");
+                          if (targetOrig.isEmpty()) targetOrig = sp.getString("origin", "");
                           svc.putExtra("roomId", sp.getString("stream_room_id", ""));
                           svc.putExtra("user", sp.getString("stream_user", ""));
-                          svc.putExtra("origin", sp.getString("origin", ""));
+                          svc.putExtra("origin", targetOrig);
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                               startForegroundService(svc);
                           } else {
@@ -1587,6 +1562,11 @@ jobs:
                               evalJs("if(window.onNativeScreenShareReady)window.onNativeScreenShareReady(false);");
                           }
                       });
+                  }
+
+                  @JavascriptInterface
+                  public void setStreamMicMuted(final boolean muted) {
+                      MsbScreenShareService.setMicMuted(muted);
                   }
 
                   @JavascriptInterface
