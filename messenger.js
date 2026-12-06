@@ -6093,17 +6093,11 @@ var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
 var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
 var MSB_SROOM_RTC_CFG = {
-  iceCandidatePoolSize: 4,
+  iceCandidatePoolSize: 2,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
-  iceTransportPolicy: 'all',
+  iceTransportPolicy: 'relay',
   iceServers: [
-    {
-      urls: [
-        'stun:' + SROOM_TURN_IP + ':443',
-        'stun:stun.yandex.ru:3478'
-      ]
-    },
     {
       urls: [
         'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
@@ -6114,7 +6108,6 @@ var MSB_SROOM_RTC_CFG = {
     }
   ]
 };
-
 
 function msbEnsureStreamStyles() {
   var old = document.getElementById('msb-sroom-injected-css');
@@ -7066,15 +7059,24 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       var fastCvs = document.getElementById('msb-sroom-fast-canvas');
       if (fastCvs) fastCvs.remove();
       player.style.display = 'block';
+      player.style.opacity = '1';
+      player.style.visibility = 'visible';
+      player.autoplay = true;
       player.srcObject = stream;
       player.setAttribute('playsinline', '');
       player.playsInline = true;
       player.muted = true;
       player.volume = 1.0;
-      player.play().then(function () {
-        player.muted = false;
-      }).catch(function () {});
+      var startVid = function () {
+        player.play().then(function () {
+          setTimeout(function () { player.muted = false; }, 300);
+        }).catch(function () {});
+      };
+      startVid();
+      if (ev.track) ev.track.onunmute = startVid;
+      player.onloadedmetadata = startVid;
     }
+
     if (stBar) stBar.textContent = '🟢 Прямой WebRTC-поток со звуком от ' + broadcasterName;
   };
 
