@@ -944,9 +944,6 @@ jobs:
                   serverOrigin = intent.getStringExtra("origin");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("stream_origin", "");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("origin", "");
-                  if (serverOrigin == null || serverOrigin.isEmpty() || serverOrigin.contains("130.49.211.32")) {
-                      serverOrigin = "https://" + "msb-55115-kirill000000007" + ".mia0." + "amvera.tech";
-                  }
 
                   try {
                       PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -1021,9 +1018,9 @@ jobs:
 
                   audioSource = factory.createAudioSource(new MediaConstraints());
                   localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
-                  adm.setMicrophoneMute(micMutedState);
-                  localAudioTrack.setEnabled(!micMutedState);
+                  localAudioTrack.setEnabled(true);
               }
+
 
               private void connectSignalingWs() {
                   if (serverOrigin.isEmpty() || roomId.isEmpty()) return;
@@ -1066,35 +1063,20 @@ jobs:
                       String type = msg.optString("type");
                       if (!roomId.equals(msg.optString("roomId"))) return;
 
-                      if ("sroom_joined".equalsIgnoreCase(type) || "sroom_state".equalsIgnoreCase(type)) {
+                      if ("sroom_joined".equals(type) || "sroom_State".equals(type)) {
                           JSONArray parts = msg.optJSONArray("participants");
                           if (parts != null) {
                               for (int i = 0; i < parts.length(); i++) {
                                   String v = parts.optString(i);
-                                  if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
-                                      PeerConnection existing = peers.get(v.toLowerCase());
-                                      boolean needOffer = (existing == null)
-                                          || existing.iceConnectionState() == PeerConnection.IceConnectionState.DISCONNECTED
-                                          || existing.iceConnectionState() == PeerConnection.IceConnectionState.FAILED
-                                          || existing.iceConnectionState() == PeerConnection.IceConnectionState.CLOSED;
-                                      if (needOffer) {
-                                          createOfferForViewer(v);
-                                      }
+                                  if (!v.isEmpty() && !v.equalsIgnoreCase(userName) && !peers.containsKey(v.toLowerCase())) {
+                                      createOfferForViewer(v);
                                   }
                               }
                           }
-                      } else if ("sroom_viewer_ready".equalsIgnoreCase(type)) {
+                      } else if ("sroom_viewer_ready".equals(type)) {
                           String v = msg.optString("viewer");
                           if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
-                              PeerConnection ex = peers.get(v.toLowerCase());
-                              boolean isWorking = (ex != null) && (
-                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CONNECTED ||
-                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.COMPLETED ||
-                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CHECKING
-                              );
-                              if (!isWorking) {
-                                  createOfferForViewer(v);
-                              }
+                              createOfferForViewer(v);
                           }
                       } else if ("sroom_webrtc_sig".equalsIgnoreCase(type)) {
                           String key = msg.optString("from").toLowerCase();
