@@ -7003,13 +7003,23 @@ async function createBroadcasterOfferForViewer(viewerName) {
 async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   if (!msbStreamHub.currentRoom) return;
   var me = getActiveChatIdentity();
-  var oldPc = msbStreamHub.viewerPc;
-  if (oldPc && (oldPc.iceConnectionState === 'connected' || oldPc.iceConnectionState === 'completed')) {
+  var nowTs = Date.now();
+  if (msbStreamHub._lastOfferTs && (nowTs - msbStreamHub._lastOfferTs) < 8000) {
     var plCheck = document.getElementById('msb-sroom-player');
-    if (plCheck && plCheck.srcObject && plCheck.srcObject.getVideoTracks().length > 0 && !plCheck.paused) {
+    if (plCheck && plCheck.srcObject && plCheck.srcObject.getVideoTracks().length > 0) {
       return;
     }
   }
+  msbStreamHub._lastOfferTs = nowTs;
+
+  var oldPc = msbStreamHub.viewerPc;
+  if (oldPc && (oldPc.iceConnectionState === 'connected' || oldPc.iceConnectionState === 'completed' || oldPc.iceConnectionState === 'checking')) {
+    var plCheck2 = document.getElementById('msb-sroom-player');
+    if (plCheck2 && plCheck2.srcObject && plCheck2.srcObject.getVideoTracks().length > 0) {
+      return;
+    }
+  }
+
   if (oldPc) {
     try { oldPc.close(); } catch (e) {}
   }
@@ -7024,15 +7034,20 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     var st = pc.iceConnectionState;
     if (st === 'checking') stBar.textContent = '🔄 Пробиваем канал (TURN 130.49.211.32)...';
     else if (st === 'connected' || st === 'completed') stBar.textContent = '🟢 Канал WebRTC установлен, ждём кадры...';
-    else if (st === 'failed' || st === 'disconnected') {
-      stBar.textContent = '⚠️ Обрыв WebRTC (' + st + '), переподключение...';
-      if (msbStreamHub.currentRoom) {
-        sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
-      }
+    else if (st === 'disconnected') {
+      stBar.textContent = '⏳ Восстановление сигнала...';
+    } else if (st === 'failed') {
+      stBar.textContent = '⚠️ Обрыв WebRTC, переподключение...';
+      setTimeout(function () {
+        if (msbStreamHub.viewerPc === pc && pc.iceConnectionState === 'failed' && msbStreamHub.currentRoom) {
+          msbStreamHub._lastOfferTs = 0;
+          sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
+        }
+      }, 3000);
     }
   };
 
-  pc.onicecandidate = function (ev) {
+   pc.onicecandidate = function (ev) {
     if (ev.candidate && msbStreamHub.currentRoom) {
       sendMsbStreamWS({
         type: 'sroom_webrtc_sig',
