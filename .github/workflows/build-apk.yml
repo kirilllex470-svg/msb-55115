@@ -435,7 +435,11 @@ jobs:
                   MsbFcmService.stopCallRingtone(ctx);
                   final String callerName = intent.getStringExtra("incoming_call_from");
                   SharedPreferences sp = ctx.getSharedPreferences("msb_prefs", Context.MODE_PRIVATE);
-                  final String origin = sp.getString("origin", "https://amvera.tech");
+                  String originVal = sp.getString("origin", "");
+                  if (originVal.isEmpty() || originVal.contains("130.49.211.32")) {
+                      originVal = "https://" + "msb-55115-kirill000000007" + ".mia0." + "amvera.tech";
+                  }
+                  final String origin = originVal;
                   String callsign = sp.getString("callsign", "");
                   if (callsign.isEmpty()) callsign = sp.getString("user", "");
                   final String myName = callsign;
@@ -940,6 +944,9 @@ jobs:
                   serverOrigin = intent.getStringExtra("origin");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("stream_origin", "");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("origin", "");
+                  if (serverOrigin == null || serverOrigin.isEmpty() || serverOrigin.contains("130.49.211.32")) {
+                      serverOrigin = "https://" + "msb-55115-kirill000000007" + ".mia0." + "amvera.tech";
+                  }
 
                   try {
                       PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -960,6 +967,7 @@ jobs:
                   iceServers.clear();
                   iceServers.add(PeerConnection.IceServer.builder(
                       Arrays.asList(
+                          "stun:130.49.211.32:443",
                           "turn:130.49.211.32:443?transport=udp",
                           "turn:130.49.211.32:443?transport=tcp"
                       ))
@@ -1077,13 +1085,7 @@ jobs:
                       } else if ("sroom_viewer_ready".equals(type)) {
                           String v = msg.optString("viewer");
                           if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
-                              PeerConnection ex = peers.get(v.toLowerCase());
-                              boolean alive = (ex != null) && (
-                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CONNECTED ||
-                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.COMPLETED ||
-                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CHECKING
-                              );
-                              if (!alive) createOfferForViewer(v);
+                              createOfferForViewer(v);
                           }
                       } else if ("sroom_webrtc_sig".equals(type)) {
                           String key = msg.optString("from").toLowerCase();
