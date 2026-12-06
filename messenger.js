@@ -6096,10 +6096,11 @@ var MSB_SROOM_RTC_CFG = {
   iceCandidatePoolSize: 2,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
-  iceTransportPolicy: 'relay',
+  iceTransportPolicy: 'all',
   iceServers: [
     {
       urls: [
+        'stun:' + SROOM_TURN_IP + ':443',
         'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
         'turn:' + SROOM_TURN_IP + ':443?transport=udp'
       ],
@@ -6108,6 +6109,7 @@ var MSB_SROOM_RTC_CFG = {
     }
   ]
 };
+
 
 function msbEnsureStreamStyles() {
   var old = document.getElementById('msb-sroom-injected-css');
@@ -7077,8 +7079,11 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       player.onloadedmetadata = startVid;
     }
 
-    if (stBar) stBar.textContent = '🟢 Прямой WebRTC-поток со звуком от ' + broadcasterName;
+    var vCnt = stream.getVideoTracks().length;
+    var aCnt = stream.getAudioTracks().length;
+    if (stBar) stBar.textContent = '🟢 Эфир от ' + broadcasterName + ' (видео: ' + vCnt + ', звук: ' + aCnt + ')';
   };
+
 
   try {
     await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));

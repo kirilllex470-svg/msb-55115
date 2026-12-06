@@ -1,4 +1,5 @@
 const AMVERA_ORIGIN = 'https://' + ['msb-55115-kirill000000007', 'mia0', 'amvera', 'tech'].join('.');
+const SELECTEL_BRIDGE_ORIGIN = 'http://' + ['130', '49', '211', '32'].join('.');
 const MSB_SERVER_ORIGIN = AMVERA_ORIGIN;
 const IS_LOCAL_APK = Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.hostname !== 'msb-55115-kirill000000007.mia0.amvera.tech';
 let API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
