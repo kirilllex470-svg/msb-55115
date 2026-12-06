@@ -6093,7 +6093,7 @@ var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
 var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
 var MSB_SROOM_RTC_CFG = {
-  iceCandidatePoolSize: 2,
+  iceCandidatePoolSize: 0,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
   iceTransportPolicy: 'all',
@@ -6101,7 +6101,8 @@ var MSB_SROOM_RTC_CFG = {
     {
       urls: [
         'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
-        'turn:' + SROOM_TURN_IP + ':443?transport=udp'
+        'turn:' + SROOM_TURN_IP + ':443?transport=udp',
+        'stun:' + SROOM_TURN_IP + ':443'
       ],
       username: 'msb55115',
       credential: 'msb_pass_55115'
@@ -6842,10 +6843,10 @@ window.toggleMsbStreamFullscreen = function () {
 };
 
 var STREAM_TIERS = [
-  { maxBitrate: 1380000, scaleDown: 1.0,  maxFps: 24, label: 'Full HD Чёткое' },
-  { maxBitrate: 880000,  scaleDown: 1.15, maxFps: 20, label: 'HD Стандарт' },
-  { maxBitrate: 450000,  scaleDown: 1.5,  maxFps: 15, label: 'Эконом 15fps' },
-  { maxBitrate: 180000,  scaleDown: 2.0,  maxFps: 10, label: 'Слабая сеть 10fps' }
+  { maxBitrate: 650000, scaleDown: 1.0,  maxFps: 20, label: 'HD Оптимум' },
+  { maxBitrate: 420000, scaleDown: 1.25, maxFps: 16, label: 'Стандарт 16fps' },
+  { maxBitrate: 250000, scaleDown: 1.5,  maxFps: 12, label: 'Эконом 12fps' },
+  { maxBitrate: 130000, scaleDown: 2.0,  maxFps: 10, label: 'Слабая сеть 10fps' }
 ];
 
 function applyAdaptiveTier(pc, tierIdx) {
@@ -7215,7 +7216,11 @@ window.toggleStreamRoomScreenShare = async function () {
 
   if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
     stBar.textContent = '⏳ Разрешите запись экрана в окне Android...';
-    var activeOrigin = window.API_ORIGIN || location.origin;
+    if (msbStreamHub.localVoiceStream) {
+      msbStreamHub.localVoiceStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      msbStreamHub.localVoiceStream = null;
+    }
+    var activeOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0) ? window.API_ORIGIN : SROOM_SELECTEL_ORIGIN;
     if (typeof window.MsbNative.setStreamRoomContext === 'function') {
       window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, activeOrigin);
     }
@@ -7343,13 +7348,17 @@ window.handleMsbStreamRoomWS = async function (msg) {
         tries++;
         var pl = document.getElementById('msb-sroom-player');
         var hasVideo = pl && pl.srcObject && pl.srcObject.getVideoTracks().length > 0;
-        if (!msbStreamHub.currentRoom || msbStreamHub.isBroadcaster || hasVideo || tries > 5) {
+        var vpc = msbStreamHub.viewerPc;
+        var isConnectingNow = vpc && (vpc.iceConnectionState === 'checking' || vpc.iceConnectionState === 'connected' || vpc.iceConnectionState === 'completed');
+        if (!msbStreamHub.currentRoom || msbStreamHub.isBroadcaster || hasVideo || tries > 6) {
           clearInterval(msbStreamHub.retryOfferTimer);
           msbStreamHub.retryOfferTimer = null;
           return;
         }
-        sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
-      }, 2200);
+        if (!isConnectingNow) {
+          sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
+        }
+      }, 6500);
     }
     return;
   }
@@ -7477,8 +7486,8 @@ window.toggleSroomVoiceMic = async function () {
   var me = getActiveChatIdentity();
   if (!msbStreamHub.currentRoom || !me) return;
 
-  // Если ведущий транслирует экран через нативный сервис Android APK — переключаем нативный микрофон напрямую
-  if (msbStreamHub.nativeCaptureActive && window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
+  // В Android APK всегда переключаем нативный микрофон службы стрима
+  if (window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
     msbStreamHub.voiceMuted = !msbStreamHub.voiceMuted;
     window.MsbNative.setStreamMicMuted(msbStreamHub.voiceMuted);
     if (msbStreamHub.localVoiceStream) {

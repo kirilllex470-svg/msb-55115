@@ -7,7 +7,7 @@ let API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
 if (IS_LOCAL_APK) {
     (function autoProbeMsbRoute() {
         const ctrl = new AbortController();
-        const t = setTimeout(function() { ctrl.abort(); }, 1200);
+        const t = setTimeout(function() { ctrl.abort(); }, 4500);
         fetch(AMVERA_ORIGIN + '/api/ping?t=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' })
             .then(function(r) {
                 clearTimeout(t);

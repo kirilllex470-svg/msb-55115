@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v209';",
+    "const SHELL_CACHE = 'msb55115-shell-v211';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -3041,6 +3041,7 @@ wss.on('connection', function(ws) {
 
 if ((msg.type === 'sroom_webrtc_sig' || msg.type === 'sroom_voice_sig') && msg.to) {
     const targetLow = String(msg.to).trim().toLowerCase();
+    const bLow = String(r.broadcaster || '').trim().toLowerCase();
     const pkt = JSON.stringify({
         type: msg.type,
         roomId: r.id,
@@ -3049,11 +3050,22 @@ if ((msg.type === 'sroom_webrtc_sig' || msg.type === 'sroom_voice_sig') && msg.t
         sdp: msg.sdp || null,
         candidate: msg.candidate || null
     });
-    wss.clients.forEach(function(cl) {
-        if (cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
-            try { cl.send(pkt); } catch (e) {}
-        }
-    });
+    let deliveredToCast = false;
+    if (msg.type === 'sroom_webrtc_sig' && targetLow === bLow) {
+        wss.clients.forEach(function(cl) {
+            if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id && cl.isBroadcasterWs) {
+                deliveredToCast = true;
+                try { cl.send(pkt); } catch (e) {}
+            }
+        });
+    }
+    if (!deliveredToCast) {
+        wss.clients.forEach(function(cl) {
+            if (cl !== ws && cl.readyState === WebSocket.OPEN && cl.userIdentity === targetLow && cl.activeStreamRoomId === r.id) {
+                try { cl.send(pkt); } catch (e) {}
+            }
+        });
+    }
     return;
 }
 
