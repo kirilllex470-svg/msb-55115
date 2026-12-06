@@ -7187,7 +7187,16 @@ window.leaveMsbStreamRoom = function () {
 
 function updateStreamRoomViewersUI(participants, broadcaster) {
   if (Array.isArray(participants)) {
-    msbStreamHub.participants = participants.slice();
+    var seenNames = {};
+    var uniqueList = [];
+    participants.forEach(function (p) {
+      var k = String(p || '').trim().toLowerCase();
+      if (k && !seenNames[k]) {
+        seenNames[k] = true;
+        uniqueList.push(String(p).trim());
+      }
+    });
+    msbStreamHub.participants = uniqueList;
   }
   var list = Array.isArray(msbStreamHub.participants) ? msbStreamHub.participants : [];
   var badge = document.getElementById('msb-sroom-fab-count');
@@ -7380,8 +7389,13 @@ window.handleMsbStreamRoomWS = async function (msg) {
       msg.participants.forEach(function (p) {
         if (String(p).trim().toLowerCase() !== meLow) createBroadcasterOfferForViewer(p);
       });
-    } else if (!msbStreamHub.isBroadcaster && msg.broadcaster) {
+     } else if (!msbStreamHub.isBroadcaster && msg.broadcaster) {
       sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msg.roomId, user: me });
+      setTimeout(function () {
+        if (msbStreamHub.currentRoom && !msbStreamHub.isBroadcaster && !msbStreamHub.viewerPc) {
+          sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msg.roomId, user: me });
+        }
+      }, 1200);
       if (msbStreamHub.retryOfferTimer) clearInterval(msbStreamHub.retryOfferTimer);
       var tries = 0;
       msbStreamHub.retryOfferTimer = setInterval(function () {

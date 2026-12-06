@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v222';",
+    "const SHELL_CACHE = 'msb55115-shell-v223';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2986,8 +2986,9 @@ wss.on('connection', function(ws) {
                     const canCast = (uKey === 'муравей' || uKey === 'админ') ||
                                     Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
                     if (!canCast) return;
+                    const alreadyCasting = Boolean(r.broadcaster && r.broadcaster.toLowerCase() === uKey && ws.isBroadcasterWs);
                     wss.clients.forEach(function(cl) {
-                        if (cl.activeStreamRoomId === r.id && cl.userIdentity === uKey) {
+                        if (cl !== ws && cl.activeStreamRoomId === r.id && cl.userIdentity === uKey) {
                             cl.isBroadcasterWs = false;
                         }
                     });
@@ -2996,21 +2997,23 @@ wss.on('connection', function(ws) {
                     if (!r.viewers) r.viewers = {};
                     r.viewers[uKey] = uClean;
                     r.broadcaster = uClean;
-                    broadcastToStreamRoom(r.id, {
-                        type: 'sroom_broadcaster_started',
-                        roomId: r.id,
-                        broadcaster: uClean,
-                        participants: Object.values(r.viewers)
-                    });
-                    // Сразу отправляем ведущему список уже сидящих в комнате зрителей, чтобы он раздал им Offer с первой секунды
-                    Object.keys(r.viewers).forEach(function(vk) {
-                        if (vk !== uKey) {
-                            try { ws.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: r.viewers[vk] })); } catch (e) {}
-                        }
-                    });
-                    broadcastWS({ type: 'sroom_list_updated' });
+                    if (!alreadyCasting) {
+                        broadcastToStreamRoom(r.id, {
+                            type: 'sroom_broadcaster_started',
+                            roomId: r.id,
+                            broadcaster: uClean,
+                            participants: Object.values(r.viewers)
+                        });
+                        Object.keys(r.viewers).forEach(function(vk) {
+                            if (vk !== uKey) {
+                                try { ws.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: r.viewers[vk] })); } catch (e) {}
+                            }
+                        });
+                        broadcastWS({ type: 'sroom_list_updated' });
+                    }
                     return;
                 }
+
 
                 if (msg.type === 'sroom_stop_broadcast') {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
