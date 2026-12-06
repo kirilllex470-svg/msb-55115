@@ -6962,7 +6962,6 @@ async function createBroadcasterOfferForViewer(viewerName) {
   msbStreamHub.peers[vKey] = { pc: pc, iceQueue: [], tier: 1, statsTimer: null };
 
   msbStreamHub.localScreenStream.getTracks().forEach(function (track) {
-	  
     pc.addTrack(track, msbStreamHub.localScreenStream);
   });
 
@@ -6988,7 +6987,7 @@ async function createBroadcasterOfferForViewer(viewerName) {
   };
 
   try {
-    var offer = await pc.createOffer({ offerToReceiveVideo: false, offerToReceiveAudio: false });
+    var offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     applyAdaptiveTier(pc, 1);
     sendMsbStreamWS({
@@ -7034,7 +7033,6 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   };
 
   pc.onicecandidate = function (ev) {
-
     if (ev.candidate && msbStreamHub.currentRoom) {
       sendMsbStreamWS({
         type: 'sroom_webrtc_sig',
@@ -7046,53 +7044,38 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     }
   };
 
+  var remoteCombinedStream = new MediaStream();
   pc.ontrack = function (ev) {
     var player = document.getElementById('msb-sroom-player');
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (!player) return;
-    var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
-    if (ev.track && ev.track.kind === 'audio') {
-      var audEl = document.getElementById('msb-sroom-remote-audio');
-      if (!audEl) {
-        audEl = document.createElement('audio');
-        audEl.id = 'msb-sroom-remote-audio';
-        audEl.autoplay = true;
-        audEl.setAttribute('playsinline', '');
-        document.body.appendChild(audEl);
-      }
-      audEl.srcObject = stream;
-      audEl.muted = false;
-      audEl.volume = 1.0;
-      audEl.play().catch(function () {});
-    } else {
+
+    if (ev.track) {
+      remoteCombinedStream.addTrack(ev.track);
+    }
+
+    if (ev.track && ev.track.kind === 'video') {
       var fastCvs = document.getElementById('msb-sroom-fast-canvas');
       if (fastCvs) fastCvs.remove();
       player.style.display = 'block';
       player.style.opacity = '1';
       player.style.visibility = 'visible';
-      player.autoplay = true;
-      if (player.srcObject !== stream) {
-        player.srcObject = stream;
-      }
       player.setAttribute('playsinline', '');
       player.playsInline = true;
       player.muted = true;
-      player.volume = 1.0;
-      var startVid = function () {
-        player.play().then(function () {
-          setTimeout(function () { player.muted = false; }, 300);
-        }).catch(function () {});
-      };
-      startVid();
-      if (ev.track) ev.track.onunmute = startVid;
-      player.onloadedmetadata = startVid;
+
+      if (player.srcObject !== remoteCombinedStream) {
+        player.srcObject = remoteCombinedStream;
+      }
+      player.play().then(function () {
+        setTimeout(function () { player.muted = false; }, 400);
+      }).catch(function () {});
     }
 
-    var vCnt = stream.getVideoTracks().length;
-    var aCnt = stream.getAudioTracks().length;
+    var vCnt = remoteCombinedStream.getVideoTracks().length;
+    var aCnt = remoteCombinedStream.getAudioTracks().length;
     if (stBar) stBar.textContent = '🟢 Эфир от ' + broadcasterName + ' (видео: ' + vCnt + ', звук: ' + aCnt + ')';
   };
-
 
   try {
     await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
@@ -7113,6 +7096,7 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
 }
 
 window.joinMsbStreamRoom = function (roomId) {
+
   var me = getActiveChatIdentity();
   if (!me || !roomId) return;
   msbEnsureStreamStyles();
@@ -7261,7 +7245,7 @@ window.toggleStreamRoomScreenShare = async function () {
       msbStreamHub.localVoiceStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
       msbStreamHub.localVoiceStream = null;
     }
-      var activeOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0) ? window.API_ORIGIN : location.origin;
+    var activeOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0) ? window.API_ORIGIN : location.origin;
     if (typeof window.MsbNative.setStreamRoomContext === 'function') {
       window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, activeOrigin);
     }
@@ -7475,17 +7459,29 @@ window.handleMsbStreamRoomWS = async function (msg) {
     return;
   }
 
-  if (msg.type === 'sroom_broadcast_stopped') {
-    if (!msbStreamHub.isBroadcaster) {
-      if (msbStreamHub.viewerPc) { try { msbStreamHub.viewerPc.close(); } catch (e) {} msbStreamHub.viewerPc = null; }
-      var player = document.getElementById('msb-sroom-player');
-      if (player) player.srcObject = null;
-      var remAud = document.getElementById('msb-sroom-remote-audio');
-      if (remAud) { try { remAud.pause(); remAud.srcObject = null; remAud.remove(); } catch (e) {} }
-      var fastCvs = document.getElementById('msb-sroom-fast-canvas');
-      if (fastCvs) fastCvs.remove();
-      var stBar = document.getElementById('msb-sroom-status-bar');
-      if (stBar) stBar.textContent = 'Трансляция экрана завершена.';
+  if (msg.type === 'sroom_media_chunk' && msg.chunk && !msbStreamHub.isBroadcaster) {
+    var player = document.getElementById('msb-sroom-player');
+    var wrap = document.getElementById('msb-sroom-video-wrap');
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    if (wrap) {
+      var cvs = document.getElementById('msb-sroom-fast-canvas');
+      if (!cvs) {
+        cvs = document.createElement('canvas');
+        cvs.id = 'msb-sroom-fast-canvas';
+        cvs.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:2;';
+        wrap.insertBefore(cvs, wrap.firstChild);
+        if (player) player.style.display = 'none';
+      }
+      var img = new Image();
+      img.onload = function () {
+        if (cvs.width !== img.width || cvs.height !== img.height) {
+          cvs.width = img.width || 720;
+          cvs.height = img.height || 1280;
+        }
+        cvs.getContext('2d').drawImage(img, 0, 0, cvs.width, cvs.height);
+      };
+      img.src = msg.chunk.indexOf('data:') === 0 ? msg.chunk : ('data:image/jpeg;base64,' + msg.chunk);
+      if (stBar) stBar.textContent = '🟢 Эфир (поток кадров активен)';
     }
     return;
   }
