@@ -1041,14 +1041,15 @@ jobs:
                           new Thread(() -> {
                               while (isRunning && directWs == ws) {
                                   try {
-                                      Thread.sleep(4000);
+                                      Thread.sleep(15000);
                                       if (isRunning && directWs == ws) {
-                                          sendJson(ws, "sroom_start_broadcast", null, null, null);
+                                          sendJson(ws, "ping", null, null, null);
                                       }
                                   } catch (Exception ignored) { break; }
                               }
                           }).start();
                       }
+
 
                       @Override public void onMessage(WebSocket ws, String text) { handleWsMessage(text); }
                       @Override public void onClosed(WebSocket ws, int c, String r) {
@@ -1065,7 +1066,7 @@ jobs:
                       String type = msg.optString("type");
                       if (!roomId.equals(msg.optString("roomId"))) return;
 
-                      if ("sroom_joined".equals(type) || "sroom_State".equals(type)) {
+                      if ("sroom_joined".equalsIgnoreCase(type) || "sroom_state".equalsIgnoreCase(type)) {
                           JSONArray parts = msg.optJSONArray("participants");
                           if (parts != null) {
                               for (int i = 0; i < parts.length(); i++) {
@@ -1082,7 +1083,7 @@ jobs:
                                   }
                               }
                           }
-                      } else if ("sroom_viewer_ready".equals(type)) {
+                      } else if ("sroom_viewer_ready".equalsIgnoreCase(type)) {
                           String v = msg.optString("viewer");
                           if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
                               PeerConnection ex = peers.get(v.toLowerCase());
@@ -1095,7 +1096,7 @@ jobs:
                                   createOfferForViewer(v);
                               }
                           }
-                      } else if ("sroom_webrtc_sig".equals(type)) {
+                      } else if ("sroom_webrtc_sig".equalsIgnoreCase(type)) {
                           String key = msg.optString("from").toLowerCase();
                           PeerConnection pc = peers.get(key);
                           if (pc == null) return;
