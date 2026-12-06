@@ -999,13 +999,14 @@ jobs:
                   WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                   DisplayMetrics dm = new DisplayMetrics();
                   wm.getDefaultDisplay().getRealMetrics(dm);
-                  int capW = Math.min(900, (dm.widthPixels / 2) * 2);
-                  int capH = Math.min(1600, (dm.heightPixels / 2) * 2);
+                  boolean isLand = dm.widthPixels > dm.heightPixels;
+                  int capW = isLand ? 1280 : 720;
+                  int capH = isLand ? 720 : 1280;
 
                   surfaceHelper = SurfaceTextureHelper.create("MsbWebRtcCap", eglBase.getEglBaseContext());
                   videoSource = factory.createVideoSource(true);
                   screenCapturer.initialize(surfaceHelper, getApplicationContext(), videoSource.getCapturerObserver());
-                  screenCapturer.startCapture(capW, capH, 24);
+                  screenCapturer.startCapture(capW, capH, 20);
 
                   localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
                   localVideoTrack.setEnabled(true);
@@ -1029,7 +1030,18 @@ jobs:
                           directWs = ws;
                           sendJson(ws, "sroom_join", null, null, null);
                           sendJson(ws, "sroom_start_broadcast", null, null, null);
+                          new Thread(() -> {
+                              while (isRunning && directWs == ws) {
+                                  try {
+                                      Thread.sleep(4000);
+                                      if (isRunning && directWs == ws) {
+                                          sendJson(ws, "sroom_start_broadcast", null, null, null);
+                                      }
+                                  } catch (Exception ignored) { break; }
+                              }
+                          }).start();
                       }
+
                       @Override public void onMessage(WebSocket ws, String text) { handleWsMessage(text); }
                       @Override public void onClosed(WebSocket ws, int c, String r) {
                           directWs = null;
@@ -1064,7 +1076,15 @@ jobs:
                           }
                       } else if ("sroom_viewer_ready".equals(type)) {
                           String v = msg.optString("viewer");
-                          if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) createOfferForViewer(v);
+                          if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
+                              PeerConnection ex = peers.get(v.toLowerCase());
+                              boolean alive = (ex != null) && (
+                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CONNECTED ||
+                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.COMPLETED ||
+                                  ex.iceConnectionState() == PeerConnection.IceConnectionState.CHECKING
+                              );
+                              if (!alive) createOfferForViewer(v);
+                          }
                       } else if ("sroom_webrtc_sig".equals(type)) {
                           String key = msg.optString("from").toLowerCase();
                           PeerConnection pc = peers.get(key);
@@ -1965,3 +1985,4 @@ jobs:
         with:
           name: MSB55115-FCM-APK
           path: android/app/build/outputs/apk/release/app-release.apk
+
