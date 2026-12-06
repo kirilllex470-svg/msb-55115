@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v211';",
+    "const SHELL_CACHE = 'msb55115-shell-v213';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2826,16 +2826,17 @@ wss.on('connection', function(ws) {
             const sr = msbStreamRooms[ws.activeStreamRoomId];
             const uLeft = ws.userIdentity || '';
             setTimeout(function() {
-                // Проверяем, не переподключился ли пользователь за эти 12 секунд
                 let reconnected = false;
+                let hasActiveBroadcasterWs = false;
                 wss.clients.forEach(function(cl) {
                     if (cl.readyState === WebSocket.OPEN && cl.userIdentity === uLeft && cl.activeStreamRoomId === sr.id) {
                         reconnected = true;
+                        if (cl.isBroadcasterWs) hasActiveBroadcasterWs = true;
                     }
                 });
                 if (reconnected) return;
                 if (uLeft && sr.viewers) delete sr.viewers[uLeft];
-                if (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft) {
+                if (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft && !hasActiveBroadcasterWs) {
                     sr.broadcaster = '';
                     broadcastToStreamRoom(sr.id, { type: 'sroom_broadcast_stopped', roomId: sr.id });
                 }
@@ -2845,7 +2846,7 @@ wss.on('connection', function(ws) {
                     broadcaster: sr.broadcaster,
                     participants: Object.values(sr.viewers || {})
                 });
-            broadcastWS({ type: 'sroom_list_updated' });
+                broadcastWS({ type: 'sroom_list_updated' });
             }, 45000);
         }
 

@@ -6093,22 +6093,28 @@ var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
 var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
 var MSB_SROOM_RTC_CFG = {
-  iceCandidatePoolSize: 0,
+  iceCandidatePoolSize: 4,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
   iceTransportPolicy: 'all',
   iceServers: [
     {
       urls: [
+        'stun:' + SROOM_TURN_IP + ':443',
+        'stun:stun.yandex.ru:3478'
+      ]
+    },
+    {
+      urls: [
         'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
-        'turn:' + SROOM_TURN_IP + ':443?transport=udp',
-        'stun:' + SROOM_TURN_IP + ':443'
+        'turn:' + SROOM_TURN_IP + ':443?transport=udp'
       ],
       username: 'msb55115',
       credential: 'msb_pass_55115'
     }
   ]
 };
+
 
 function msbEnsureStreamStyles() {
   var old = document.getElementById('msb-sroom-injected-css');
@@ -7042,13 +7048,17 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       audEl.volume = 1.0;
       audEl.play().catch(function () {});
     } else {
+      var fastCvs = document.getElementById('msb-sroom-fast-canvas');
+      if (fastCvs) fastCvs.remove();
+      player.style.display = 'block';
       player.srcObject = stream;
-      player.muted = false;
+      player.setAttribute('playsinline', '');
+      player.playsInline = true;
+      player.muted = true;
       player.volume = 1.0;
-      player.play().catch(function () {
-        player.muted = true;
-        player.play().catch(function () {});
-      });
+      player.play().then(function () {
+        player.muted = false;
+      }).catch(function () {});
     }
     if (stBar) stBar.textContent = '🟢 Прямой WebRTC-поток со звуком от ' + broadcasterName;
   };
@@ -7382,7 +7392,6 @@ window.handleMsbStreamRoomWS = async function (msg) {
         }
       });
     }
-
     if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
       msg.participants.forEach(function (p) {
         var pk = String(p).trim().toLowerCase();
@@ -7391,8 +7400,7 @@ window.handleMsbStreamRoomWS = async function (msg) {
         }
       });
     } else if (!msbStreamHub.isBroadcaster && msg.type === 'sroom_broadcaster_started' && msbStreamHub.currentRoom) {
-      // Зритель сообщает стримеру, что готов принять видеопоток
-      sendMsbStreamWS({ type: 'sroom_join', roomId: msbStreamHub.currentRoom.id, user: me });
+      sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
     }
     return;
   }
