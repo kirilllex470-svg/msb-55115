@@ -7265,13 +7265,13 @@ window.toggleStreamRoomScreenShare = async function () {
 
   if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
     stBar.textContent = '⏳ Разрешите запись экрана в окне Android...';
+    var targetOrigin = window.API_ORIGIN || location.origin;
     if (typeof window.MsbNative.setStreamRoomContext === 'function') {
-      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, SROOM_SELECTEL_ORIGIN);
+      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, targetOrigin);
     }
     window.MsbNative.startScreenShare();
     return;
   }
-
   try {
     var stream = await navigator.mediaDevices.getDisplayMedia({
       video: { cursor: 'always', width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 24, max: 30 } },
