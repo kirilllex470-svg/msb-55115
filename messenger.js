@@ -7120,8 +7120,12 @@ window.leaveMsbStreamRoom = function () {
   try { toggleSroomSideDrawer('chat', false); toggleSroomSideDrawer('users', false); } catch (e) {}
   try { releaseStreamWakeLock(); } catch (e) {}
   try { stopStreamRoomScreenShare(true); } catch (e) {}
+  if (msbStreamHub.retryOfferTimer) {
+    clearInterval(msbStreamHub.retryOfferTimer);
+    msbStreamHub.retryOfferTimer = null;
+  }
   try { closeAllStreamRtcPeers(); } catch (e) {}
-  try { closeAllVoicePeers(); } catch (e) {} // [НОВЫЙ КОД] Отключаем микрофон и закрываем все аудио-соединения
+  try { closeAllVoicePeers(); } catch (e) {}
   var micBtn = document.getElementById('msb-sroom-mic-btn'); // [НОВЫЙ КОД] Сбрасываем кнопку микрофона в исходное состояние
   if (micBtn) {
     micBtn.textContent = '🔇 Микрофон';
@@ -7211,13 +7215,16 @@ window.toggleStreamRoomScreenShare = async function () {
 
   if (window.MsbNative && typeof window.MsbNative.startScreenShare === 'function') {
     stBar.textContent = '⏳ Разрешите запись экрана в окне Android...';
+    var activeOrigin = window.API_ORIGIN || location.origin;
     if (typeof window.MsbNative.setStreamRoomContext === 'function') {
-      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, SROOM_SELECTEL_ORIGIN);
+      window.MsbNative.setStreamRoomContext(msbStreamHub.currentRoom.id, me, activeOrigin);
+    }
+    if (typeof window.MsbNative.setStreamMicMuted === 'function') {
+      window.MsbNative.setStreamMicMuted(Boolean(msbStreamHub.voiceMuted));
     }
     window.MsbNative.startScreenShare();
     return;
   }
-
 
   try {
     var stream = await navigator.mediaDevices.getDisplayMedia({
@@ -7328,6 +7335,21 @@ window.handleMsbStreamRoomWS = async function (msg) {
       msg.participants.forEach(function (p) {
         if (String(p).trim().toLowerCase() !== meLow) createBroadcasterOfferForViewer(p);
       });
+    } else if (!msbStreamHub.isBroadcaster && msg.broadcaster) {
+      sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msg.roomId, user: me });
+      if (msbStreamHub.retryOfferTimer) clearInterval(msbStreamHub.retryOfferTimer);
+      var tries = 0;
+      msbStreamHub.retryOfferTimer = setInterval(function () {
+        tries++;
+        var pl = document.getElementById('msb-sroom-player');
+        var hasVideo = pl && pl.srcObject && pl.srcObject.getVideoTracks().length > 0;
+        if (!msbStreamHub.currentRoom || msbStreamHub.isBroadcaster || hasVideo || tries > 5) {
+          clearInterval(msbStreamHub.retryOfferTimer);
+          msbStreamHub.retryOfferTimer = null;
+          return;
+        }
+        sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
+      }, 2200);
     }
     return;
   }
@@ -7454,6 +7476,29 @@ window.toggleSroomVoiceMic = async function () {
   var btn = document.getElementById('msb-sroom-mic-btn');
   var me = getActiveChatIdentity();
   if (!msbStreamHub.currentRoom || !me) return;
+
+  // Если ведущий транслирует экран через нативный сервис Android APK — переключаем нативный микрофон напрямую
+  if (msbStreamHub.nativeCaptureActive && window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
+    msbStreamHub.voiceMuted = !msbStreamHub.voiceMuted;
+    window.MsbNative.setStreamMicMuted(msbStreamHub.voiceMuted);
+    if (msbStreamHub.localVoiceStream) {
+      msbStreamHub.localVoiceStream.getAudioTracks().forEach(function (t) {
+        t.enabled = !msbStreamHub.voiceMuted;
+      });
+    }
+    if (btn) {
+      if (msbStreamHub.voiceMuted) {
+        btn.textContent = '🔇 Микрофон';
+        btn.style.borderColor = '#94a3b8';
+        btn.style.background = 'rgba(15, 23, 42, 0.88)';
+      } else {
+        btn.textContent = '🎙️ Микрофон';
+        btn.style.borderColor = '#22c55e';
+        btn.style.background = 'rgba(22, 101, 52, 0.9)';
+      }
+    }
+    return;
+  }
 
   if (!msbStreamHub.localVoiceStream) {
     try {
@@ -7593,6 +7638,9 @@ window.onNativeScreenShareReady = function (granted) {
   }
   msbStreamHub.nativeCaptureActive = true;
   msbStreamHub.isBroadcaster = true;
+  if (window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
+    window.MsbNative.setStreamMicMuted(Boolean(msbStreamHub.voiceMuted));
+  }
   if (btn) btn.textContent = '⏹ Стоп';
   if (stBar) stBar.textContent = '🟢 Нативный WebRTC эфир активен (автокачество)!';
 };

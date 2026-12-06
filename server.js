@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v207';",
+    "const SHELL_CACHE = 'msb55115-shell-v209';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2968,12 +2968,30 @@ wss.on('connection', function(ws) {
                     return;
                 }
 
+                if (msg.type === 'sroom_request_offer') {
+                    if (r.broadcaster && r.broadcaster.toLowerCase() !== uKey) {
+                        const bKey = r.broadcaster.toLowerCase();
+                        wss.clients.forEach(function(cl) {
+                            if (cl.readyState === WebSocket.OPEN && cl.userIdentity === bKey && cl.activeStreamRoomId === r.id) {
+                                try { cl.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: uClean })); } catch (e) {}
+                            }
+                        });
+                    }
+                    return;
+                }
+
                 if (msg.type === 'sroom_start_broadcast') {
                     const uRec = usersDB[uKey];
                     const canCast = (uKey === 'муравей' || uKey === 'админ') ||
                                     Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
                     if (!canCast) return;
+                    wss.clients.forEach(function(cl) {
+                        if (cl.activeStreamRoomId === r.id && cl.userIdentity === uKey) {
+                            cl.isBroadcasterWs = false;
+                        }
+                    });
                     ws.activeStreamRoomId = r.id;
+                    ws.isBroadcasterWs = true;
                     if (!r.viewers) r.viewers = {};
                     r.viewers[uKey] = uClean;
                     r.broadcaster = uClean;
@@ -2982,6 +3000,12 @@ wss.on('connection', function(ws) {
                         roomId: r.id,
                         broadcaster: uClean,
                         participants: Object.values(r.viewers)
+                    });
+                    // Сразу отправляем ведущему список уже сидящих в комнате зрителей, чтобы он раздал им Offer с первой секунды
+                    Object.keys(r.viewers).forEach(function(vk) {
+                        if (vk !== uKey) {
+                            try { ws.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: r.viewers[vk] })); } catch (e) {}
+                        }
                     });
                     broadcastWS({ type: 'sroom_list_updated' });
                     return;
