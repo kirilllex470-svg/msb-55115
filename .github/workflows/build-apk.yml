@@ -1177,7 +1177,6 @@ jobs:
                       startForeground(NOTIF_ID, notif);
                   }
               }
-
               @Override
               public void onDestroy() {
 
