@@ -2564,15 +2564,15 @@ function openMsgPhotoViewer(src, title, hideSettings, isMyOwnAvatar) {
     if (settingsBox) {
         settingsBox.style.display = hideSettings ? 'none' : 'block';
     }
-    if (modal) {
+     if (modal) {
         let shareBtn = document.getElementById('msb-av-viewer-share-btn');
         if (!shareBtn) {
             shareBtn = document.createElement('button');
             shareBtn.type = 'button';
             shareBtn.id = 'msb-av-viewer-share-btn';
-            shareBtn.className = 'msb-themed-btn-alt';
-            shareBtn.style.cssText = 'width:100%; margin:10px 0 8px 0; display:none;';
-            shareBtn.innerText = '📤 Поделиться приложением';
+            shareBtn.className = 'msb-share-app-themed-btn';
+            shareBtn.style.display = 'none';
+            shareBtn.innerHTML = '<span>📤</span><span>Поделиться приложением</span>';
             shareBtn.onclick = function() { shareMsbAppToExternalApps(); };
 
             const cardBox = modal.querySelector('.login-box, .modal-box, .msb-themed-card') || modal.firstElementChild;
@@ -2586,7 +2586,7 @@ function openMsgPhotoViewer(src, title, hideSettings, isMyOwnAvatar) {
                 cardBox.appendChild(shareBtn);
             }
         }
-        shareBtn.style.display = isMyOwnAvatar ? 'block' : 'none';
+        shareBtn.style.display = isMyOwnAvatar ? 'flex' : 'none';
     }
     msgImageZoom = 1; msgPanX = 0; msgPanY = 0;
     if (img) {
@@ -2602,14 +2602,13 @@ function openMsgPhotoViewer(src, title, hideSettings, isMyOwnAvatar) {
 }
 
 function shareMsbAppToExternalApps() {
-    var directUrl = API_ORIGIN + '/api/app/yandex-apk';
+    var serverOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0)
+        ? window.API_ORIGIN
+        : AMVERA_ORIGIN;
+    var directUrl = serverOrigin + '/api/app/yandex-apk';
     var shareCaption = '🛡️ МСБ-55115 — скачать и установить приложение (APK):';
     var fullShareText = shareCaption + '\n' + directUrl;
 
-    if (window.MsbNative && typeof window.MsbNative.shareText === 'function') {
-        window.MsbNative.shareText('МСБ-55115', fullShareText);
-        return;
-    }
     if (navigator.share) {
         navigator.share({
             title: 'МСБ-55115 (Android APK)',
@@ -2618,13 +2617,20 @@ function shareMsbAppToExternalApps() {
         }).catch(function() {});
         return;
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
+
+    if (window.MsbNative && typeof window.MsbNative.shareText === 'function') {
+        window.MsbNative.shareText('МСБ-55115', fullShareText);
+        return;
+    }
+
+    if (typeof copyTextUniversal === 'function') {
+        copyTextUniversal(fullShareText);
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(fullShareText).catch(function() {});
     }
-    alert('✅ Текст и ссылка для отправки скопированы:\n\n' + fullShareText);
+    alert('✅ Ссылка для отправки в MAX / Telegram скопирована:\n\n' + fullShareText);
 }
 window.shareMsbAppToExternalApps = shareMsbAppToExternalApps;
-
 function openAvatarInViewer(el, titleName) {
     const imgEl = el ? el.querySelector('img') : null;
     const fallback = makeAnimatedSvgGif(localStorage.getItem('msb_app_theme') || 'military', 0, '🎖️ ' + (titleName || currentCallsign || 'МСБ'));
