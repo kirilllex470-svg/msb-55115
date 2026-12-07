@@ -7557,7 +7557,6 @@ window.handleMsbStreamRoomWS = async function (msg) {
   }
 };
 
-// [НОВЫЙ КОД] Управление микрофоном и общим голосовым каналом в комнате стрима:
 window.toggleSroomVoiceMic = async function () {
   var btn = document.getElementById('msb-sroom-mic-btn');
   var me = getActiveChatIdentity();
@@ -7568,14 +7567,41 @@ window.toggleSroomVoiceMic = async function () {
   }
 
   msbStreamHub.voiceMuted = !msbStreamHub.voiceMuted;
-  msbStreamHub.localVoiceStream.getAudioTracks().forEach(function (t) {
-    t.enabled = !msbStreamHub.voiceMuted;
-  });
+
+  if (!msbStreamHub.voiceMuted && !msbStreamHub.localVoiceStream && !msbStreamHub.nativeCaptureActive) {
+    try {
+      msbStreamHub.localVoiceStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      var meLow = String(me).trim().toLowerCase();
+      if (Array.isArray(msbStreamHub.participants)) {
+        msbStreamHub.participants.forEach(function (p) {
+          var pk = String(p || '').trim().toLowerCase();
+          if (pk && pk !== meLow) createVoicePeerConnection(p, true);
+        });
+      }
+    } catch (e) {
+      msbStreamHub.voiceMuted = true;
+      alert('❌ Нет доступа к микрофону!');
+      return;
+    }
+  }
+
+  if (window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
+    try { window.MsbNative.setStreamMicMuted(Boolean(msbStreamHub.voiceMuted)); } catch (e) {}
+  }
+  if (msbStreamHub.localVoiceStream) {
+    msbStreamHub.localVoiceStream.getAudioTracks().forEach(function (t) {
+      t.enabled = !msbStreamHub.voiceMuted;
+    });
+  }
   if (msbStreamHub.localScreenStream) {
     msbStreamHub.localScreenStream.getAudioTracks().forEach(function (t) {
       t.enabled = !msbStreamHub.voiceMuted;
     });
   }
+
 
   if (btn) {
     if (msbStreamHub.voiceMuted) {
