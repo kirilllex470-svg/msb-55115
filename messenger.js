@@ -7403,7 +7403,6 @@ window.handleMsbStreamRoomWS = async function (msg) {
         if (String(p).trim().toLowerCase() !== meLow) createBroadcasterOfferForViewer(p);
       });
      } else if (!msbStreamHub.isBroadcaster && msg.broadcaster) {
-      sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msg.roomId, user: me });
       if (msbStreamHub.retryOfferTimer) clearInterval(msbStreamHub.retryOfferTimer);
       var tries = 0;
       msbStreamHub.retryOfferTimer = setInterval(function () {
@@ -7420,9 +7419,8 @@ window.handleMsbStreamRoomWS = async function (msg) {
         if (!isConnectingNow) {
           sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
         }
-      }, 8000);
+      }, 4000);
     }
-
     return;
   }
   if (msg.type === 'sroom_chat_msg' && msg.msg) {
