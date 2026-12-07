@@ -6988,8 +6988,8 @@ async function createBroadcasterOfferForViewer(viewerName) {
 
   try {
     var offer = await pc.createOffer({
-      offerToReceiveVideo: true,
-      offerToReceiveAudio: true
+      offerToReceiveVideo: false,
+      offerToReceiveAudio: false
     });
     await pc.setLocalDescription(offer);
     applyAdaptiveTier(pc, 1);
@@ -7009,9 +7009,8 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   var nowTs = Date.now();
   var oldPc = msbStreamHub.viewerPc;
 
-  // Не рвём соединение, если оно уже устанавливается или установлено менее 10 сек назад
-  if (oldPc && msbStreamHub._lastOfferTs && (nowTs - msbStreamHub._lastOfferTs) < 10000) {
-    if (oldPc.iceConnectionState !== 'failed' && oldPc.iceConnectionState !== 'closed') {
+  if (oldPc && msbStreamHub._lastOfferTs && (nowTs - msbStreamHub._lastOfferTs) < 5000) {
+    if (oldPc.iceConnectionState === 'connected' || oldPc.iceConnectionState === 'completed') {
       return;
     }
   }
@@ -7022,94 +7021,35 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   }
 
   msbStreamHub.broadcasterName = broadcasterName;
-
   var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
   msbStreamHub.viewerPc = pc;
+
+  // Явно открываем приём видео и аудио до установки RemoteDescription
+  try {
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+  } catch (e) {}
 
   pc.oniceconnectionstatechange = function () {
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (!stBar) return;
     var st = pc.iceConnectionState;
-    if (st === 'checking') stBar.textContent = '🔄 Пробиваем канал (TURN 130.49.211.32)...';
-    else if (st === 'connected' || st === 'completed') stBar.textContent = '🟢 Канал WebRTC установлен, ждём кадры...';
-    else if (st === 'disconnected') {
-      stBar.textContent = '⏳ Восстановление сигнала...';
-    } else if (st === 'failed') {
+    if (st === 'checking') stBar.textContent = '🔄 Пробиваем канал (TURN)...';
+    else if (st === 'connected' || st === 'completed') stBar.textContent = '🟢 Канал WebRTC установлен, ждём видео...';
+    else if (st === 'failed') {
       stBar.textContent = '⚠️ Обрыв WebRTC, переподключение...';
-      setTimeout(function () {
-        if (msbStreamHub.viewerPc === pc && pc.iceConnectionState === 'failed' && msbStreamHub.currentRoom) {
-          msbStreamHub._lastOfferTs = 0;
-          sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
-        }
-      }, 3000);
+      msbStreamHub._lastOfferTs = 0;
+      sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
     }
   };
-
-   pc.onicecandidate = function (ev) {
-    if (ev.candidate && msbStreamHub.currentRoom) {
-      sendMsbStreamWS({
-        type: 'sroom_webrtc_sig',
-        roomId: msbStreamHub.currentRoom.id,
-        from: me,
-        to: broadcasterName,
-        candidate: ev.candidate
-      });
+...
+      if (stBar) stBar.textContent = '🟢 Прямой эфир от ' + broadcasterName;
     }
-  };
-
-  pc.ontrack = function (ev) {
-    var player = document.getElementById('msb-sroom-player');
-    var stBar = document.getElementById('msb-sroom-status-bar');
-    if (!player || !ev.track) return;
-
-    if (ev.track.kind === 'audio') {
-      var aStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
-      var audEl = document.getElementById('msb-sroom-remote-audio');
-      if (!audEl) {
-        audEl = document.createElement('audio');
-        audEl.id = 'msb-sroom-remote-audio';
-        audEl.autoplay = true;
-        audEl.setAttribute('playsinline', '');
-        document.body.appendChild(audEl);
-      }
-      audEl.srcObject = aStream;
-      audEl.muted = false;
-      audEl.volume = 1.0;
-      audEl.play().catch(function () {});
-    } else if (ev.track.kind === 'video') {
-      var fastCvs = document.getElementById('msb-sroom-fast-canvas');
-      if (fastCvs) fastCvs.remove();
-
-      var vStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
-      player.style.display = 'block';
-      player.style.opacity = '1';
-      player.style.visibility = 'visible';
-      player.setAttribute('playsinline', '');
-      player.setAttribute('autoplay', '');
-      player.playsInline = true;
-      player.muted = true;
-      if (player.srcObject !== vStream) {
-        player.srcObject = vStream;
-      }
-
-      var forcePlay = function () {
-        player.play().catch(function () {
-          setTimeout(function () { player.play().catch(function () {}); }, 350);
-        });
-      };
-      ev.track.onunmute = forcePlay;
-      player.onloadedmetadata = forcePlay;
-      forcePlay();
-    }
-
-    if (stBar) stBar.textContent = '🟢 Прямой эфир от ' + broadcasterName;
   };
 
   try {
     await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
-    pc.getTransceivers().forEach(function (tr) {
-      if (tr && tr.direction === 'sendrecv') tr.direction = 'recvonly';
-    });
+
     while (msbStreamHub.viewerIceQueue.length > 0) {
       var c = msbStreamHub.viewerIceQueue.shift();
       try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
