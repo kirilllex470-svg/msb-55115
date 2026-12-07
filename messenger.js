@@ -7042,13 +7042,63 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
     }
   };
-...
+
+  pc.onicecandidate = function (ev) {
+    if (ev.candidate && msbStreamHub.currentRoom) {
+      sendMsbStreamWS({
+        type: 'sroom_webrtc_sig',
+        roomId: msbStreamHub.currentRoom.id,
+        from: me,
+        to: broadcasterName,
+        candidate: ev.candidate
+      });
+    }
+  };
+
+  pc.ontrack = function (ev) {
+    var player = document.getElementById('msb-sroom-player');
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    if (!player || !ev.track) return;
+
+    if (ev.track.kind === 'audio') {
+      var aStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+      var audEl = document.getElementById('msb-sroom-remote-audio');
+      if (!audEl) {
+        audEl = document.createElement('audio');
+        audEl.id = 'msb-sroom-remote-audio';
+        audEl.autoplay = true;
+        audEl.setAttribute('playsinline', '');
+        document.body.appendChild(audEl);
+      }
+      audEl.srcObject = aStream;
+      audEl.muted = false;
+      audEl.play().catch(function () {});
+    } else if (ev.track.kind === 'video') {
+      var fastCvs = document.getElementById('msb-sroom-fast-canvas');
+      if (fastCvs) fastCvs.remove();
+
+      var vStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+      player.style.display = 'block';
+      player.style.opacity = '1';
+      player.style.visibility = 'visible';
+      player.muted = true;
+      player.srcObject = vStream;
+
+      var forcePlay = function () {
+        player.play().catch(function () {
+          setTimeout(function () { player.play().catch(function () {}); }, 300);
+        });
+      };
+      ev.track.onunmute = forcePlay;
+      player.onloadedmetadata = forcePlay;
+      forcePlay();
       if (stBar) stBar.textContent = '🟢 Прямой эфир от ' + broadcasterName;
     }
   };
 
   try {
     await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
+
 
     while (msbStreamHub.viewerIceQueue.length > 0) {
       var c = msbStreamHub.viewerIceQueue.shift();
