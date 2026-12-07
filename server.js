@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v249';",
+    "const SHELL_CACHE = 'msb55115-shell-v250';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1747,8 +1747,38 @@ const server = http.createServer(function(req, res) {
 
     const APK_FILE_PATH = path.join(storagePath, 'msb55115-latest.apk');
     const APK_META_FILE = path.join(storagePath, 'apk_meta.json');
+    const YANDEX_APK_PUBLIC_URL = ['https://disk.yandex', 'ru/d/kCkGjTmKWbmFMQ'].join('.');
+
+    if (req.method === 'GET' && urlPath === '/api/app/yandex-apk') {
+        const apiHost = ['https://cloud-api', 'yandex', 'net'].join('.');
+        const apiUrl = apiHost + '/v1/disk/public/resources/download?public_key=' + encodeURIComponent(YANDEX_APK_PUBLIC_URL);
+        https.get(apiUrl, { timeout: 10000 }, function(yRes) {
+            let raw = '';
+            yRes.on('data', function(chunk) { raw += chunk; });
+            yRes.on('end', function() {
+                try {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.href) {
+                        res.writeHead(302, {
+                            'Location': parsed.href,
+                            'Cache-Control': 'no-store'
+                        });
+                        return res.end();
+                    }
+                } catch (e) {}
+                res.writeHead(302, { 'Location': YANDEX_APK_PUBLIC_URL });
+                res.end();
+            });
+        }).on('error', function() {
+            res.writeHead(302, { 'Location': YANDEX_APK_PUBLIC_URL });
+            res.end();
+        });
+        return;
+    }
+
 
     if (req.method === 'GET' && urlPath === '/api/app/version') {
+
         const meta = readJSON(APK_META_FILE, { versionCode: 1, versionName: '1.0', hasApk: false });
         meta.hasApk = fs.existsSync(APK_FILE_PATH);
         return sendJsonCompressed(req, res, 200, meta, 'no-store');
