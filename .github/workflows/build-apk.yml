@@ -177,7 +177,6 @@ jobs:
               "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "VIBRATE",
               "WAKE_LOCK", "REQUEST_INSTALL_PACKAGES", "USE_FULL_SCREEN_INTENT",
               "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION",
-              "FOREGROUND_SERVICE_MICROPHONE",
               "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
           ]
           tag = "<uses-permission android:name=\"android.permission.{}\" />"
@@ -223,7 +222,7 @@ jobs:
               "        <service android:name=\".MsbScreenShareService\"",
               "            android:enabled=\"true\"",
               "            android:exported=\"false\"",
-              "            android:foregroundServiceType=\"mediaProjection|microphone\" />",
+              "            android:foregroundServiceType=\"mediaProjection\" />",
               "    </application>"
           ])
           queries_xml = "\n".join([
@@ -837,32 +836,14 @@ jobs:
               private SurfaceTextureHelper surfaceHelper;
               private VideoSource videoSource;
               private VideoTrack localVideoTrack;
-              private org.webrtc.audio.AudioDeviceModule adm;
-              private AudioSource audioSource;
-              private AudioTrack localAudioTrack;
-              private android.media.AudioRecord sysAudioRecord;
-              private Thread sysAudioThread;
               private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
               private final Map<String, List<IceCandidate>> pendingIce = new ConcurrentHashMap<>();
               private final List<PeerConnection.IceServer> iceServers = new ArrayList<>();
               private static volatile MsbScreenShareService instance = null;
-              private static volatile boolean micMutedState = true;
               private VideoFileRenderer fileRenderer;
               private volatile boolean isRecordingToPhone = false;
               private String currentRecordPath = "";
-
-              public static void setMicMuted(boolean muted) {
-                  micMutedState = muted;
-                  MsbScreenShareService svc = instance;
-                  if (svc != null) {
-                      try {
-                          if (svc.adm != null) svc.adm.setMicrophoneMute(muted);
-                          if (svc.localAudioTrack != null) svc.localAudioTrack.setEnabled(!muted);
-                      } catch (Exception ignored) {}
-                  }
-              }
-
-
+              public static void setMicMuted(boolean muted) {}
               private OkHttpClient wsClient;
               private volatile WebSocket directWs;
               private volatile boolean isRunning = false;
@@ -962,16 +943,12 @@ jobs:
 
               private void initIceServers() {
                   iceServers.clear();
-                  iceServers.add(PeerConnection.IceServer.builder(
-                      Arrays.asList(
-                          "stun:130.49.211.32:443",
-                          "turn:130.49.211.32:443?transport=udp",
-                          "turn:130.49.211.32:443?transport=tcp"
-                      ))
-                      .setUsername("msb55115")
-                      .setPassword("msb_pass_55115")
-                      .createIceServer());
+                  String gHost = String.join(".", "stun", "l", "google", "com");
+                  iceServers.add(PeerConnection.IceServer.builder("stun:" + gHost + ":19302").createIceServer());
+                  iceServers.add(PeerConnection.IceServer.builder("stun:74.125.250.129:19302").createIceServer());
+                  iceServers.add(PeerConnection.IceServer.builder("stun:162.159.207.0:3478").createIceServer());
               }
+
 
               private void initWebRtcScreenTrack(Intent permData) {
                   eglBase = EglBase.create();
@@ -998,24 +975,17 @@ jobs:
                   WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                   DisplayMetrics dm = new DisplayMetrics();
                   wm.getDefaultDisplay().getRealMetrics(dm);
-                  boolean isLand = dm.widthPixels > dm.heightPixels;
-                  int capW = isLand ? 1280 : 720;
-                  int capH = isLand ? 720 : 1280;
+                  int capW = Math.min(900, (dm.widthPixels / 2) * 2);
+                  int capH = Math.min(1600, (dm.heightPixels / 2) * 2);
 
                   surfaceHelper = SurfaceTextureHelper.create("MsbWebRtcCap", eglBase.getEglBaseContext());
                   videoSource = factory.createVideoSource(true);
                   screenCapturer.initialize(surfaceHelper, getApplicationContext(), videoSource.getCapturerObserver());
-                  screenCapturer.startCapture(capW, capH, 20);
+                  screenCapturer.startCapture(capW, capH, 24);
 
                   localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
                   localVideoTrack.setEnabled(true);
-
-                  audioSource = factory.createAudioSource(new MediaConstraints());
-                  localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
-                  localAudioTrack.setEnabled(true);
               }
-
-
               private void connectSignalingWs() {
                   if (serverOrigin.isEmpty() || roomId.isEmpty()) return;
                   if (wsClient == null) {
@@ -1148,7 +1118,11 @@ jobs:
                           vSender.setParameters(params);
                       }
                   }
-                  if (localAudioTrack != null) pc.addTrack(localAudioTrack, ids);
+                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                  } else {
+                      startForeground(NOTIF_ID, notif);
+                  }
 
                   pc.createOffer(new SimpleSdpObserver() {
                       @Override
@@ -1197,7 +1171,7 @@ jobs:
                       .setContentTitle("🎥 Адаптивный WebRTC-стрим")
                       .setContentText("МСБ-55115 • Автоподстройка под скорость сети")
                       .setOngoing(true).build();
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                       int fgsTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
                       if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
                               == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1209,7 +1183,6 @@ jobs:
                   } else {
                       startForeground(NOTIF_ID, notif);
                   }
-              }
 
               @Override
               public void onDestroy() {
@@ -1220,13 +1193,10 @@ jobs:
                   if (directWs != null) { try { directWs.close(1000, "stop"); } catch (Exception ignored) {} }
                   for (PeerConnection pc : peers.values()) { try { pc.close(); } catch (Exception ignored) {} }
                   peers.clear();
-                  try { if (sysAudioRecord != null) { sysAudioRecord.stop(); sysAudioRecord.release(); sysAudioRecord = null; } } catch (Exception ignored) {}
                   try { if (screenCapturer != null) { screenCapturer.stopCapture(); screenCapturer.dispose(); } } catch (Exception ignored) {}
                   try { if (videoSource != null) videoSource.dispose(); } catch (Exception ignored) {}
-                  try { if (audioSource != null) audioSource.dispose(); } catch (Exception ignored) {}
                   try { if (surfaceHelper != null) surfaceHelper.dispose(); } catch (Exception ignored) {}
                   try { if (factory != null) factory.dispose(); } catch (Exception ignored) {}
-                  try { if (adm != null) { adm.release(); adm = null; } } catch (Exception ignored) {}
                   try { if (eglBase != null) eglBase.release(); } catch (Exception ignored) {}
                   if (wakeLock != null && wakeLock.isHeld()) { try { wakeLock.release(); } catch (Exception ignored) {} }
                   super.onDestroy();
