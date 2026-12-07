@@ -624,7 +624,7 @@ const SW_CODE = [
     "self.addEventListener('fetch', function(event) {",
     "    const url = new URL(event.request.url);",
     "    if (event.request.method !== 'GET') return;",
-    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/maps-list' || url.pathname === '/archive-data') return;
+    "    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/maps-list' || url.pathname === '/archive-data') return;"
 ].join('\n') + '\n' + [
     "    event.respondWith(caches.match(event.request, { ignoreSearch: true }).then(function(cachedRes) {",
     "        const netFetch = fetch(event.request).then(function(networkRes) {",
