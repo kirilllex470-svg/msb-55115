@@ -7006,6 +7006,7 @@ async function createBroadcasterOfferForViewer(viewerName) {
 async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   if (!msbStreamHub.currentRoom) return;
   var me = getActiveChatIdentity();
+  var stBar = document.getElementById('msb-sroom-status-bar');
   var nowTs = Date.now();
   var oldPc = msbStreamHub.viewerPc;
 
@@ -7021,23 +7022,20 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   }
 
   msbStreamHub.broadcasterName = broadcasterName;
+  if (stBar) stBar.textContent = '📩 Получен Offer от ' + broadcasterName + '...';
+
   var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
   msbStreamHub.viewerPc = pc;
 
-  // Явно открываем приём видео и аудио до установки RemoteDescription
-  try {
-    pc.addTransceiver('video', { direction: 'recvonly' });
-    pc.addTransceiver('audio', { direction: 'recvonly' });
-  } catch (e) {}
-
   pc.oniceconnectionstatechange = function () {
-    var stBar = document.getElementById('msb-sroom-status-bar');
-    if (!stBar) return;
+    var sb = document.getElementById('msb-sroom-status-bar');
+    if (!sb) return;
     var st = pc.iceConnectionState;
-    if (st === 'checking') stBar.textContent = '🔄 Пробиваем канал (TURN)...';
-    else if (st === 'connected' || st === 'completed') stBar.textContent = '🟢 Канал WebRTC установлен, ждём видео...';
+    if (st === 'checking') sb.textContent = '🔄 Пробиваем канал (TURN 130.49.211.32)...';
+    else if (st === 'connected' || st === 'completed') sb.textContent = '🟢 Канал WebRTC есть, ждём видеокадры...';
+    else if (st === 'disconnected') sb.textContent = '⏳ Обрыв связи, ждём...';
     else if (st === 'failed') {
-      stBar.textContent = '⚠️ Обрыв WebRTC, переподключение...';
+      sb.textContent = '⚠️ Ошибка ICE (failed), переподключение...';
       msbStreamHub._lastOfferTs = 0;
       sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
     }
@@ -7057,7 +7055,7 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
 
   pc.ontrack = function (ev) {
     var player = document.getElementById('msb-sroom-player');
-    var stBar = document.getElementById('msb-sroom-status-bar');
+    var sb = document.getElementById('msb-sroom-status-bar');
     if (!player || !ev.track) return;
 
     if (ev.track.kind === 'audio') {
@@ -7084,22 +7082,27 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       player.muted = true;
       player.srcObject = vStream;
 
+      if (sb) sb.textContent = '🎬 Получен видеотрек, запускаем плеер...';
+
       var forcePlay = function () {
-        player.play().catch(function () {
-          setTimeout(function () { player.play().catch(function () {}); }, 300);
+        player.play().then(function () {
+          if (sb) sb.textContent = '🟢 Эфир от ' + broadcasterName + ' (' + (player.videoWidth || 0) + 'x' + (player.videoHeight || 0) + ')';
+        }).catch(function (err) {
+          if (sb) sb.textContent = '⚠️ Плеер заблокирован: ' + (err && err.message ? err.message : 'play error');
+          setTimeout(function () { player.play().catch(function () {}); }, 400);
         });
       };
       ev.track.onunmute = forcePlay;
       player.onloadedmetadata = forcePlay;
+      player.onplaying = function () {
+        if (sb) sb.textContent = '🟢 Прямой эфир от ' + broadcasterName + ' (' + player.videoWidth + 'x' + player.videoHeight + ')';
+      };
       forcePlay();
-      if (stBar) stBar.textContent = '🟢 Прямой эфир от ' + broadcasterName;
     }
   };
 
   try {
     await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
-
-
     while (msbStreamHub.viewerIceQueue.length > 0) {
       var c = msbStreamHub.viewerIceQueue.shift();
       try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
@@ -7113,8 +7116,12 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       to: broadcasterName,
       sdp: pc.localDescription
     });
-  } catch (e) {}
+    if (stBar) stBar.textContent = '📤 Answer отправлен, ждём соединение...';
+  } catch (e) {
+    if (stBar) stBar.textContent = '❌ Ошибка SDP: ' + (e && e.message ? e.message : String(e));
+  }
 }
+
 
 window.joinMsbStreamRoom = function (roomId) {
 
