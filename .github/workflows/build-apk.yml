@@ -836,6 +836,8 @@ jobs:
               private SurfaceTextureHelper surfaceHelper;
               private VideoSource videoSource;
               private VideoTrack localVideoTrack;
+              private AudioSource audioSource;
+              private AudioTrack localAudioTrack;
               private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
               private final Map<String, List<IceCandidate>> pendingIce = new ConcurrentHashMap<>();
               private final List<PeerConnection.IceServer> iceServers = new ArrayList<>();
@@ -843,7 +845,14 @@ jobs:
               private VideoFileRenderer fileRenderer;
               private volatile boolean isRecordingToPhone = false;
               private String currentRecordPath = "";
-              public static void setMicMuted(boolean muted) {}
+
+              public static void setMicMuted(boolean muted) {
+                  MsbScreenShareService svc = instance;
+                  if (svc != null && svc.localAudioTrack != null) {
+                      try { svc.localAudioTrack.setEnabled(!muted); } catch (Exception ignored) {}
+                  }
+              }
+
               private OkHttpClient wsClient;
               private volatile WebSocket directWs;
               private volatile boolean isRunning = false;
@@ -943,11 +952,22 @@ jobs:
 
               private void initIceServers() {
                   iceServers.clear();
-                  String gHost = String.join(".", "stun", "l", "google", "com");
-                  iceServers.add(PeerConnection.IceServer.builder("stun:" + gHost + ":19302").createIceServer());
-                  iceServers.add(PeerConnection.IceServer.builder("stun:74.125.250.129:19302").createIceServer());
-                  iceServers.add(PeerConnection.IceServer.builder("stun:162.159.207.0:3478").createIceServer());
+                  String turnIp = String.join(".", "130", "49", "211", "32");
+                  iceServers.add(PeerConnection.IceServer.builder("stun:" + turnIp + ":443").createIceServer());
+                  iceServers.add(
+                      PeerConnection.IceServer.builder("turn:" + turnIp + ":443?transport=udp")
+                          .setUsername("msb55115")
+                          .setPassword("msb_pass_55115")
+                          .createIceServer()
+                  );
+                  iceServers.add(
+                      PeerConnection.IceServer.builder("turn:" + turnIp + ":443?transport=tcp")
+                          .setUsername("msb55115")
+                          .setPassword("msb_pass_55115")
+                          .createIceServer()
+                  );
               }
+
 
 
               private void initWebRtcScreenTrack(Intent permData) {
@@ -985,7 +1005,14 @@ jobs:
 
                   localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
                   localVideoTrack.setEnabled(true);
+
+                  try {
+                      audioSource = factory.createAudioSource(new MediaConstraints());
+                      localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
+                      localAudioTrack.setEnabled(true);
+                  } catch (Exception ignored) {}
               }
+
               private void connectSignalingWs() {
                   if (serverOrigin.isEmpty() || roomId.isEmpty()) return;
                   if (wsClient == null) {
@@ -1118,10 +1145,8 @@ jobs:
                           vSender.setParameters(params);
                       }
                   }
-                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                      startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-                  } else {
-                      startForeground(NOTIF_ID, notif);
+                  if (localAudioTrack != null) {
+                      pc.addTrack(localAudioTrack, ids);
                   }
 
                   pc.createOffer(new SimpleSdpObserver() {
@@ -1189,6 +1214,7 @@ jobs:
                   peers.clear();
                   try { if (screenCapturer != null) { screenCapturer.stopCapture(); screenCapturer.dispose(); } } catch (Exception ignored) {}
                   try { if (videoSource != null) videoSource.dispose(); } catch (Exception ignored) {}
+                  try { if (audioSource != null) audioSource.dispose(); } catch (Exception ignored) {}
                   try { if (surfaceHelper != null) surfaceHelper.dispose(); } catch (Exception ignored) {}
                   try { if (factory != null) factory.dispose(); } catch (Exception ignored) {}
                   try { if (eglBase != null) eglBase.release(); } catch (Exception ignored) {}
