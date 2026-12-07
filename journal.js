@@ -2571,12 +2571,19 @@ function openMsgPhotoViewer(src, title, hideSettings, isMyOwnAvatar) {
             shareBtn.type = 'button';
             shareBtn.id = 'msb-av-viewer-share-btn';
             shareBtn.className = 'msb-themed-btn-alt';
-            shareBtn.style.cssText = 'width:100%; margin:10px 0 4px 0; display:none;';
+            shareBtn.style.cssText = 'width:100%; margin:10px 0 8px 0; display:none;';
             shareBtn.innerText = '📤 Поделиться приложением';
             shareBtn.onclick = function() { shareMsbAppToExternalApps(); };
-            const closeBtn = modal.querySelector('.viewer-btn');
+
+            const cardBox = modal.querySelector('.login-box, .modal-box, .msb-themed-card') || modal.firstElementChild;
+            const allBtns = cardBox ? Array.from(cardBox.querySelectorAll('button')) : [];
+            const closeBtn = allBtns.find(function(b) {
+                return b.classList.contains('viewer-btn') || (b.textContent && b.textContent.indexOf('Закрыть') !== -1);
+            });
             if (closeBtn && closeBtn.parentElement) {
                 closeBtn.parentElement.insertBefore(shareBtn, closeBtn);
+            } else if (cardBox) {
+                cardBox.appendChild(shareBtn);
             }
         }
         shareBtn.style.display = isMyOwnAvatar ? 'block' : 'none';
