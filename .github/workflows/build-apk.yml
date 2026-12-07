@@ -1171,21 +1171,16 @@ jobs:
                       .setContentTitle("🎥 Адаптивный WebRTC-стрим")
                       .setContentText("МСБ-55115 • Автоподстройка под скорость сети")
                       .setOngoing(true).build();
-                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                      int fgsTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
-                      if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
-                              == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                          fgsTypes |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-                      }
-                      startForeground(NOTIF_ID, notif, fgsTypes);
-                  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                       startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
                   } else {
                       startForeground(NOTIF_ID, notif);
                   }
+              }
 
               @Override
               public void onDestroy() {
+
                   stopPhoneRecording();
                   instance = null;
                   isRunning = false;
