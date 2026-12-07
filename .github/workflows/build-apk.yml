@@ -976,8 +976,8 @@ jobs:
                       PeerConnectionFactory.InitializationOptions.builder(getApplicationContext())
                           .setEnableInternalTracer(false).createInitializationOptions()
                   );
-                  VideoEncoderFactory enc = new SoftwareVideoEncoderFactory();
-                  VideoDecoderFactory dec = new SoftwareVideoDecoderFactory();
+                  DefaultVideoEncoderFactory enc = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
+                  DefaultVideoDecoderFactory dec = new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
                   factory = PeerConnectionFactory.builder()
                       .setVideoEncoderFactory(enc)
                       .setVideoDecoderFactory(dec)
@@ -1014,7 +1014,6 @@ jobs:
                       localAudioTrack.setEnabled(true);
                   } catch (Exception ignored) {}
               }
-
 
               private void connectSignalingWs() {
                   if (serverOrigin.isEmpty() || roomId.isEmpty()) return;
