@@ -976,8 +976,8 @@ jobs:
                       PeerConnectionFactory.InitializationOptions.builder(getApplicationContext())
                           .setEnableInternalTracer(false).createInitializationOptions()
                   );
-                  DefaultVideoEncoderFactory enc = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
-                  DefaultVideoDecoderFactory dec = new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
+                  VideoEncoderFactory enc = new SoftwareVideoEncoderFactory();
+                  VideoDecoderFactory dec = new SoftwareVideoDecoderFactory();
                   factory = PeerConnectionFactory.builder()
                       .setVideoEncoderFactory(enc)
                       .setVideoDecoderFactory(dec)
@@ -995,16 +995,26 @@ jobs:
                   WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                   DisplayMetrics dm = new DisplayMetrics();
                   wm.getDefaultDisplay().getRealMetrics(dm);
-                  int capW = Math.min(900, (dm.widthPixels / 2) * 2);
-                  int capH = Math.min(1600, (dm.heightPixels / 2) * 2);
+                  int rawW = Math.min(720, dm.widthPixels);
+                  int rawH = Math.min(1280, dm.heightPixels);
+                  int capW = Math.max(320, (rawW / 16) * 16);
+                  int capH = Math.max(480, (rawH / 16) * 16);
 
                   surfaceHelper = SurfaceTextureHelper.create("MsbWebRtcCap", eglBase.getEglBaseContext());
                   videoSource = factory.createVideoSource(true);
                   screenCapturer.initialize(surfaceHelper, getApplicationContext(), videoSource.getCapturerObserver());
-                  screenCapturer.startCapture(capW, capH, 24);
+                  screenCapturer.startCapture(capW, capH, 20);
 
                   localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
                   localVideoTrack.setEnabled(true);
+
+                  try {
+                      audioSource = factory.createAudioSource(new MediaConstraints());
+                      localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
+                      localAudioTrack.setEnabled(true);
+                  } catch (Exception ignored) {}
+              }
+
 
                   try {
                       audioSource = factory.createAudioSource(new MediaConstraints());
@@ -1171,7 +1181,10 @@ jobs:
                   if (ws == null) return;
                   try {
                       JSONObject obj = new JSONObject();
-                      obj.put("type", type).put("roomId", roomId).put("user", userName).put("from", userName);
+                      obj.put("type", type);
+                      obj.put("roomId", roomId);
+                      obj.put("user", userName);
+                      obj.put("from", userName);
                       if ("sroom_start_broadcast".equals(type)) {
                           obj.put("isNativeCast", true);
                       }
