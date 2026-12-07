@@ -1015,12 +1015,6 @@ jobs:
                   } catch (Exception ignored) {}
               }
 
-                  try {
-                      audioSource = factory.createAudioSource(new MediaConstraints());
-                      localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
-                      localAudioTrack.setEnabled(true);
-                  } catch (Exception ignored) {}
-              }
 
               private void connectSignalingWs() {
                   if (serverOrigin.isEmpty() || roomId.isEmpty()) return;
