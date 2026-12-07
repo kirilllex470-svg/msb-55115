@@ -4126,10 +4126,13 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
     var mediaSrc = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(msg.text) : msg.text;
     if (msg.type === 'audio') {
         contentHTML = buildMsbVoicePlayerHTML(mediaSrc, msg.id);
+        if ((Date.now() - Number(msg.timestamp || 0)) < 600000) {
+            fetch(mediaSrc, { cache: 'force-cache' }).catch(function() {});
+        }
     } else if (msg.type === 'video') {
         bubble.classList.add('video-bubble-clean');
         var isRecentVid = (Date.now() - Number(msg.timestamp || 0)) < 3600000;
-        var preloadMode = isRecentVid ? 'metadata' : 'none';
+        var preloadMode = isRecentVid ? 'auto' : 'none';
         var previewSrc = isRecentVid
             ? (mediaSrc + (String(mediaSrc).indexOf('#') === -1 ? '#t=0.1' : ''))
             : mediaSrc;

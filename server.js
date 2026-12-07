@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v245';",
+    "const SHELL_CACHE = 'msb55115-shell-v246';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -624,22 +624,7 @@ const SW_CODE = [
     "self.addEventListener('fetch', function(event) {",
     "    const url = new URL(event.request.url);",
     "    if (event.request.method !== 'GET') return;",
-    "    if (url.pathname.startsWith('/api/') || url.pathname === '/maps-list' || url.pathname === '/archive-data') return;",
-    "    if (url.pathname.startsWith('/uploads/')) {",
-    "        event.respondWith(caches.open(MEDIA_CACHE).then(function(cache) {",
-    "            return cache.match(url.pathname).then(function(cachedRes) {",
-    "                if (cachedRes) return buildRangeResponse(event.request, cachedRes);",
-    "                return fetch(url.pathname).then(function(networkRes) {",
-    "                    if (networkRes && networkRes.status === 200) {",
-    "                        cache.put(url.pathname, networkRes.clone());",
-    "                        return buildRangeResponse(event.request, networkRes);",
-    "                    }",
-    "                    return networkRes;",
-    "                });",
-    "            });",
-    "        }));",
-    "        return;",
-    "    }"
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/maps-list' || url.pathname === '/archive-data') return;
 ].join('\n') + '\n' + [
     "    event.respondWith(caches.match(event.request, { ignoreSearch: true }).then(function(cachedRes) {",
     "        const netFetch = fetch(event.request).then(function(networkRes) {",
