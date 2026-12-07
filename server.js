@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v226';",
+    "const SHELL_CACHE = 'msb55115-shell-v227';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2942,12 +2942,22 @@ wss.on('connection', function(ws) {
                     }, ws);
                     if (r.broadcaster && r.broadcaster.toLowerCase() !== uKey) {
                         const bKey = r.broadcaster.toLowerCase();
+                        let sentToCast = false;
                         wss.clients.forEach(function(cl) {
-                            if (cl.readyState === WebSocket.OPEN && cl.userIdentity === bKey && cl.activeStreamRoomId === r.id) {
+                            if (cl.readyState === WebSocket.OPEN && cl.userIdentity === bKey && cl.activeStreamRoomId === r.id && cl.isBroadcasterWs) {
+                                sentToCast = true;
                                 try { cl.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: uClean })); } catch (e) {}
                             }
                         });
+                        if (!sentToCast) {
+                            wss.clients.forEach(function(cl) {
+                                if (cl.readyState === WebSocket.OPEN && cl.userIdentity === bKey && cl.activeStreamRoomId === r.id) {
+                                    try { cl.send(JSON.stringify({ type: 'sroom_viewer_ready', roomId: r.id, viewer: uClean })); } catch (e) {}
+                                }
+                            });
+                        }
                     }
+
                     broadcastWS({ type: 'sroom_list_updated' });
                     return;
                 }

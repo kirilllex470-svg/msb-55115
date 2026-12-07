@@ -6100,7 +6100,6 @@ var MSB_SROOM_RTC_CFG = {
   iceServers: [
     {
       urls: [
-        'stun:' + SROOM_TURN_IP + ':443',
         'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
         'turn:' + SROOM_TURN_IP + ':443?transport=udp'
       ],
@@ -6109,7 +6108,6 @@ var MSB_SROOM_RTC_CFG = {
     }
   ]
 };
-
 
 function msbEnsureStreamStyles() {
   var old = document.getElementById('msb-sroom-injected-css');
@@ -6988,7 +6986,10 @@ async function createBroadcasterOfferForViewer(viewerName) {
   };
 
   try {
-    var offer = await pc.createOffer();
+    var offer = await pc.createOffer({
+      offerToReceiveVideo: true,
+      offerToReceiveAudio: true
+    });
     await pc.setLocalDescription(offer);
     applyAdaptiveTier(pc, 1);
     sendMsbStreamWS({
@@ -7055,15 +7056,13 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     }
   };
 
-  var remoteVideoStream = new MediaStream();
-  var remoteAudioStream = new MediaStream();
   pc.ontrack = function (ev) {
     var player = document.getElementById('msb-sroom-player');
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (!player || !ev.track) return;
 
     if (ev.track.kind === 'audio') {
-      remoteAudioStream.addTrack(ev.track);
+      var aStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
       var audEl = document.getElementById('msb-sroom-remote-audio');
       if (!audEl) {
         audEl = document.createElement('audio');
@@ -7072,14 +7071,15 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
         audEl.setAttribute('playsinline', '');
         document.body.appendChild(audEl);
       }
-      audEl.srcObject = remoteAudioStream;
+      audEl.srcObject = aStream;
       audEl.muted = false;
       audEl.volume = 1.0;
       audEl.play().catch(function () {});
     } else if (ev.track.kind === 'video') {
-      remoteVideoStream.addTrack(ev.track);
       var fastCvs = document.getElementById('msb-sroom-fast-canvas');
       if (fastCvs) fastCvs.remove();
+
+      var vStream = new MediaStream([ev.track]);
       player.style.display = 'block';
       player.style.opacity = '1';
       player.style.visibility = 'visible';
@@ -7087,16 +7087,21 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       player.setAttribute('autoplay', '');
       player.playsInline = true;
       player.muted = true;
-      player.srcObject = remoteVideoStream;
-      player.onloadedmetadata = function () {
-        player.play().catch(function () {});
+      player.srcObject = null;
+      player.srcObject = vStream;
+
+      var forcePlay = function () {
+        player.play().catch(function () {
+          setTimeout(function () { player.play().catch(function () {}); }, 400);
+        });
       };
-      player.play().catch(function () {});
+      ev.track.onunmute = forcePlay;
+      player.onloadedmetadata = forcePlay;
+      forcePlay();
     }
 
     if (stBar) stBar.textContent = '🟢 Прямой эфир от ' + broadcasterName;
   };
-
 
   try {
     await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
