@@ -7080,7 +7080,7 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       var fastCvs = document.getElementById('msb-sroom-fast-canvas');
       if (fastCvs) fastCvs.remove();
 
-      var vStream = new MediaStream([ev.track]);
+      var vStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
       player.style.display = 'block';
       player.style.opacity = '1';
       player.style.visibility = 'visible';
@@ -7088,12 +7088,13 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
       player.setAttribute('autoplay', '');
       player.playsInline = true;
       player.muted = true;
-      player.srcObject = null;
-      player.srcObject = vStream;
+      if (player.srcObject !== vStream) {
+        player.srcObject = vStream;
+      }
 
       var forcePlay = function () {
         player.play().catch(function () {
-          setTimeout(function () { player.play().catch(function () {}); }, 400);
+          setTimeout(function () { player.play().catch(function () {}); }, 350);
         });
       };
       ev.track.onunmute = forcePlay;
