@@ -1015,7 +1015,6 @@ jobs:
                   } catch (Exception ignored) {}
               }
 
-
                   try {
                       audioSource = factory.createAudioSource(new MediaConstraints());
                       localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
