@@ -6946,7 +6946,6 @@ function closeAllStreamRtcPeers() {
   msbStreamHub._lastOfferTs = 0;
   msbStreamHub.viewerIceQueue = [];
 }
-
 async function createBroadcasterOfferForViewer(viewerName) {
   if (msbStreamHub.nativeCaptureActive) return;
   if (!msbStreamHub.isBroadcaster || !msbStreamHub.localScreenStream || !msbStreamHub.currentRoom) return;
@@ -7564,38 +7563,8 @@ window.toggleSroomVoiceMic = async function () {
   var me = getActiveChatIdentity();
   if (!msbStreamHub.currentRoom || !me) return;
 
-  // В APK запрашиваем системное разрешение микрофона, но звук пускаем по общему голосовому WebRTC-каналу комнаты!
   if (window.MsbNative && typeof window.MsbNative.ensureMicPermission === 'function') {
     try { window.MsbNative.ensureMicPermission(); } catch (e) {}
-  }
-
-  if (!msbStreamHub.localVoiceStream) {
-    try {
-      msbStreamHub.localVoiceStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        video: false
-      });
-      msbStreamHub.voiceMuted = false;
-
-      if (btn) {
-        btn.textContent = '🎙️ Микрофон';
-        btn.style.borderColor = '#22c55e';
-        btn.style.background = 'rgba(22, 101, 52, 0.9)';
-      }
-      var meLow = me.toLowerCase();
-      (msbStreamHub.participants || []).forEach(function (p) {
-        if (String(p).trim().toLowerCase() !== meLow) {
-          createVoicePeerConnection(p, true);
-        }
-      });
-    } catch (e) {
-      alert('❌ Нет доступа к микрофону!');
-    }
-    return;
   }
 
   msbStreamHub.voiceMuted = !msbStreamHub.voiceMuted;

@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v228';",
+    "const SHELL_CACHE = 'msb55115-shell-v229';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2835,6 +2835,10 @@ wss.on('connection', function(ws) {
         if (ws.activeStreamRoomId && msbStreamRooms[ws.activeStreamRoomId]) {
             const sr = msbStreamRooms[ws.activeStreamRoomId];
             const uLeft = ws.userIdentity || '';
+            const wasBroadcaster = Boolean(ws.isBroadcasterWs);
+            ws.activeStreamRoomId = null;
+            ws.isBroadcasterWs = false;
+            ws.isNativeCastWs = false;
             setTimeout(function() {
                 let reconnected = false;
                 let hasActiveBroadcasterWs = false;
@@ -2844,10 +2848,12 @@ wss.on('connection', function(ws) {
                         if (cl.isBroadcasterWs) hasActiveBroadcasterWs = true;
                     }
                 });
-                if (reconnected) return;
-                if (uLeft && sr.viewers) delete sr.viewers[uLeft];
-                if (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft && !hasActiveBroadcasterWs) {
+                if (!reconnected && uLeft && sr.viewers) {
+                    delete sr.viewers[uLeft];
+                }
+                if ((wasBroadcaster || (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft)) && !hasActiveBroadcasterWs) {
                     sr.broadcaster = '';
+                    sr.streamHeaderPacket = null;
                     broadcastToStreamRoom(sr.id, { type: 'sroom_broadcast_stopped', roomId: sr.id });
                 }
                 broadcastToStreamRoom(sr.id, {
@@ -2857,9 +2863,8 @@ wss.on('connection', function(ws) {
                     participants: Object.values(sr.viewers || {})
                 });
                 broadcastWS({ type: 'sroom_list_updated' });
-            }, 45000);
+            }, 1500);
         }
-
         if (ws.userIdentity) {
             const key = ws.userIdentity;
             // Если звонящий потерял интернет во время набора — через 4 сек гасим вечный дозвон у получателя
