@@ -1151,6 +1151,10 @@ jobs:
                       pc.addTrack(localAudioTrack, ids);
                   }
 
+                  MediaConstraints sdpConstraints = new MediaConstraints();
+                  sdpConstraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"));
+                  sdpConstraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"));
+
                   pc.createOffer(new SimpleSdpObserver() {
                       @Override
                       public void onCreateSuccess(SessionDescription sdp) {
@@ -1166,7 +1170,7 @@ jobs:
                               }
                           }, sdp);
                       }
-                  }, new MediaConstraints());
+                  }, sdpConstraints);
               }
 
               private void sendJson(WebSocket ws, String type, String to, JSONObject sdp, JSONObject cand) {
