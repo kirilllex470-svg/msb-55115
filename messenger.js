@@ -4117,8 +4117,12 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
         contentHTML = buildMsbVoicePlayerHTML(mediaSrc, msg.id);
     } else if (msg.type === 'video') {
         bubble.classList.add('video-bubble-clean');
-        var previewSrc = mediaSrc + (String(mediaSrc).indexOf('#') === -1 ? '#t=0.1' : '');
-        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + previewSrc + '" playsinline muted preload="metadata" onloadeddata="this.currentTime=0.1" onclick="playVideoWithSound(this)"></video></div>';
+        var isRecentVid = (Date.now() - Number(msg.timestamp || 0)) < 3600000;
+        var preloadMode = isRecentVid ? 'metadata' : 'none';
+        var previewSrc = isRecentVid
+            ? (mediaSrc + (String(mediaSrc).indexOf('#') === -1 ? '#t=0.1' : ''))
+            : mediaSrc;
+        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + previewSrc + '" playsinline muted preload="' + preloadMode + '" onloadeddata="this.currentTime=0.1" onclick="playVideoWithSound(this)"></video></div>';
     } else if (msg.type === 'gif') {
         contentHTML = '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">';
     } else if (msg.type === 'file') {
@@ -4135,7 +4139,7 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
             }
         } catch (e) { contentHTML = '<div class="msg-text">Поврежденный файл</div>'; }
 
-     } else if (msg.type === 'missed_call') {
+    } else if (msg.type === 'missed_call') {
         var callTargetName = isMy ? (msg.target || currentPartner || '') : (msg.sender || currentPartner || '');
         var safeCallTarget = String(callTargetName).replace(/'/g, "\\'");
         var missedTitle = isMy ? '📵 Недозвон (абонент не ответил)' : '📵 Пропущенный вызов';
@@ -4176,8 +4180,6 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
         contentHTML = '<div class="msg-text">' + renderMessageTextWithLiveEmojis(msg.text) + '</div>';
     }
 
-
-
     var editedBadge = msg.edited
         ? '<span class="msg-edited-tag">(изм.)</span>'
         : '';
@@ -4190,6 +4192,7 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
     setupSwipe(row, msg.id, msg.text, msg.type, msg.sender);
     attachLongPressActions(row, msg, isMy);
 }
+
 var activeMsbAudio = null;
 var activeMsbAudioCard = null;
 var msbAudioRaf = null;

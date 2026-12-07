@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v237';",
+    "const SHELL_CACHE = 'msb55115-shell-v239';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1678,7 +1678,6 @@ const server = http.createServer(function(req, res) {
                 else if (ext === '.gif') contentType = 'image/gif';
                 else if (ext === '.pdf') contentType = 'application/pdf';
             }
-            const isStreamMedia = (ext === '.webm' || ext === '.mp4');
             const range = req.headers.range;
             if (range && !isDownload) {
                 const parts = range.replace(/bytes=/, "").split("-");
@@ -1693,7 +1692,7 @@ const server = http.createServer(function(req, res) {
                     'Accept-Ranges': 'bytes',
                     'Content-Length': (end - start) + 1,
                     'Content-Type': contentType,
-                    'Cache-Control': isStreamMedia ? 'no-store' : 'public, max-age=86400'
+                    'Cache-Control': 'public, max-age=604800, immutable'
                 });
                 fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
             } else {
@@ -1701,7 +1700,7 @@ const server = http.createServer(function(req, res) {
                     'Content-Length': stat.size,
                     'Content-Type': contentType,
                     'Accept-Ranges': 'bytes',
-                    'Cache-Control': (isDownload || isStreamMedia) ? 'no-store' : 'public, max-age=86400'
+                    'Cache-Control': isDownload ? 'no-store' : 'public, max-age=604800, immutable'
                 };
 
                 if (isDownload) {
@@ -2266,15 +2265,18 @@ function handleMultipartSend(req, res) {
         saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req, res);
     });
 }
-function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req, res) {
+async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req, res) {
     const sender = String(fields.sender || '').trim();
     const room = String(fields.room || '').trim().toLowerCase();
     const type = fields.type || 'text';
 
     const clientMsgId = fields.clientMsgId ? String(fields.clientMsgId).trim() : null;
     if (!sender || !room) {
-        res.writeHead(400);
-        return res.end('Incomplete');
+        if (res) {
+            res.writeHead(400);
+            return res.end('Incomplete');
+        }
+        return;
     }
     markUserOnline(sender);
     if (typingDB[room]) delete typingDB[room][sender];
@@ -2288,19 +2290,21 @@ function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req
         }
     }
 
-
-
     let finalContent = fields.text || '';
     if ((type === 'audio' || type === 'video' || type === 'file') && fileBuffer && fileBuffer.length > 0) {
         const durMatch = String(originalFileName || '').match(/voice_(\d+)s/i);
         const durTag = (type === 'audio' && durMatch) ? ('_voice_' + durMatch[1] + 's') : '';
         const fileName = type + durTag + '_' + crypto.randomBytes(6).toString('hex') + '.' + fileExt;
-        fs.promises.writeFile(path.join(UPLOADS_DIR, fileName), fileBuffer).catch(function() {});
+        try {
+            await fs.promises.writeFile(path.join(UPLOADS_DIR, fileName), fileBuffer);
+        } catch (err) {
+            if (res) return sendJsonCompressed(req, res, 500, { ok: false });
+            return;
+        }
         finalContent = (type === 'file')
             ? JSON.stringify({ path: '/uploads/' + fileName, name: originalFileName })
             : ('/uploads/' + fileName);
     }
-
 
     const timeStr = getServerDateTime();
     const newMsgObj = {
@@ -2316,10 +2320,9 @@ function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req
         quoteText: fields.quoteText || null,
         quoteSender: fields.quoteSender || null
     };
-      roomsDB[room].push(newMsgObj);
+    roomsDB[room].push(newMsgObj);
     if (roomsDB[room].length > 150) roomsDB[room].shift();
     writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
-
 
     broadcastWS({ type: 'chat_new_msg', room: room, msg: newMsgObj });
     notifyJournalFromMessenger(room, sender, finalContent, type, timeStr);
@@ -2327,7 +2330,6 @@ function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileName, req
         return sendJsonCompressed(req, res, 200, { ok: true, msg: newMsgObj });
     }
 }
-
 
 function notifyJournalFromMessenger(room, sender, rawContent, type, timeStr) {
     let cleanText = rawContent || '';
