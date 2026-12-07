@@ -4734,6 +4734,28 @@ function updateTotalUnreadBadge() {
     if (total > 0) badge.innerText = total;
 }
 
+function uploadAnyFile(inputEl) {
+    chatUser = getActiveChatIdentity();
+    if (!inputEl || !inputEl.files || inputEl.files.length === 0 || !currentRoomId || !chatUser) return;
+    var file = inputEl.files.item(0);
+    if (!file) return;
+    var qId = quotedMessageId || null;
+    var qTxt = quotedMessageText || null;
+    var qSnd = quotedMessageSender || null;
+    cancelReply();
+    enqueueChatPayload({
+        sender: chatUser,
+        room: currentRoomId,
+        type: 'file',
+        blob: file,
+        fileName: file.name || 'file.bin',
+        quoteId: qId,
+        quoteText: qTxt,
+        quoteSender: qSnd
+    });
+    inputEl.value = '';
+}
+
 window.addEventListener('online', function() { clearNetworkErrorBanner(); flushOutboxQueue(); if (currentRoomId) { fetchMessages(); markChatAsRead(currentRoomId); } });
 setInterval(function() {
     if (msbOutboxQueue.length > 0 && document.visibilityState === 'visible') {
