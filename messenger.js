@@ -4131,12 +4131,12 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
         }
     } else if (msg.type === 'video') {
         bubble.classList.add('video-bubble-clean');
-        var isRecentVid = (Date.now() - Number(msg.timestamp || 0)) < 3600000;
-        var preloadMode = isRecentVid ? 'auto' : 'none';
-        var previewSrc = isRecentVid
-            ? (mediaSrc + (String(mediaSrc).indexOf('#') === -1 ? '#t=0.1' : ''))
-            : mediaSrc;
-        contentHTML = '<div class="video-round-wrap"><video class="video-round" src="' + previewSrc + '" playsinline muted preload="' + preloadMode + '" onloadeddata="this.currentTime=0.1" onclick="playVideoWithSound(this)"></video></div>';
+        var isRecentVid = (Date.now() - Number(msg.timestamp || 0)) < 900000;
+        var preloadMode = isRecentVid ? 'metadata' : 'none';
+        contentHTML = '<div class="video-round-wrap"><video class="video-round" data-orig-src="' + escapeEdgeHtml(mediaSrc) + '" src="' + escapeEdgeHtml(mediaSrc) + '" playsinline muted preload="' + preloadMode + '" onloadeddata="if(!this.dataset.initSeek){this.dataset.initSeek=1;this.currentTime=0.1;}" onclick="playVideoWithSound(this)"></video></div>';
+        if (isRecentVid && typeof preloadRoundVideoToBlob === 'function') {
+            preloadRoundVideoToBlob(mediaSrc);
+        }
     } else if (msg.type === 'gif') {
         contentHTML = '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">';
     } else if (msg.type === 'file') {
@@ -4627,6 +4627,33 @@ function closeBigVideoRoundOverlay() {
     }
 }
 
+window._msbVideoBlobCache = window._msbVideoBlobCache || {};
+window._msbVideoBlobPending = window._msbVideoBlobPending || {};
+
+function preloadRoundVideoToBlob(url) {
+    if (!url || url.indexOf('blob:') === 0) return;
+    if (window._msbVideoBlobCache[url] || window._msbVideoBlobPending[url]) return;
+    window._msbVideoBlobPending[url] = true;
+    fetch(url)
+        .then(function(r) {
+            if (!r.ok) throw new Error('HTTP');
+            return r.blob();
+        })
+        .then(function(b) {
+            delete window._msbVideoBlobPending[url];
+            if (b && b.size > 0) {
+                var bUrl = URL.createObjectURL(b);
+                window._msbVideoBlobCache[url] = bUrl;
+                document.querySelectorAll('video.video-round[data-orig-src="' + url + '"]').forEach(function(el) {
+                    if (el.src !== bUrl) el.src = bUrl;
+                });
+            }
+        })
+        .catch(function() {
+            delete window._msbVideoBlobPending[url];
+        });
+}
+
 function playVideoWithSound(v) {
     if (!v) return;
     if (videoRecorder && videoRecorder.state === 'recording') return;
@@ -4668,14 +4695,19 @@ function playVideoWithSound(v) {
     activeSmallRoundVideo = v;
     v.style.visibility = 'hidden';
 
-    var rawSrc = String(v.getAttribute('src') || v.src || '');
+    var rawSrc = String(v.getAttribute('data-orig-src') || v.getAttribute('src') || v.src || '');
     var hashPos = rawSrc.indexOf('#');
     var cleanSrc = (hashPos !== -1) ? rawSrc.substring(0, hashPos) : rawSrc;
     var secMatch = cleanSrc.match(/video_(\d+)s/i);
     var presetSec = secMatch ? Number(secMatch[1]) : 0;
 
+    var cachedBlobUrl = (window._msbVideoBlobCache && window._msbVideoBlobCache[cleanSrc]) || '';
+    if (!cachedBlobUrl && typeof preloadRoundVideoToBlob === 'function') {
+        preloadRoundVideoToBlob(cleanSrc);
+    }
+
     ov.style.display = 'block';
-    floatVid.src = cleanSrc;
+    floatVid.src = cachedBlobUrl || cleanSrc;
     floatVid.style.display = 'block';
     floatVid.muted = false;
     floatVid.loop = false;
