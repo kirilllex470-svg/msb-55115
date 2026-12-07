@@ -6100,8 +6100,9 @@ var MSB_SROOM_RTC_CFG = {
   iceServers: [
     {
       urls: [
-        'turn:' + SROOM_TURN_IP + ':443?transport=tcp',
-        'turn:' + SROOM_TURN_IP + ':443?transport=udp'
+        'stun:' + SROOM_TURN_IP + ':443',
+        'turn:' + SROOM_TURN_IP + ':443?transport=udp',
+        'turn:' + SROOM_TURN_IP + ':443?transport=tcp'
       ],
       username: 'msb55115',
       credential: 'msb_pass_55115'
@@ -6942,6 +6943,7 @@ function closeAllStreamRtcPeers() {
     try { msbStreamHub.viewerPc.close(); } catch (e) {}
     msbStreamHub.viewerPc = null;
   }
+  msbStreamHub._lastOfferTs = 0;
   msbStreamHub.viewerIceQueue = [];
 }
 
@@ -7562,27 +7564,9 @@ window.toggleSroomVoiceMic = async function () {
   var me = getActiveChatIdentity();
   if (!msbStreamHub.currentRoom || !me) return;
 
-  // В Android APK всегда переключаем нативный микрофон службы стрима
-  if (window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
-    msbStreamHub.voiceMuted = !msbStreamHub.voiceMuted;
-    window.MsbNative.setStreamMicMuted(msbStreamHub.voiceMuted);
-    if (msbStreamHub.localVoiceStream) {
-      msbStreamHub.localVoiceStream.getAudioTracks().forEach(function (t) {
-        t.enabled = !msbStreamHub.voiceMuted;
-      });
-    }
-    if (btn) {
-      if (msbStreamHub.voiceMuted) {
-        btn.textContent = '🔇 Микрофон';
-        btn.style.borderColor = '#94a3b8';
-        btn.style.background = 'rgba(15, 23, 42, 0.88)';
-      } else {
-        btn.textContent = '🎙️ Микрофон';
-        btn.style.borderColor = '#22c55e';
-        btn.style.background = 'rgba(22, 101, 52, 0.9)';
-      }
-    }
-    return;
+  // В APK запрашиваем системное разрешение микрофона, но звук пускаем по общему голосовому WebRTC-каналу комнаты!
+  if (window.MsbNative && typeof window.MsbNative.ensureMicPermission === 'function') {
+    try { window.MsbNative.ensureMicPermission(); } catch (e) {}
   }
 
   if (!msbStreamHub.localVoiceStream) {

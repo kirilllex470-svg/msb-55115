@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v227';",
+    "const SHELL_CACHE = 'msb55115-shell-v228';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2822,6 +2822,16 @@ wss.on('connection', function(ws) {
     ws.on('pong', function() { ws.isAlive = true; });
 
     ws.on('close', function() {
+        if (ws.isNativeCastWs && ws.activeStreamRoomId && msbStreamRooms[ws.activeStreamRoomId]) {
+            const srNow = msbStreamRooms[ws.activeStreamRoomId];
+            ws.isBroadcasterWs = false;
+            ws.isNativeCastWs = false;
+            if (srNow.broadcaster && srNow.broadcaster.toLowerCase() === (ws.userIdentity || '')) {
+                srNow.broadcaster = '';
+                broadcastToStreamRoom(srNow.id, { type: 'sroom_broadcast_stopped', roomId: srNow.id });
+                broadcastWS({ type: 'sroom_list_updated' });
+            }
+        }
         if (ws.activeStreamRoomId && msbStreamRooms[ws.activeStreamRoomId]) {
             const sr = msbStreamRooms[ws.activeStreamRoomId];
             const uLeft = ws.userIdentity || '';
@@ -2964,9 +2974,19 @@ wss.on('connection', function(ws) {
 
                 if (msg.type === 'sroom_leave') {
                     ws.activeStreamRoomId = null;
+                    ws.isBroadcasterWs = false;
+                    ws.isNativeCastWs = false;
                     if (r.viewers) delete r.viewers[uKey];
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         r.broadcaster = '';
+                        r.streamHeaderPacket = null;
+                        r.lastFramePacket = null;
+                        wss.clients.forEach(function(cl) {
+                            if (cl.userIdentity === uKey) {
+                                cl.isBroadcasterWs = false;
+                                cl.isNativeCastWs = false;
+                            }
+                        });
                         broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
                     }
                     broadcastToStreamRoom(r.id, {
@@ -3050,15 +3070,24 @@ if (msg.type === 'sroom_start_broadcast') {
                 }
 
                 if (msg.type === 'sroom_stop_broadcast') {
+                    ws.isBroadcasterWs = false;
+                    ws.isNativeCastWs = false;
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
                         r.broadcaster = '';
                         r.streamHeaderPacket = null;
                         r.lastFramePacket = null;
+                        wss.clients.forEach(function(cl) {
+                            if (cl.userIdentity === uKey) {
+                                cl.isBroadcasterWs = false;
+                                cl.isNativeCastWs = false;
+                            }
+                        });
                         broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
                         broadcastWS({ type: 'sroom_list_updated' });
                     }
                     return;
                 }
+
 
                 if (msg.type === 'sroom_media_chunk' && msg.chunk) {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
