@@ -964,8 +964,9 @@ jobs:
                   iceServers.clear();
                   iceServers.add(PeerConnection.IceServer.builder(
                       Arrays.asList(
-                          "turn:130.49.211.32:443?transport=tcp",
-                          "turn:130.49.211.32:443?transport=udp"
+                          "stun:130.49.211.32:443",
+                          "turn:130.49.211.32:443?transport=udp",
+                          "turn:130.49.211.32:443?transport=tcp"
                       ))
                       .setUsername("msb55115")
                       .setPassword("msb_pass_55115")
@@ -978,16 +979,9 @@ jobs:
                       PeerConnectionFactory.InitializationOptions.builder(getApplicationContext())
                           .setEnableInternalTracer(false).createInitializationOptions()
                   );
-                  adm = org.webrtc.audio.JavaAudioDeviceModule.builder(getApplicationContext())
-                      .setUseHardwareAcousticEchoCanceler(false)
-                      .setUseHardwareNoiseSuppressor(false)
-                      .setSampleRate(48000)
-                      .createAudioDeviceModule();
-
-                  DefaultVideoEncoderFactory enc = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, false);
+                  DefaultVideoEncoderFactory enc = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
                   DefaultVideoDecoderFactory dec = new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
                   factory = PeerConnectionFactory.builder()
-                      .setAudioDeviceModule(adm)
                       .setVideoEncoderFactory(enc)
                       .setVideoDecoderFactory(dec)
                       .createPeerConnectionFactory();
@@ -1178,11 +1172,10 @@ jobs:
                   if (ws == null) return;
                   try {
                       JSONObject obj = new JSONObject();
-                      obj.put("type", type)
-                         .put("roomId", roomId)
-                         .put("user", userName)
-                         .put("from", userName)
-                         .put("isNativeCast", true);
+                      obj.put("type", type).put("roomId", roomId).put("user", userName).put("from", userName);
+                      if ("sroom_start_broadcast".equals(type)) {
+                          obj.put("isNativeCast", true);
+                      }
                       if (to != null) obj.put("to", to);
                       if (sdp != null) obj.put("sdp", sdp);
                       if (cand != null) obj.put("candidate", cand);
