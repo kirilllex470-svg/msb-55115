@@ -68,6 +68,9 @@ function getCachedUserAvatar(userKey, expectedHash) {
                     if (currentPartner && currentPartner.toLowerCase() === k) {
                         renderAvatarElement(document.getElementById('partner-avatar'), currentPartner, d.avatar);
                     }
+                    if (Array.isArray(window._msbLastSystemUsers)) {
+                        filterSystemDirectoryList();
+                    }
                 }
             })
             .catch(function() { delete avatarFetchingSet[k]; });
@@ -2536,6 +2539,13 @@ function renderSystemDirectoryItems(usersArr) {
         var unitBadge = u.unit ? (' <span class="friend-unit-pill">' + escapeEdgeHtml(u.unit) + '</span>') : '';
         var statusTxt = u.online ? '<span style="color:#4ade80;font-weight:700;">🟢 в сети</span>' : '<span style="color:#94a3b8;">⚫ не в сети</span>';
 
+        var avData = getCachedUserAvatar(u.username, u.avatarHash || '');
+        var dotHTML = '<span class="online-dot ' + (u.online ? 'online' : 'offline') + '"></span>';
+        var avClass = 'avatar friend-list-avatar' + (u.online ? ' friend-avatar-online' : '');
+        var avInner = (avData
+            ? ('<img src="' + avData + '" alt="av">')
+            : escapeEdgeHtml(String(u.username || '?').substring(0, 2).toUpperCase())) + dotHTML;
+
         var actionBtn = '';
         if (isMe) {
             actionBtn = '<span style="font-size:12px;color:#facc15;font-weight:800;">Это вы</span>';
@@ -2549,9 +2559,12 @@ function renderSystemDirectoryItems(usersArr) {
         row.className = 'modal-item';
         row.style.cursor = 'default';
         row.innerHTML =
-            '<div style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;">' +
-                '<div style="font-weight:700;font-size:15px;color:#f8fafc;">' + escapeEdgeHtml(u.username) + unitBadge + '</div>' +
-                '<div style="font-size:12px;">' + statusTxt + '</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">' +
+                '<div class="' + avClass + '" style="width:42px;height:42px;min-width:42px;cursor:pointer;" onclick="event.stopPropagation(); openAvatarInViewer(this, \'' + safeName + '\')">' + avInner + '</div>' +
+                '<div style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;">' +
+                    '<div style="font-weight:700;font-size:15px;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeEdgeHtml(u.username) + unitBadge + '</div>' +
+                    '<div style="font-size:12px;">' + statusTxt + '</div>' +
+                '</div>' +
             '</div>' +
             actionBtn;
         listEl.appendChild(row);
@@ -4138,17 +4151,27 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
             preloadRoundVideoToBlob(mediaSrc);
         }
     } else if (msg.type === 'gif') {
-        contentHTML = '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">';
+        var safeGifUrl = String(mediaSrc || '').replace(/'/g, "\\'");
+        var gifFileName = 'anim_' + String(msg.id || Date.now()) + '.gif';
+        contentHTML =
+            '<div class="msb-media-attach-box" style="display:flex;flex-direction:column;gap:6px;">' +
+                '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">' +
+                '<button type="button" class="msb-dir-act-btn chat" style="width:100%;justify-content:center;" onclick="downloadChatAttachment(event, \'' + safeGifUrl + '\', \'' + gifFileName + '\')">📥 Скачать GIF</button>' +
+            '</div>';
     } else if (msg.type === 'file') {
         try {
             var fileObj = JSON.parse(msg.text);
             var fullPath = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(fileObj.path) : fileObj.path;
             var ext = fileObj.name.split('.').pop().toLowerCase();
+            var safeUrl = String(fullPath || '').replace(/'/g, "\\'");
+            var safeFn = String(fileObj.name || 'file').replace(/'/g, "\\'");
             if (Array.of('jpg', 'jpeg', 'png', 'gif', 'webp').includes(ext)) {
-                contentHTML = '<img class="chat-image" src="' + fullPath + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'📷 Фото\')">';
+                contentHTML =
+                    '<div class="msb-media-attach-box" style="display:flex;flex-direction:column;gap:6px;">' +
+                        '<img class="chat-image" src="' + fullPath + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'📷 Фото\')">' +
+                        '<button type="button" class="msb-dir-act-btn chat" style="width:100%;justify-content:center;" onclick="downloadChatAttachment(event, \'' + safeUrl + '\', \'' + safeFn + '\')">📥 Скачать фото (' + escapeEdgeHtml(fileObj.name) + ')</button>' +
+                    '</div>';
             } else {
-                var safeUrl = String(fullPath || '').replace(/'/g, "\\'");
-                var safeFn = String(fileObj.name || 'file').replace(/'/g, "\\'");
                 contentHTML = '<a href="' + fullPath + '" download="' + escapeEdgeHtml(fileObj.name) + '" onclick="return downloadChatAttachment(event, \'' + safeUrl + '\', \'' + safeFn + '\')" class="chat-file-card"><span class="chat-file-icon">📄</span><div class="chat-file-info"><span class="chat-file-name">' + escapeEdgeHtml(fileObj.name) + '</span><span class="chat-file-action">📥 Скачать файл</span></div></a>';
             }
         } catch (e) { contentHTML = '<div class="msg-text">Поврежденный файл</div>'; }
