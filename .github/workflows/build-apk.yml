@@ -840,6 +840,7 @@ jobs:
               private AudioTrack localAudioTrack;
               private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
               private final Map<String, List<IceCandidate>> pendingIce = new ConcurrentHashMap<>();
+              private final Map<String, Long> lastOfferTs = new ConcurrentHashMap<>();
               private final List<PeerConnection.IceServer> iceServers = new ArrayList<>();
               private static volatile MsbScreenShareService instance = null;
               private VideoFileRenderer fileRenderer;
@@ -1101,9 +1102,15 @@ jobs:
               }
               private void createOfferForViewer(final String viewerName) {
                   final String key = viewerName.toLowerCase();
+                  long now = System.currentTimeMillis();
+                  Long prev = lastOfferTs.get(key);
+                  if (prev != null && (now - prev) < 3500L && peers.containsKey(key)) {
+                      return;
+                  }
+                  lastOfferTs.put(key, now);
+
                   PeerConnection old = peers.remove(key);
                   if (old != null) { try { old.close(); } catch (Exception ignored) {} }
-
                   PeerConnection.RTCConfiguration cfg = new PeerConnection.RTCConfiguration(iceServers);
                   cfg.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
                   cfg.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE;
@@ -1221,6 +1228,7 @@ jobs:
                   if (directWs != null) { try { directWs.close(1000, "stop"); } catch (Exception ignored) {} }
                   for (PeerConnection pc : peers.values()) { try { pc.close(); } catch (Exception ignored) {} }
                   peers.clear();
+                  lastOfferTs.clear();
                   try { if (screenCapturer != null) { screenCapturer.stopCapture(); screenCapturer.dispose(); } } catch (Exception ignored) {}
                   try { if (videoSource != null) videoSource.dispose(); } catch (Exception ignored) {}
                   try { if (audioSource != null) audioSource.dispose(); } catch (Exception ignored) {}
