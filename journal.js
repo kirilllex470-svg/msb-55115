@@ -1355,8 +1355,13 @@ function handleAlertClearedMsg(msg) {
             }
         });
     }
-    saveLocalJournalCache('notifs', allNotifications);
-    renderNotificationsWindow();
+    if (!window._msbNotifDebounceTimer) {
+        window._msbNotifDebounceTimer = setTimeout(function() {
+            window._msbNotifDebounceTimer = null;
+            saveLocalJournalCache('notifs', allNotifications);
+            renderNotificationsWindow();
+        }, 500);
+    }
 
     const myName = currentCallsign || currentUser || 'Просмотр';
     if (currentAlertTarget === msg.target && (!msg.notifId || currentAlertId === msg.notifId)) {

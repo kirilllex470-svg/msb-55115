@@ -2186,7 +2186,7 @@ function startMatrixSymbolsRain() {
     canvas.height = (parent && parent.clientHeight) ? parent.clientHeight : 360;
 
     var chars = 'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩЭЮЯ0123456789МСБ55115XYZ@#$%&*+=-<>ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿ';
-    var fontSize = 14;
+    var fontSize = 18;
     var columns = Math.max(10, Math.floor(canvas.width / fontSize));
     var drops = [];
     for (var i = 0; i < columns; i++) {
@@ -2196,10 +2196,9 @@ function startMatrixSymbolsRain() {
     var lastFrame = 0;
     function drawMatrix(ts) {
         msbMatrixCanvasRaf = requestAnimationFrame(drawMatrix);
-        if (msbMatrixPaused) return;
-        if (ts - lastFrame < 48) return;
+        if (msbMatrixPaused || document.hidden) return;
+        if (ts - lastFrame < 75) return;
         lastFrame = ts;
-
         ctx.fillStyle = 'rgba(1, 8, 4, 0.14)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -2240,6 +2239,7 @@ function toggleMatrixCreditsPause() {
 
 window.toggleMatrixCreditsPause = toggleMatrixCreditsPause;
 function revealSystemDirectoryList() {
+    stopMatrixSymbolsRain();
     var spaceView = document.getElementById('msb-space-stage-view');
     var infoView = document.getElementById('msb-space-info-view');
     var listView = document.getElementById('msb-space-list-view');
