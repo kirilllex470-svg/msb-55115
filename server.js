@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v239';",
+    "const SHELL_CACHE = 'msb55115-shell-v241';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1650,6 +1650,52 @@ const server = http.createServer(function(req, res) {
             quoteText: u.searchParams.get('qt') || null,
             quoteSender: u.searchParams.get('qs') || null
         }, null, '', '', req, res);
+    }
+
+    if (urlPath === '/api/send-chunk' && req.method === 'POST') {
+        const uObj = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const uploadId = String(uObj.searchParams.get('uploadId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const idx = Number(uObj.searchParams.get('idx') || 0);
+        const total = Number(uObj.searchParams.get('total') || 1);
+        if (!uploadId) {
+            res.writeHead(400);
+            return res.end('No uploadId');
+        }
+        const tmpFile = path.join(UPLOADS_DIR, 'tmp_' + uploadId + '.part');
+        const chunks = [];
+        req.on('data', function(c) { chunks.push(c); });
+        req.on('end', async function() {
+            try {
+                const buf = Buffer.concat(chunks);
+                if (idx === 0 && fs.existsSync(tmpFile)) {
+                    try { fs.unlinkSync(tmpFile); } catch (e) {}
+                }
+                await fs.promises.appendFile(tmpFile, buf);
+                if (idx + 1 < total) {
+                    return sendJsonCompressed(req, res, 200, { ok: true, done: false, idx: idx });
+                }
+                const fullBuffer = await fs.promises.readFile(tmpFile);
+                try { fs.unlinkSync(tmpFile); } catch (e) {}
+
+                const origName = decodeURIComponent(uObj.searchParams.get('fileName') || 'media.webm');
+                const fileExt = origName.includes('.') ? origName.split('.').pop() : 'webm';
+                const fields = {
+                    sender: decodeURIComponent(uObj.searchParams.get('sender') || ''),
+                    room: decodeURIComponent(uObj.searchParams.get('room') || ''),
+                    type: decodeURIComponent(uObj.searchParams.get('type') || 'video'),
+                    clientMsgId: decodeURIComponent(uObj.searchParams.get('clientMsgId') || '') || null,
+                    quoteId: decodeURIComponent(uObj.searchParams.get('quoteId') || '') || null,
+                    quoteText: decodeURIComponent(uObj.searchParams.get('quoteText') || '') || null,
+                    quoteSender: decodeURIComponent(uObj.searchParams.get('quoteSender') || '') || null,
+                    forwardedFrom: decodeURIComponent(uObj.searchParams.get('forwardedFrom') || '') || null
+                };
+                return saveMultipartChatMsg(fields, fullBuffer, fileExt, origName, req, res);
+            } catch (err) {
+                res.writeHead(500);
+                return res.end(JSON.stringify({ ok: false }));
+            }
+        });
+        return;
     }
 
     if (urlPath === '/api/send' && req.method === 'POST') {

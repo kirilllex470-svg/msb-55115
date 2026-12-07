@@ -1302,66 +1302,91 @@ function flushOutboxQueue() {
         });
     });
 
-    if (msbIsFlushing) return;
+     if (msbIsFlushing) return;
     var mediaItem = msbOutboxQueue.find(function(it) { return it && it.blob; });
     if (!mediaItem) return;
 
     msbIsFlushing = true;
     updatePendingBubbleProgress(mediaItem.lid, 1);
 
-    var fd = new FormData();
-    fd.append('clientMsgId', mediaItem.lid);
-    fd.append('sender', mediaItem.sender);
-    fd.append('room', mediaItem.room);
-    fd.append('type', mediaItem.type || 'file');
-    fd.append('media', mediaItem.blob, mediaItem.fileName || ('media_' + Date.now()));
-    if (mediaItem.quoteId) {
-        fd.append('quoteId', mediaItem.quoteId);
-        fd.append('quoteText', mediaItem.quoteText || '');
-        fd.append('quoteSender', mediaItem.quoteSender || '');
-    }
-    if (mediaItem.forwardedFrom) fd.append('forwardedFrom', mediaItem.forwardedFrom);
+    (async function sendMediaInChunks(item) {
+        var baseOrig = window.API_ORIGIN || location.origin;
+        var blob = item.blob;
+        var chunkSize = 512 * 1024;
+        var totalChunks = Math.max(1, Math.ceil(blob.size / chunkSize));
+        var uploadId = item.lid + '_' + Date.now();
+        var lastResp = { ok: true };
 
-    var mXhr = new XMLHttpRequest();
-    mXhr.timeout = 120000;
+        try {
+            for (var idx = 0; idx < totalChunks; idx++) {
+                var start = idx * chunkSize;
+                var end = Math.min(blob.size, start + chunkSize);
+                var slice = blob.slice(start, end);
 
-    mXhr.upload.onprogress = function(ev) {
-        if (ev.lengthComputable && ev.total > 0) {
-            var pct = Math.min(99, Math.max(1, Math.round((ev.loaded / ev.total) * 99)));
-            updatePendingBubbleProgress(mediaItem.lid, pct);
-        }
-    };
+                var qs = baseOrig + '/api/send-chunk' +
+                    '?uploadId=' + encodeURIComponent(uploadId) +
+                    '&idx=' + idx +
+                    '&total=' + totalChunks +
+                    '&clientMsgId=' + encodeURIComponent(item.lid) +
+                    '&sender=' + encodeURIComponent(item.sender) +
+                    '&room=' + encodeURIComponent(item.room) +
+                    '&type=' + encodeURIComponent(item.type || 'file') +
+                    '&fileName=' + encodeURIComponent(item.fileName || ('media_' + Date.now()));
 
-    mXhr.onload = function() {
-        if (mXhr.status >= 200 && mXhr.status < 300) {
-            updatePendingBubbleProgress(mediaItem.lid, 100);
-            var respData = { ok: true };
-            try { respData = JSON.parse(mXhr.responseText); } catch (e) {}
+                if (idx + 1 === totalChunks) {
+                    if (item.quoteId) {
+                        qs += '&quoteId=' + encodeURIComponent(item.quoteId) +
+                              '&quoteText=' + encodeURIComponent(item.quoteText || '') +
+                              '&quoteSender=' + encodeURIComponent(item.quoteSender || '');
+                    }
+                    if (item.forwardedFrom) {
+                        qs += '&forwardedFrom=' + encodeURIComponent(item.forwardedFrom);
+                    }
+                }
 
-            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== mediaItem.lid; });
-            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + mediaItem.lid + '"]');
+                var sentOk = false;
+                for (var attempt = 1; attempt <= 3; attempt++) {
+                    try {
+                        var ctrl = new AbortController();
+                        var tmr = setTimeout(function() { ctrl.abort(); }, 25000);
+                        var res = await fetch(qs, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/octet-stream' },
+                            body: slice,
+                            signal: ctrl.signal
+                        });
+                        clearTimeout(tmr);
+                        if (res.ok) {
+                            lastResp = await res.json().catch(function() { return { ok: true }; });
+                            sentOk = true;
+                            break;
+                        }
+                    } catch (e) {}
+                    await new Promise(function(r) { setTimeout(r, 1000); });
+                }
+
+                if (!sentOk) throw new Error('Chunk failed');
+                var pct = Math.min(99, Math.max(1, Math.round(((idx + 1) / totalChunks) * 99)));
+                updatePendingBubbleProgress(item.lid, pct);
+            }
+
+            updatePendingBubbleProgress(item.lid, 100);
+            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
+            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
             if (tempEl) tempEl.remove();
-            if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
-                window.handleIncomingChatWS({ type: 'chat_new_msg', room: mediaItem.room, msg: respData.msg });
+            if (lastResp && lastResp.msg && typeof window.handleIncomingChatWS === 'function') {
+                window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: lastResp.msg });
             }
             msbIsFlushing = false;
-            if (msbOutboxQueue.some(function(x) { return x && x.blob; })) setTimeout(flushOutboxQueue, 100);
-        } else {
+            if (msbOutboxQueue.some(function(x) { return x && x.blob; })) {
+                setTimeout(flushOutboxQueue, 100);
+            }
+        } catch (err) {
             msbIsFlushing = false;
-            updatePendingBubbleProgress(mediaItem.lid, 0);
+            updatePendingBubbleProgress(item.lid, 0);
         }
-    };
-
-    mXhr.onerror = mXhr.ontimeout = mXhr.onabort = function() {
-        msbIsFlushing = false;
-        updatePendingBubbleProgress(mediaItem.lid, 0);
-    };
-
-    var baseOrig = window.API_ORIGIN || location.origin;
-    mXhr.open('POST', baseOrig + '/api/send', true);
-    mXhr.send(fd);
+    })(mediaItem);
 }
-
 
 function flushRetryQueue() {
     flushOutboxQueue();
@@ -3641,8 +3666,8 @@ function toggleVideoRecord() {
 
         if (!roundRecCanvas) {
             roundRecCanvas = document.createElement('canvas');
-            roundRecCanvas.width = 360;
-            roundRecCanvas.height = 360;
+            roundRecCanvas.width = 280;
+            roundRecCanvas.height = 280;
         }
         var ctx = roundRecCanvas.getContext('2d');
         roundRecSegTs = Date.now();
@@ -3650,17 +3675,17 @@ function toggleVideoRecord() {
         function drawFrameLoop() {
             if (!roundRecPaused) {
                 if (prev && prev.readyState >= 2) {
-                    var vw = prev.videoWidth || 360;
-                    var vh = prev.videoHeight || 360;
+                    var vw = prev.videoWidth || 280;
+                    var vh = prev.videoHeight || 280;
                     var minS = Math.min(vw, vh);
                     var sx = (vw - minS) / 2;
                     var sy = (vh - minS) / 2;
                     ctx.save();
                     if (roundCamFacing === 'user') {
-                        ctx.translate(360, 0);
+                        ctx.translate(280, 0);
                         ctx.scale(-1, 1);
                     }
-                    ctx.drawImage(prev, sx, sy, minS, minS, 0, 0, 360, 360);
+                    ctx.drawImage(prev, sx, sy, minS, minS, 0, 0, 280, 280);
                     ctx.restore();
                 }
                 var totMs = roundRecAccMs + (Date.now() - roundRecSegTs);
@@ -3678,19 +3703,18 @@ function toggleVideoRecord() {
         roundRecRaf = requestAnimationFrame(drawFrameLoop);
 
         var comb = new MediaStream();
-        var cStr = roundRecCanvas.captureStream(24);
+        var cStr = roundRecCanvas.captureStream(20);
         cStr.getVideoTracks().forEach(function(t) { comb.addTrack(t); });
         roundAudioStream.getAudioTracks().forEach(function(t) { comb.addTrack(t); });
 
         var mime = '';
-        if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) mime = 'video/mp4;codecs=avc1,mp4a.40.2';
-        else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
-        else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) mime = 'video/webm;codecs=vp8,opus';
+        if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) mime = 'video/webm;codecs=vp8,opus';
         else if (MediaRecorder.isTypeSupported('video/webm')) mime = 'video/webm';
+        else if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) mime = 'video/mp4;codecs=avc1,mp4a.40.2';
+        else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
 
-        var opts = { videoBitsPerSecond: 380000, audioBitsPerSecond: 24000 };
+        var opts = { videoBitsPerSecond: 260000, audioBitsPerSecond: 20000 };
         if (mime) opts.mimeType = mime;
-
         videoRecorder = new MediaRecorder(comb, opts);
         videoRecorder.ondataavailable = function(e) {
             if (e.data && e.data.size > 0) videoChunks.push(e.data);
