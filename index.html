@@ -8,9 +8,19 @@
     <link rel="icon" type="image/png" href="/icon-192.png">
     <link rel="apple-touch-icon" href="/icon-192.png">
     <meta name="theme-color" content="#0f172a">
-   <link rel="stylesheet" href="/style.css">
-
-
+    <script>
+    (function() {
+        var cachedCss = localStorage.getItem('msb_ota_css');
+        if (cachedCss) {
+            var st = document.createElement('style');
+            st.id = 'msb-ota-style';
+            st.textContent = cachedCss;
+            document.head.appendChild(st);
+        } else {
+            document.write('<link rel="stylesheet" href="style.css">');
+        }
+    })();
+    </script>
 </head>
 <body>
 
@@ -58,7 +68,6 @@
         </button>
     </div>
 </div>
-
 <!-- ПРОСМОТРЩИК КАРТ ЖУРНАЛА -->
 <div id="photo-lightbox">
     <div class="lb-toolbar">
@@ -75,7 +84,8 @@
         <img id="lightbox-img" src="" alt="Карта">
     </div>
 </div>
-<!-- РАСКРЫТИЕ ФОТО В МЕССЕНДЖЕРЕ + НАСТРОЙКИ ТЕМ И ЗВОНКИ (БЕЗ ГИФОК) -->
+
+<!-- РАСКРЫТИЕ ФОТО В МЕССЕНДЖЕРЕ + НАСТРОЙКИ ТЕМ И ЗВОНКИ -->
 <div id="msg-photo-viewer-modal" class="custom-modal-overlay" style="z-index: 235000;">
     <div class="msg-viewer-container">
         <div class="msg-viewer-top">
@@ -95,11 +105,14 @@
             </div>
             <div id="msg-viewer-settings" class="msg-viewer-settings">
                 <h4 style="margin:0 0 8px 0; color:#38bdf8; font-size:14px;">🎨 ТЕМА ОФОРМЛЕНИЯ ПРИЛОЖЕНИЯ:</h4>
-                <div class="theme-selector-grid">
-                    <button type="button" id="theme-btn-military" class="theme-select-btn" onclick="setAppTheme('military')">🪖 Военный</button>
-                    <button type="button" id="theme-btn-rocket" class="theme-select-btn" onclick="setAppTheme('rocket')">🚀 Ракетный</button>
-                    <button type="button" id="theme-btn-cosmic" class="theme-select-btn" onclick="setAppTheme('cosmic')">🌌 Космический</button>
-                </div>
+<div class="theme-selector-grid">
+    <button type="button" id="theme-btn-military" class="theme-select-btn" onclick="setAppTheme('military')">🪖 Военный</button>
+    <button type="button" id="theme-btn-rocket" class="theme-select-btn" onclick="setAppTheme('rocket')">🚀 Ракетный</button>
+    <button type="button" id="theme-btn-cosmic" class="theme-select-btn" onclick="setAppTheme('cosmic')">🌌 Космический</button>
+    <button type="button" id="theme-btn-neon" class="theme-select-btn" onclick="setAppTheme('neon')">💎 Кибер-Неон</button>
+    <button type="button" id="theme-btn-ocean" class="theme-select-btn" onclick="setAppTheme('ocean')">🌊 Океан</button>
+    <button type="button" id="theme-btn-sunset" class="theme-select-btn" onclick="setAppTheme('sunset')">🌅 Закат</button>
+</div>
                 <div style="display:flex; gap:8px; margin-top:10px;">
                     <button type="button" class="call-action-chip audio" style="flex:1; justify-content:center; padding:10px;" onclick="triggerCallInDev('Аудиозвонок')">📞 Аудиозвонок</button>
                     <button type="button" class="call-action-chip video" style="flex:1; justify-content:center; padding:10px;" onclick="triggerCallInDev('Видеозвонок')">🎥 Видеозвонок</button>
@@ -118,7 +131,6 @@
     </div>
     <iframe id="stream-iframe" src="about:blank" allow="camera; microphone; fullscreen; display-capture"></iframe>
 </div>
-
 <div id="archive-page">
     <div class="stream-page-header">
         <button type="button" class="lb-btn" onclick="closeArchivePage()">⬅ НАЗАД</button>
@@ -147,6 +159,7 @@
         </div>
     </div>
 </div>
+
 <div id="alert-modal">
     <div class="alert-content">
         <h1 style="margin:0 0 10px 0; font-size:30px;">🛑 СООБЩЕНИЕ!</h1>
@@ -172,19 +185,18 @@
         <div id="login-error" style="display:none; color:#ef4444; font-weight:bold; margin-top:12px; font-size:14px;">❌ Ошибка входа</div>
     </div>
 </div>
-
 <div id="register-modal" class="custom-modal-overlay">
     <div class="login-box" style="max-width:360px;">
         <h2 style="margin-top:0; color:#38bdf8;">📝 Регистрация</h2>
-        <select id="reg-unit-select"></select>
+        <select id="reg-unit-select" onchange="toggleRegBplaPinField()"></select>
         <input type="text" id="reg-callsign" placeholder="Придумайте позывной...">
         <input type="text" id="reg-pass" placeholder="Придумайте пароль...">
+        <input type="text" id="reg-bpla-pin" inputmode="numeric" maxlength="6" placeholder="🔐 ПИН БПЛА для трансляций (6 цифр)..." style="display:none;" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)">
         <button type="button" onclick="submitRegistration()">ОТПРАВИТЬ ЗАЯВКУ АДМИНУ</button>
         <button type="button" class="viewer-btn" onclick="closeRegisterModal()">Отмена</button>
         <div id="reg-status-msg" style="display:none; margin-top:12px; font-weight:bold; font-size:13px;"></div>
     </div>
 </div>
-
 <div id="admin-users-modal" class="custom-modal-overlay">
     <div class="admin-users-card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
@@ -289,7 +301,6 @@
         <span style="color:#00ca9e; font-weight:bold; font-size:14px;">💬 МЕССЕНДЖЕР МСБ-55115</span>
         <div style="display:flex; align-items:center; gap:6px;">
             <button type="button" class="lb-btn" style="background:#6366f1; padding:6px 10px; font-size:12px;" onclick="openThemeSettingsModal()">🎨 Темы</button>
-            </span>
         </div>
     </div>
     <div class="msg-ticker-wrap"><div id="msg-broadcast-ticker" class="msg-ticker-move">📢 СВОДКА «ВСЕМ»: Ожидание общих команд...</div></div>
@@ -344,7 +355,7 @@
                 <div id="chat-gifs-grid" class="chat-gifs-grid"></div>
             </div>
 
-            <!-- ДВУХЭТАЖНАЯ ПАНЕЛЬ ВВОДА: СВЕРХУ ИКОНКИ, СНИЗУ ТЕКСТ (ДЛЯ ТЕЛЕФОНА) -->
+            <!-- ДВУХЭТАЖНАЯ ПАНЕЛЬ ВВОДА: СВЕРХУ ИКОНКИ, СНИЗУ ТЕКСТ -->
             <div class="input-container">
                 <div id="reply-bar" class="reply-preview-bar"><span id="reply-bar-text">Цитата: ...</span><button type="button" class="reply-preview-close" onclick="cancelReply()">×</button></div>
                 <div class="tools-row">
@@ -356,7 +367,7 @@
                     <button type="button" class="media-btn" onclick="openThemeSettingsModal()" title="Сменить тему">🎨</button>
                 </div>
                 <div class="input-row">
-                    <input type="text" id="text-input" placeholder="Сообщение..." disabled>
+                    <textarea id="text-input" rows="1" placeholder="Сообщение..." disabled></textarea>
                     <button type="button" id="send-btn" onclick="sendMessage()">ОТПРАВИТЬ</button>
                 </div>
             </div>
@@ -367,7 +378,68 @@
 <div id="forward-modal" class="modal-overlay"><div class="modal-box"><h3>Переслать <button type="button" class="modal-close" onclick="closeForwardModal()">×</button></h3><div id="modal-contacts-list" class="modal-list"></div></div></div>
 <div id="group-modal" class="modal-overlay"><div class="modal-box"><h3>Создать группу <button type="button" class="modal-close" onclick="closeGroupModal()">×</button></h3><input type="text" id="group-name-input" class="auth-input" placeholder="Название конференции..."><input type="text" id="group-members-input" class="auth-input" placeholder="Позывные через запятую..."><button type="button" class="auth-btn" onclick="submitCreateGroup()">Создать</button></div></div>
 
-<script src="/journal.js"></script>
-<script src="/messenger.js"></script>
+<script>
+(function() {
+    var cachedJrn = localStorage.getItem('msb_ota_journal');
+    var cachedMsg = localStorage.getItem('msb_ota_messenger');
+
+    function injectScriptCode(codeStr, fallbackSrc) {
+        try {
+            var s = document.createElement('script');
+            s.textContent = codeStr;
+            document.body.appendChild(s);
+        } catch (e) {
+            localStorage.removeItem('msb_ota_version');
+            document.write('<script src="' + fallbackSrc + '"><\/script>');
+        }
+    }
+
+    if (cachedJrn && cachedMsg) {
+        injectScriptCode(cachedJrn, 'journal.js');
+        injectScriptCode(cachedMsg, 'messenger.js');
+    } else {
+        document.write('<script src="journal.js"><\/script>');
+        document.write('<script src="messenger.js"><\/script>');
+    }
+
+    function checkWebOtaUpdate() {
+        var baseUrl = window.API_ORIGIN || localStorage.getItem('msb_server_url') || 'https://amvera.tech';
+        var url = baseUrl.replace(/\/$/, '') + '/api/web-ota?t=' + Date.now();
+
+        fetch(url, { cache: 'no-store' })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (!data || !data.ok || !data.version) return;
+                var curVer = localStorage.getItem('msb_ota_version') || '';
+                if (curVer !== data.version) {
+                    try {
+                        localStorage.setItem('msb_ota_css', data.css);
+                        localStorage.setItem('msb_ota_journal', data.journal);
+                        localStorage.setItem('msb_ota_messenger', data.messenger);
+                        localStorage.setItem('msb_ota_version', data.version);
+                    } catch (storageErr) {
+                        return;
+                    }
+
+                    if (!document.getElementById('msb-ota-update-banner')) {
+                        var banner = document.createElement('div');
+                        banner.id = 'msb-ota-update-banner';
+                        banner.style.cssText = 'position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#16a34a;color:#fff;padding:12px 20px;border-radius:999px;font-weight:900;font-size:13px;z-index:299999;box-shadow:0 8px 25px rgba(0,0,0,0.85);cursor:pointer;border:2px solid #86efac;white-space:nowrap;';
+                        banner.textContent = '🔄 Обновить интерфейс МСБ-55115';
+                        banner.onclick = function() { location.reload(); };
+                        document.body.appendChild(banner);
+                    }
+                }
+            })
+            .catch(function() {});
+    }
+
+    setTimeout(checkWebOtaUpdate, 2000);
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') checkWebOtaUpdate();
+    });
+
+})();
+</script>
 </body>
 </html>
