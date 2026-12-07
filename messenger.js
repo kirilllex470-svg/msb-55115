@@ -3666,30 +3666,32 @@ function toggleVideoRecord() {
 
         if (!roundRecCanvas) {
             roundRecCanvas = document.createElement('canvas');
-            roundRecCanvas.width = 280;
-            roundRecCanvas.height = 280;
+            roundRecCanvas.width = 360;
+            roundRecCanvas.height = 360;
         }
         var ctx = roundRecCanvas.getContext('2d');
         roundRecSegTs = Date.now();
+        var lastRecordedRoundSec = 1;
 
         function drawFrameLoop() {
             if (!roundRecPaused) {
                 if (prev && prev.readyState >= 2) {
-                    var vw = prev.videoWidth || 280;
-                    var vh = prev.videoHeight || 280;
+                    var vw = prev.videoWidth || 360;
+                    var vh = prev.videoHeight || 360;
                     var minS = Math.min(vw, vh);
                     var sx = (vw - minS) / 2;
                     var sy = (vh - minS) / 2;
                     ctx.save();
                     if (roundCamFacing === 'user') {
-                        ctx.translate(280, 0);
+                        ctx.translate(360, 0);
                         ctx.scale(-1, 1);
                     }
-                    ctx.drawImage(prev, sx, sy, minS, minS, 0, 0, 280, 280);
+                    ctx.drawImage(prev, sx, sy, minS, minS, 0, 0, 360, 360);
                     ctx.restore();
                 }
                 var totMs = roundRecAccMs + (Date.now() - roundRecSegTs);
                 var elap = totMs / 1000;
+                lastRecordedRoundSec = Math.max(1, Math.round(elap));
                 setRoundRingProgress(elap / MAX_ROUND_SEC, elap, true);
                 var inlineClock = document.getElementById('voice-rec-clock');
                 if (inlineClock) inlineClock.textContent = formatVoiceSec(Math.floor(elap));
@@ -3703,7 +3705,7 @@ function toggleVideoRecord() {
         roundRecRaf = requestAnimationFrame(drawFrameLoop);
 
         var comb = new MediaStream();
-        var cStr = roundRecCanvas.captureStream(20);
+        var cStr = roundRecCanvas.captureStream(24);
         cStr.getVideoTracks().forEach(function(t) { comb.addTrack(t); });
         roundAudioStream.getAudioTracks().forEach(function(t) { comb.addTrack(t); });
 
@@ -3713,7 +3715,7 @@ function toggleVideoRecord() {
         else if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) mime = 'video/mp4;codecs=avc1,mp4a.40.2';
         else if (MediaRecorder.isTypeSupported('video/mp4')) mime = 'video/mp4';
 
-        var opts = { videoBitsPerSecond: 260000, audioBitsPerSecond: 20000 };
+        var opts = { videoBitsPerSecond: 550000, audioBitsPerSecond: 32000 };
         if (mime) opts.mimeType = mime;
         videoRecorder = new MediaRecorder(comb, opts);
         videoRecorder.ondataavailable = function(e) {
@@ -3726,7 +3728,7 @@ function toggleVideoRecord() {
                 cleanupRoundRecordingUI();
                 return;
             }
-            var blob = new Blob(videoChunks, { type: videoRecorder.mimeType || 'video/mp4' });
+            var blob = new Blob(videoChunks, { type: videoRecorder.mimeType || 'video/webm' });
             var ext = (videoRecorder.mimeType && videoRecorder.mimeType.indexOf('mp4') !== -1) ? 'mp4' : 'webm';
             var qId = quotedMessageId || null;
             var qTxt = quotedMessageText || null;
@@ -3735,7 +3737,7 @@ function toggleVideoRecord() {
             cleanupRoundRecordingUI();
             enqueueChatPayload({
                 sender: chatUser, room: currentRoomId, type: 'video',
-                blob: blob, fileName: 'video.' + ext,
+                blob: blob, fileName: 'video_' + lastRecordedRoundSec + 's.' + ext,
                 quoteId: qId, quoteText: qTxt, quoteSender: qSnd
             });
         };
@@ -3748,21 +3750,6 @@ function toggleVideoRecord() {
     }).catch(function() { alert('Нет доступа к камере или микрофону!'); });
 }
 
-
-
-function uploadAnyFile(inputElement) {
-    chatUser = getActiveChatIdentity();
-    if (!inputElement.files || inputElement.files.length === 0 || !chatUser || !currentRoomId) return;
-    var file = inputElement.files.item(0);
-    var qId = quotedMessageId || null, qTxt = quotedMessageText || null, qSnd = quotedMessageSender || null;
-    cancelReply();
-    inputElement.value = '';
-    enqueueChatPayload({
-        sender: chatUser, room: currentRoomId, type: 'file',
-        blob: file, fileName: file.name,
-        quoteId: qId, quoteText: qTxt, quoteSender: qSnd
-    });
-}
 function setupSwipe(rowElement, msgId, rawText, msgType, sender) {
     var container = rowElement.querySelector('.swipe-container');
     var leftIndicator = rowElement.querySelector('.left-indicator');
@@ -4681,6 +4668,8 @@ function playVideoWithSound(v) {
     var rawSrc = String(v.getAttribute('src') || v.src || '');
     var hashPos = rawSrc.indexOf('#');
     var cleanSrc = (hashPos !== -1) ? rawSrc.substring(0, hashPos) : rawSrc;
+    var secMatch = cleanSrc.match(/video_(\d+)s/i);
+    var presetSec = secMatch ? Number(secMatch[1]) : 0;
 
     ov.style.display = 'block';
     floatVid.src = cleanSrc;
@@ -4688,13 +4677,17 @@ function playVideoWithSound(v) {
     floatVid.muted = false;
     floatVid.loop = false;
     floatVid.currentTime = 0;
+    if (presetSec > 0) setRoundRingProgress(0, presetSec, false);
     floatVid.play().catch(function() {});
 
     function syncPlayProgress() {
         if (!floatVid || floatVid.paused || floatVid.ended) return;
-        var dur = (floatVid.duration && isFinite(floatVid.duration)) ? floatVid.duration : 1;
-        var rem = Math.max(0, dur - floatVid.currentTime);
-        setRoundRingProgress(floatVid.currentTime / dur, rem, false);
+        var dur = (floatVid.duration && isFinite(floatVid.duration) && floatVid.duration > 0)
+            ? floatVid.duration
+            : (presetSec > 0 ? presetSec : Math.max(1, floatVid.currentTime + 0.1));
+        var cur = Math.min(dur, floatVid.currentTime || 0);
+        var rem = Math.max(0, dur - cur);
+        setRoundRingProgress(cur / dur, rem, false);
         roundPlayRaf = requestAnimationFrame(syncPlayProgress);
     }
     floatVid.onplay = function() {
@@ -4706,6 +4699,7 @@ function playVideoWithSound(v) {
         closeBigVideoRoundOverlay();
     };
 }
+
 
 
 

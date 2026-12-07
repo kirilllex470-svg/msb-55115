@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v241';",
+    "const SHELL_CACHE = 'msb55115-shell-v243';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -2338,8 +2338,8 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
 
     let finalContent = fields.text || '';
     if ((type === 'audio' || type === 'video' || type === 'file') && fileBuffer && fileBuffer.length > 0) {
-        const durMatch = String(originalFileName || '').match(/voice_(\d+)s/i);
-        const durTag = (type === 'audio' && durMatch) ? ('_voice_' + durMatch[1] + 's') : '';
+        const durMatch = String(originalFileName || '').match(/(?:voice|video)_(\d+)s/i);
+        const durTag = ((type === 'audio' || type === 'video') && durMatch) ? ('_' + (type === 'audio' ? 'voice' : 'video') + '_' + durMatch[1] + 's') : '';
         const fileName = type + durTag + '_' + crypto.randomBytes(6).toString('hex') + '.' + fileExt;
         try {
             await fs.promises.writeFile(path.join(UPLOADS_DIR, fileName), fileBuffer);
