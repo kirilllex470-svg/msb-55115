@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v273';",
+    "const SHELL_CACHE = 'msb55115-shell-v275';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1625,6 +1625,27 @@ const server = http.createServer(function(req, res) {
             res.writeHead(400);
             return res.end('0');
         }
+        const isPixel = u.searchParams.get('px') === '1';
+        if (isPixel) {
+            saveMultipartChatMsg({
+                sender: s,
+                room: r,
+                type: 'text',
+                text: t,
+                clientMsgId: cid || null,
+                quoteId: u.searchParams.get('qid') || null,
+                quoteText: u.searchParams.get('qt') || null,
+                quoteSender: u.searchParams.get('qs') || null
+            }, null, '', '', req, null);
+            const gif1x1 = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+            res.writeHead(200, {
+                'Content-Type': 'image/gif',
+                'Content-Length': gif1x1.length,
+                'Cache-Control': 'no-store'
+            });
+            return res.end(gif1x1);
+        }
+
         return saveMultipartChatMsg({
             sender: s,
             room: r,
@@ -1636,6 +1657,7 @@ const server = http.createServer(function(req, res) {
             quoteSender: u.searchParams.get('qs') || null
         }, null, '', '', req, res);
     }
+
 
     if (urlPath === '/api/send-chunk' && req.method === 'POST') {
         const uObj = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
