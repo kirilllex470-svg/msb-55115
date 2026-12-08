@@ -839,7 +839,8 @@ function openUserProfileModal() {
             '<div id="msb-admin-applink-box" style="display:none; width:100%; margin-bottom:12px; padding:10px; border-radius:12px; background:rgba(0,0,0,0.28); border:1px dashed var(--accent, #22c55e); box-sizing:border-box;">',
             '<div style="font-size:12px; font-weight:800; color:#facc15; margin-bottom:6px; text-align:left;">🔗 Актуальная ссылка на приложение (для всех):</div>',
             '<input type="url" id="msb-admin-applink-input" placeholder="https://yandex.ru..." style="width:100%; margin-bottom:8px; box-sizing:border-box;">',
-            '<button type="button" class="msb-share-app-themed-btn" style="margin:0; padding:10px;" onclick="saveMsbAdminAppLink()">📡 Сохранить и передать всем</button>',
+            '<button type="button" class="msb-share-app-themed-btn" style="margin:0; padding:10px;" onclick="saveMsbAdminAppLink()">📡 Сохранить как новую версию и передать всем</button>',
+            '<div style="font-size:11px; color:#94a3b8; margin-top:6px; text-align:left;">После скачивания у бойцов будет писаться «Актуальная версия», пока вы не сохраните новую ссылку.</div>',
             '</div>',
             '<button type="button" id="msb-profile-update-app-btn" class="msb-share-app-themed-btn" style="margin-bottom:10px;" ',
             'onclick="openMsbAppUpdateLink()">',
@@ -906,6 +907,9 @@ function openUserProfileModal() {
     var adminLinkBox = document.getElementById('msb-admin-applink-box');
     if (adminLinkBox) {
         adminLinkBox.style.display = isAdminProfile ? 'block' : 'none';
+    }
+    if (typeof syncProfileAppUpdateBtnUI === 'function') {
+        syncProfileAppUpdateBtnUI();
     }
     if (typeof syncMsbActualAppLink === 'function') {
         syncMsbActualAppLink().then(function(actualUrl) {

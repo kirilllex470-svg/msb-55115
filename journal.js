@@ -1194,11 +1194,15 @@ function handleWsIncomingEvent(event) {
     }
     if (msg.type === 'app_link_updated' && msg.url) {
         window.msbActualAppUrl = msg.url;
+        window.msbActualAppSig = buildAppReleaseSig(msg.url, msg.updatedAt || Date.now());
         localStorage.setItem('msb_actual_app_url', msg.url);
+        localStorage.setItem('msb_actual_app_sig', window.msbActualAppSig);
+        if (typeof syncProfileAppUpdateBtnUI === 'function') syncProfileAppUpdateBtnUI();
         var adminInp = document.getElementById('msb-admin-applink-input');
         if (adminInp) adminInp.value = msg.url;
         return;
     }
+
     if (msg.type === 'apk_updated') {
         syncMsbActualAppLink();
         return;
@@ -2610,6 +2614,37 @@ function openMsgPhotoViewer(src, title, hideSettings, isMyOwnAvatar) {
 
 var DEFAULT_MSB_APP_URL = ['https://disk.yandex', 'ru/d/kCkGjTmKWbmFMQ'].join('.');
 window.msbActualAppUrl = localStorage.getItem('msb_actual_app_url') || DEFAULT_MSB_APP_URL;
+window.msbActualAppSig = localStorage.getItem('msb_actual_app_sig') || window.msbActualAppUrl;
+
+function buildAppReleaseSig(urlStr, updatedAt) {
+    var cleanUrl = String(urlStr || '').trim();
+    var stamp = updatedAt ? String(updatedAt).trim() : '';
+    return stamp ? (cleanUrl + '|' + stamp) : cleanUrl;
+}
+
+function isMsbAppAlreadyDownloaded(sigToCheck) {
+    var curSig = sigToCheck || window.msbActualAppSig || window.msbActualAppUrl;
+    var savedSig = localStorage.getItem('msb_downloaded_app_sig') || '';
+    if (!savedSig || !curSig) return false;
+    if (savedSig === curSig) return true;
+    // Совместимость, если у сервера нет поля updatedAt: сравниваем по самой ссылке
+    var savedUrlOnly = savedSig.split('|')[0];
+    var curUrlOnly = curSig.split('|')[0];
+    return Boolean(!curSig.includes('|') && savedUrlOnly && savedUrlOnly === curUrlOnly);
+}
+
+function syncProfileAppUpdateBtnUI() {
+    var btn = document.getElementById('msb-profile-update-app-btn');
+    if (!btn) return;
+    if (isMsbAppAlreadyDownloaded()) {
+        btn.innerHTML = '<span>✅</span><span>Версия МСБ-55115 актуальна</span>';
+        btn.style.opacity = '0.88';
+    } else {
+        btn.innerHTML = '<span>🔄</span><span>Обновить приложение (Доступно!)</span>';
+        btn.style.opacity = '1';
+    }
+}
+window.syncProfileAppUpdateBtnUI = syncProfileAppUpdateBtnUI;
 
 function syncMsbActualAppLink() {
     return fetch('/api/app/link?t=' + Date.now())
@@ -2617,11 +2652,15 @@ function syncMsbActualAppLink() {
         .then(function(d) {
             if (d && d.ok && d.url) {
                 window.msbActualAppUrl = d.url;
+                window.msbActualAppSig = buildAppReleaseSig(d.url, d.updatedAt || d.version || d.ts);
                 localStorage.setItem('msb_actual_app_url', d.url);
+                localStorage.setItem('msb_actual_app_sig', window.msbActualAppSig);
+                syncProfileAppUpdateBtnUI();
             }
             return window.msbActualAppUrl;
         })
         .catch(function() {
+            syncProfileAppUpdateBtnUI();
             return window.msbActualAppUrl;
         });
 }
@@ -2635,17 +2674,23 @@ function saveMsbAdminAppLink() {
         alert('❌ Вставьте корректную ссылку, начинающуюся с https://');
         return;
     }
+    var releaseTs = Date.now();
     fetch('/api/app/link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: newUrl })
+        body: JSON.stringify({ url: newUrl, updatedAt: releaseTs })
     })
     .then(function(r) { return r.json(); })
     .then(function(d) {
         if (d && d.ok) {
             window.msbActualAppUrl = d.url;
+            window.msbActualAppSig = buildAppReleaseSig(d.url, d.updatedAt || releaseTs);
             localStorage.setItem('msb_actual_app_url', d.url);
-            alert('✅ Актуальная ссылка сохранена и передана всем пользователям!\n\nТеперь кнопки «Обновить приложение» и «Поделиться приложением» используют:\n' + d.url);
+            localStorage.setItem('msb_actual_app_sig', window.msbActualAppSig);
+            // У самого админа сбрасываем пометку, чтобы при желании он тоже мог протестировать скачивание новой сборки
+            localStorage.removeItem('msb_downloaded_app_sig');
+            syncProfileAppUpdateBtnUI();
+            alert('✅ Новая версия опубликована и передана всем пользователям!\n\nТеперь каждый боец сможет скачать её 1 раз, после чего у него будет отображаться «Актуальная версия МСБ-55115», пока вы не сохраните следующую ссылку.');
         } else {
             alert('❌ ' + ((d && d.message) || 'Ошибка сохранения ссылки'));
         }
@@ -2660,14 +2705,22 @@ async function openMsbAppUpdateLink() {
     var btn = document.getElementById('msb-profile-update-app-btn');
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = '<span>⏳</span><span>Получение актуальной версии...</span>';
+        btn.innerHTML = '<span>⏳</span><span>Проверка актуальной версии...</span>';
     }
     var actualUrl = await syncMsbActualAppLink();
-    if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = '<span>🔄</span><span>Обновить приложение</span>';
-    }
+    if (btn) btn.disabled = false;
     if (!actualUrl) actualUrl = DEFAULT_MSB_APP_URL;
+
+    if (isMsbAppAlreadyDownloaded()) {
+        syncProfileAppUpdateBtnUI();
+        alert('✅ У вас установлена актуальная версия приложения МСБ-55115!\n\nПовторное скачивание не требуется. Как только администратор выложит новое обновление, кнопка снова станет активной.');
+        return;
+    }
+
+    // Фиксируем в памяти устройства, что эта версия уже скачана пользователем
+    var currentSig = window.msbActualAppSig || buildAppReleaseSig(actualUrl, '');
+    localStorage.setItem('msb_downloaded_app_sig', currentSig);
+    syncProfileAppUpdateBtnUI();
 
     if (window.MsbNative && typeof window.MsbNative.downloadFile === 'function' && actualUrl.indexOf('disk.yandex') !== -1) {
         window.MsbNative.downloadFile(API_ORIGIN + '/api/app/yandex-apk?t=' + Date.now(), 'MSB55115_update.apk');
