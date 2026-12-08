@@ -1193,6 +1193,41 @@ window.updateTopBackButtonVisibility = updateTopBackButtonVisibility;
 window.handleUnifiedMessengerBack = handleUnifiedMessengerBack;
 
 
+function savePendingBackupRecord(item) {
+    if (!item || !item.lid || !item.room) return;
+    try {
+        var raw = localStorage.getItem('msb_pending_forever_v1');
+        var map = raw ? JSON.parse(raw) : {};
+        map[item.lid] = {
+            lid: item.lid,
+            sender: item.sender,
+            room: String(item.room).trim().toLowerCase(),
+            type: item.type || 'text',
+            text: item.text || '',
+            fileName: item.fileName || '',
+            quoteId: item.quoteId || null,
+            quoteText: item.quoteText || null,
+            quoteSender: item.quoteSender || null,
+            forwardedFrom: item.forwardedFrom || null,
+            ts: item.ts || Date.now()
+        };
+        localStorage.setItem('msb_pending_forever_v1', JSON.stringify(map));
+    } catch (e) {}
+}
+
+function removePendingBackupRecord(lid) {
+    if (!lid) return;
+    try {
+        var raw = localStorage.getItem('msb_pending_forever_v1');
+        if (!raw) return;
+        var map = JSON.parse(raw);
+        if (map && map[lid]) {
+            delete map[lid];
+            localStorage.setItem('msb_pending_forever_v1', JSON.stringify(map));
+        }
+    } catch (e) {}
+}
+
 function enqueueChatPayload(payload) {
     if (!payload) return;
     if (payload.room) {
@@ -1201,36 +1236,11 @@ function enqueueChatPayload(payload) {
     if (!payload.lid) {
         payload.lid = 'c_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
     }
-    if (payload.room) {
-        try {
-            var nowD = new Date();
-            var tStr = String(nowD.getDate()).padStart(2, '0') + '.' +
-                       String(nowD.getMonth() + 1).padStart(2, '0') + '.' +
-                       nowD.getFullYear() + ' ' +
-                       String(nowD.getHours()).padStart(2, '0') + ':' +
-                       String(nowD.getMinutes()).padStart(2, '0');
-            var rawCache = localStorage.getItem('msb_cache_room_' + payload.room);
-            var arrCache = rawCache ? JSON.parse(rawCache) : [];
-            arrCache.push({
-                id: payload.lid,
-                clientMsgId: payload.lid,
-                _pending: true,
-                sender: payload.sender,
-                text: payload.text || (payload.fileName ? ('📎 ' + payload.fileName) : ''),
-                type: payload.type || 'text',
-                fileName: payload.fileName || '',
-                time: tStr,
-                timestamp: Date.now(),
-                quoteId: payload.quoteId || null,
-                quoteText: payload.quoteText || null,
-                quoteSender: payload.quoteSender || null
-            });
-            localStorage.setItem('msb_cache_room_' + payload.room, JSON.stringify(arrCache.slice(-100)));
-        } catch (e) {}
-    }
+    payload.ts = Date.now();
     if (!msbOutboxQueue.some(function(x) { return x && x.lid === payload.lid; })) {
         msbOutboxQueue.push(payload);
     }
+    savePendingBackupRecord(payload);
     saveTextOutboxToStorage();
     saveOutboxItemToIDB(payload);
     renderPendingBubbles();
@@ -1257,7 +1267,23 @@ function getMergedPendingForRoom(roomLow) {
     var targetRoom = String(roomLow || '').trim().toLowerCase();
     if (!targetRoom) return [];
 
-    // 1. Синхронно читаем глобальную очередь msb_edge_q
+    // 1. Читаем из неубиваемого словаря msb_pending_forever_v1
+    try {
+        var rawForever = localStorage.getItem('msb_pending_forever_v1');
+        var mapForever = rawForever ? JSON.parse(rawForever) : {};
+        Object.keys(mapForever).forEach(function(k) {
+            var it = mapForever[k];
+            if (it && it.lid) {
+                it.room = String(it.room || '').trim().toLowerCase();
+                if (!msbOutboxQueue.some(function(q) { return q && q.lid === it.lid; })) {
+                    it._inFlight = 0;
+                    msbOutboxQueue.push(it);
+                }
+            }
+        });
+    } catch (e) {}
+
+    // 2. Читаем из msb_edge_q
     try {
         var rawEdge = localStorage.getItem('msb_edge_q');
         var parsedEdge = rawEdge ? JSON.parse(rawEdge) : [];
@@ -1274,34 +1300,6 @@ function getMergedPendingForRoom(roomLow) {
         }
     } catch (e) {}
 
-    // 2. Синхронно читаем локальный кэш конкретной комнаты msb_cache_room_<room>
-    try {
-        var rawRoom = localStorage.getItem('msb_cache_room_' + targetRoom);
-        var roomArr = rawRoom ? JSON.parse(rawRoom) : [];
-        if (Array.isArray(roomArr)) {
-            roomArr.forEach(function(m) {
-                if (!m) return;
-                var lid = m.clientMsgId || (m._pending ? m.id : '') || (String(m.id || '').indexOf('c_') === 0 ? m.id : '');
-                var isPend = Boolean(m._pending) || (lid && String(lid).indexOf('c_') === 0 && !roomArr.some(function(x) { return x && !x._pending && x.clientMsgId === lid; }));
-                if (isPend && lid && !msbOutboxQueue.some(function(q) { return q && q.lid === lid; })) {
-                    msbOutboxQueue.push({
-                        lid: lid,
-                        sender: m.sender || getActiveChatIdentity(),
-                        room: targetRoom,
-                        type: m.type || 'text',
-                        text: m.text || '',
-                        fileName: m.fileName || '',
-                        quoteId: m.quoteId || null,
-                        quoteText: m.quoteText || null,
-                        quoteSender: m.quoteSender || null,
-                        _inFlight: 0
-                    });
-                }
-            });
-        }
-    } catch (e) {}
-
-    // 3. Подтягиваем из IndexedDB (особенно важно для голосовых/кружков/файлов после сворачивания)
     if (!msbOutboxIdbLoaded && typeof restoreFullOutboxFromIDB === 'function') {
         restoreFullOutboxFromIDB();
     }
@@ -1310,6 +1308,7 @@ function getMergedPendingForRoom(roomLow) {
         return item && String(item.room || '').trim().toLowerCase() === targetRoom;
     });
 }
+
 
 function renderPendingBubbles() {
     var mDiv = getMessagesDiv();
@@ -1387,8 +1386,7 @@ function flushOutboxQueue() {
     renderPendingBubbles();
     if (msbOutboxQueue.length === 0) return;
 
-    var isEdge = isSlowEdgeConnection();
-    var textTimeoutMs = isEdge ? 45000 : 18000;
+    var textTimeoutMs = 35000;
 
     var textItems = msbOutboxQueue.filter(function(it) {
         return it && !it.blob && (!it.type || it.type === 'text' || it.type === 'gif' || it.type === 'contact');
@@ -1397,7 +1395,7 @@ function flushOutboxQueue() {
     textItems.forEach(function(item) {
         if (item._inFlight && (Date.now() - item._inFlight < textTimeoutMs)) return;
         item._inFlight = Date.now();
-        updatePendingBubbleProgress(item.lid, isEdge ? 25 : 40);
+        updatePendingBubbleProgress(item.lid, 35);
 
         var payloadObj = {
             clientMsgId: item.lid,
@@ -1427,7 +1425,7 @@ function flushOutboxQueue() {
                 }));
             } catch (e) {}
         } else if (typeof connectWS === 'function') {
-            connectWS(false);
+            connectWS(true);
         }
 
         var isShortText = (payloadObj.type === 'text') &&
@@ -1445,22 +1443,14 @@ function flushOutboxQueue() {
                 (item.quoteId ? ('&qid=' + encodeURIComponent(item.quoteId) +
                                  '&qt=' + encodeURIComponent(item.quoteText || '') +
                                  '&qs=' + encodeURIComponent(item.quoteSender || '')) : '');
-            if (isEdge) {
-                try {
-                    var edgePingImg = new Image();
-                    edgePingImg.src = qs + '&px=1&_=' + Date.now();
-                } catch (e) {}
-            }
             reqPromise = fetch(qs, {
                 method: 'GET',
                 cache: 'no-store',
-                keepalive: true,
                 signal: controller.signal
             });
         } else {
             reqPromise = fetch('/api/send', {
                 method: 'POST',
-                keepalive: true,
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payloadObj),
                 signal: controller.signal
@@ -1475,30 +1465,23 @@ function flushOutboxQueue() {
         })
         .then(function(respData) {
             msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
+            removePendingBackupRecord(item.lid);
             saveTextOutboxToStorage();
             removeOutboxItemFromIDB(item.lid);
-            try {
-                var rC = localStorage.getItem('msb_cache_room_' + item.room);
-                if (rC) {
-                    var aC = JSON.parse(rC).filter(function(m) { return m.id !== item.lid; });
-                    localStorage.setItem('msb_cache_room_' + item.room, JSON.stringify(aC));
-                }
-            } catch (e) {}
             var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
             if (tempEl) tempEl.remove();
-            var oldLocalRow = document.querySelector('.message-row[data-msg-id="' + item.lid + '"]');
-            if (oldLocalRow) oldLocalRow.remove();
             renderedMsgIds.delete(item.lid);
             if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
                 window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: respData.msg });
             }
             clearNetworkErrorBanner();
         })
-
         .catch(function() {
             clearTimeout(timer);
             item._inFlight = 0;
-            updatePendingBubbleProgress(item.lid, 0);
+            updatePendingBubbleProgress(item.lid, 10);
+            if (typeof connectWS === 'function') connectWS(true);
+            setTimeout(function() { flushOutboxQueue(); }, 3000);
         });
     });
 
@@ -1571,9 +1554,9 @@ function flushOutboxQueue() {
                 var pct = Math.min(99, Math.max(1, Math.round(((idx + 1) / totalChunks) * 99)));
                 updatePendingBubbleProgress(item.lid, pct);
             }
-
             updatePendingBubbleProgress(item.lid, 100);
             msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
+            removePendingBackupRecord(item.lid);
             saveTextOutboxToStorage();
             removeOutboxItemFromIDB(item.lid);
             var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
@@ -4339,6 +4322,7 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
             if (tempDup) tempDup.remove();
         }
         msbOutboxQueue = msbOutboxQueue.filter(function(item) { return item && item.lid !== msg.clientMsgId; });
+        removePendingBackupRecord(msg.clientMsgId);
         saveTextOutboxToStorage();
         removeOutboxItemFromIDB(msg.clientMsgId);
     }
@@ -6357,8 +6341,14 @@ function clearCurrentRoomHistoryForever() {
     var label = isCurrentGroup ? ('конференции «' + currentPartner + '»') : ('с бойцом «' + currentPartner + '»');
     if (!confirm('⚠️ Полностью удалить ВСЮ переписку ' + label + ' без возможности восстановления?')) return;
 
-    var roomToClear = currentRoomId;
+    var roomToClear = String(currentRoomId).trim().toLowerCase();
     try { localStorage.removeItem('msb_cache_room_' + roomToClear); } catch (e) {}
+    msbOutboxQueue.forEach(function(item) {
+        if (item && String(item.room || '').trim().toLowerCase() === roomToClear) {
+            removePendingBackupRecord(item.lid);
+            removeOutboxItemFromIDB(item.lid);
+        }
+    });
     msbOutboxQueue = msbOutboxQueue.filter(function(item) { return !item || item.room !== roomToClear; });
     saveTextOutboxToStorage();
     renderedMsgIds.clear();
