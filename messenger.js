@@ -122,15 +122,158 @@ function escapeEdgeHtml(str) {
         .replace(/>/g, '&gt;');
 }
 
-function saveTextOutboxToStorage() {
-    try {
-        var onlyText = msbOutboxQueue.filter(function(item) {
-            return item && item.type === 'text';
-        });
-        localStorage.setItem('msb_edge_q', JSON.stringify(onlyText));
-    } catch (e) {}
+var MSB_OUTBOX_IDB_NAME = 'msb55115_outbox_db';
+var MSB_OUTBOX_STORE = 'pending_msgs';
+
+function openMsbOutboxIDB() {
+    return new Promise(function(resolve) {
+        if (!window.indexedDB) return resolve(null);
+        try {
+            var req = indexedDB.open(MSB_OUTBOX_IDB_NAME, 1);
+            req.onupgradeneeded = function(e) {
+                var db = e.target.result;
+                if (!db.objectStoreNames.contains(MSB_OUTBOX_STORE)) {
+                    db.createObjectStore(MSB_OUTBOX_STORE, { keyPath: 'lid' });
+                }
+            };
+            req.onsuccess = function(e) { resolve(e.target.result); };
+            req.onerror = function() { resolve(null); };
+        } catch (e) { resolve(null); }
+    });
 }
 
+function saveOutboxItemToIDB(item) {
+    if (!item || !item.lid) return;
+    openMsbOutboxIDB().then(function(db) {
+        if (!db) return;
+        try {
+            var clean = Object.assign({}, item);
+            delete clean._inFlight;
+            var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
+            tx.objectStore(MSB_OUTBOX_STORE).put(clean);
+        } catch (e) {}
+    });
+}
+
+function removeOutboxItemFromIDB(lid) {
+    if (!lid) return;
+    openMsbOutboxIDB().then(function(db) {
+        if (!db) return;
+        try {
+            var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
+            tx.objectStore(MSB_OUTBOX_STORE).delete(lid);
+        } catch (e) {}
+    });
+}
+
+function restoreFullOutboxFromIDB() {
+    openMsbOutboxIDB().then(function(db) {
+        if (!db) return;
+        try {
+            var tx = db.transaction(MSB_OUTBOX_STORE, 'readonly');
+            var req = tx.objectStore(MSB_OUTBOX_STORE).getAll();
+            req.onsuccess = function() {
+                var rows = Array.isArray(req.result) ? req.result : [];
+                var added = false;
+                rows.forEach(function(r) {
+                    if (r && r.lid && !msbOutboxQueue.some(function(x) { return x && x.lid === r.lid; })) {
+                        r._inFlight = 0;
+                        msbOutboxQueue.push(r);
+                        added = true;
+                    }
+                });
+                if (added) {
+                    renderPendingBubbles();
+                    flushOutboxQueue();
+                }
+            };
+        } catch (e) {}
+    });
+}
+setTimeout(restoreFullOutboxFromIDB, 300);
+
+var MSB_OUTBOX_IDB_NAME = 'msb55115_outbox_db';
+var MSB_OUTBOX_STORE = 'pending_msgs';
+
+function openMsbOutboxIDB() {
+    return new Promise(function(resolve) {
+        if (!window.indexedDB) return resolve(null);
+        try {
+            var req = indexedDB.open(MSB_OUTBOX_IDB_NAME, 1);
+            req.onupgradeneeded = function(e) {
+                var db = e.target.result;
+                if (!db.objectStoreNames.contains(MSB_OUTBOX_STORE)) {
+                    db.createObjectStore(MSB_OUTBOX_STORE, { keyPath: 'lid' });
+                }
+            };
+            req.onsuccess = function(e) { resolve(e.target.result); };
+            req.onerror = function() { resolve(null); };
+        } catch (e) { resolve(null); }
+    });
+}
+
+function saveOutboxItemToIDB(item) {
+    if (!item || !item.lid) return;
+    openMsbOutboxIDB().then(function(db) {
+        if (!db) return;
+        try {
+            var clean = Object.assign({}, item);
+            delete clean._inFlight;
+            var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
+            tx.objectStore(MSB_OUTBOX_STORE).put(clean);
+        } catch (e) {}
+    });
+}
+
+function removeOutboxItemFromIDB(lid) {
+    if (!lid) return;
+    openMsbOutboxIDB().then(function(db) {
+        if (!db) return;
+        try {
+            var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
+            tx.objectStore(MSB_OUTBOX_STORE).delete(lid);
+        } catch (e) {}
+    });
+}
+
+function restoreFullOutboxFromIDB() {
+    openMsbOutboxIDB().then(function(db) {
+        if (!db) return;
+        try {
+            var tx = db.transaction(MSB_OUTBOX_STORE, 'readonly');
+            var req = tx.objectStore(MSB_OUTBOX_STORE).getAll();
+            req.onsuccess = function() {
+                var rows = Array.isArray(req.result) ? req.result : [];
+                var added = false;
+                rows.forEach(function(r) {
+                    if (r && r.lid && !msbOutboxQueue.some(function(x) { return x && x.lid === r.lid; })) {
+                        r._inFlight = 0;
+                        msbOutboxQueue.push(r);
+                        added = true;
+                    }
+                });
+                if (added) {
+                    renderPendingBubbles();
+                    flushOutboxQueue();
+                }
+            };
+        } catch (e) {}
+    });
+}
+setTimeout(restoreFullOutboxFromIDB, 250);
+
+function saveTextOutboxToStorage() {
+    try {
+        var withoutBlobs = msbOutboxQueue.filter(function(item) {
+            return item && !item.blob;
+        }).map(function(it) {
+            var copy = Object.assign({}, it);
+            delete copy._inFlight;
+            return copy;
+        });
+        localStorage.setItem('msb_edge_q', JSON.stringify(withoutBlobs));
+    } catch (e) {}
+}
 var partnerLastSeenCache = '';
 var activeRoomTypers = {};
 var myLastTypingSentAt = 0;
@@ -1139,6 +1282,7 @@ function enqueueChatPayload(payload) {
     }
     msbOutboxQueue.push(payload);
     saveTextOutboxToStorage();
+    saveOutboxItemToIDB(payload);
     renderPendingBubbles();
     flushOutboxQueue();
 }
@@ -1160,9 +1304,10 @@ function updatePendingBubbleProgress(lid, pct) {
 function renderPendingBubbles() {
     var mDiv = getMessagesDiv();
     if (!mDiv || !currentRoomId) return;
+    var curRoomLow = String(currentRoomId).trim().toLowerCase();
 
     var myPending = msbOutboxQueue.filter(function(item) {
-        return item && item.room === currentRoomId;
+        return item && String(item.room || '').trim().toLowerCase() === curRoomLow;
     });
 
     mDiv.querySelectorAll('.msb-pending-row').forEach(function(el) {
@@ -1229,9 +1374,9 @@ function isSlowEdgeConnection() {
     var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     if (!conn) return Boolean(window.msbIsWeakNetwork);
     var eff = String(conn.effectiveType || '').toLowerCase();
-    return eff === 'slow-2g' || eff === '2g' || Boolean(window.msbIsWeakNetwork);
+    var dl = Number(conn.downlink || 10);
+    return eff === 'slow-2g' || eff === '2g' || (dl > 0 && dl <= 0.25) || Boolean(window.msbIsWeakNetwork);
 }
-
 function flushOutboxQueue() {
     renderPendingBubbles();
     if (msbOutboxQueue.length === 0) return;
@@ -1294,6 +1439,12 @@ function flushOutboxQueue() {
                 (item.quoteId ? ('&qid=' + encodeURIComponent(item.quoteId) +
                                  '&qt=' + encodeURIComponent(item.quoteText || '') +
                                  '&qs=' + encodeURIComponent(item.quoteSender || '')) : '');
+            if (isEdge) {
+                try {
+                    var edgePingImg = new Image();
+                    edgePingImg.src = qs + '&px=1&_=' + Date.now();
+                } catch (e) {}
+            }
             reqPromise = fetch(qs, {
                 method: 'GET',
                 cache: 'no-store',
@@ -1319,6 +1470,7 @@ function flushOutboxQueue() {
         .then(function(respData) {
             msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
             saveTextOutboxToStorage();
+            removeOutboxItemFromIDB(item.lid);
             try {
                 var rC = localStorage.getItem('msb_cache_room_' + item.room);
                 if (rC) {
@@ -1355,7 +1507,7 @@ function flushOutboxQueue() {
         var baseOrig = window.API_ORIGIN || location.origin;
         var blob = item.blob;
         var slowNow = isSlowEdgeConnection();
-        var chunkSize = slowNow ? (64 * 1024) : (512 * 1024);
+        var chunkSize = slowNow ? (16 * 1024) : (512 * 1024);
         var chunkTimeout = slowNow ? 60000 : 25000;
         var totalChunks = Math.max(1, Math.ceil(blob.size / chunkSize));
         var uploadId = item.lid + '_' + Date.now();
@@ -1416,6 +1568,8 @@ function flushOutboxQueue() {
 
             updatePendingBubbleProgress(item.lid, 100);
             msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
+            saveTextOutboxToStorage();
+            removeOutboxItemFromIDB(item.lid);
             var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
             if (tempEl) tempEl.remove();
             if (lastResp && lastResp.msg && typeof window.handleIncomingChatWS === 'function') {
@@ -1488,6 +1642,7 @@ function openMessengerWindow(targetPartnerName) {
         try { updateBroadcastTicker(); } catch (e) {}
     }
     if (wasAlreadyOpen && currentRoomId && !targetPartnerName) {
+        renderPendingBubbles();
         fetchMessages();
         loadFriendsAndRequests(true);
         return;
@@ -1522,10 +1677,12 @@ function openMessengerWindow(targetPartnerName) {
             }
         } catch (err) {}
     }
-    if (currentRoomId) fetchMessages();
+    if (currentRoomId) {
+        renderPendingBubbles();
+        fetchMessages();
+    }
     loadFriendsAndRequests(true);
 }
-
 window.openMessengerWindow = openMessengerWindow;
 
 function closeMessengerWindow() {
@@ -4157,6 +4314,7 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
         }
         msbOutboxQueue = msbOutboxQueue.filter(function(item) { return item && item.lid !== msg.clientMsgId; });
         saveTextOutboxToStorage();
+        removeOutboxItemFromIDB(msg.clientMsgId);
     }
     if (msg.clientMsgId) {
         var dupByClient = document.querySelector('.message-row[data-client-id="' + msg.clientMsgId + '"]');
@@ -4858,6 +5016,13 @@ function uploadAnyFile(inputEl) {
 }
 
 window.addEventListener('online', function() { clearNetworkErrorBanner(); flushOutboxQueue(); if (currentRoomId) { fetchMessages(); markChatAsRead(currentRoomId); } });
+document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible' && msbOutboxQueue.length > 0) {
+        renderPendingBubbles();
+        flushOutboxQueue();
+    }
+});
+window.addEventListener('pagehide', function() { saveTextOutboxToStorage(); });
 setInterval(function() {
     if (msbOutboxQueue.length > 0 && document.visibilityState === 'visible') {
         flushOutboxQueue();
