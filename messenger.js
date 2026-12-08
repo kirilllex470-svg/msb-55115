@@ -1194,14 +1194,14 @@ window.handleUnifiedMessengerBack = handleUnifiedMessengerBack;
 
 
 function enqueueChatPayload(payload) {
-    if (payload && payload.room) {
+    if (!payload) return;
+    if (payload.room) {
         payload.room = String(payload.room).trim().toLowerCase();
     }
     if (!payload.lid) {
         payload.lid = 'c_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
     }
-        if (!payload.blob && (!payload.type || payload.type === 'text' || payload.type === 'gif' || payload.type === 'contact') && payload.room) {
-
+    if (payload.room) {
         try {
             var nowD = new Date();
             var tStr = String(nowD.getDate()).padStart(2, '0') + '.' +
@@ -1216,21 +1216,26 @@ function enqueueChatPayload(payload) {
                 clientMsgId: payload.lid,
                 _pending: true,
                 sender: payload.sender,
-                text: payload.text || '',
+                text: payload.text || (payload.fileName ? ('📎 ' + payload.fileName) : ''),
                 type: payload.type || 'text',
+                fileName: payload.fileName || '',
                 time: tStr,
                 timestamp: Date.now(),
                 quoteId: payload.quoteId || null,
                 quoteText: payload.quoteText || null,
                 quoteSender: payload.quoteSender || null
             });
-            localStorage.setItem('msb_cache_room_' + payload.room, JSON.stringify(arrCache.slice(-80)));
+            localStorage.setItem('msb_cache_room_' + payload.room, JSON.stringify(arrCache.slice(-100)));
         } catch (e) {}
     }
-    msbOutboxQueue.push(payload);
+    if (!msbOutboxQueue.some(function(x) { return x && x.lid === payload.lid; })) {
+        msbOutboxQueue.push(payload);
+    }
     saveTextOutboxToStorage();
     saveOutboxItemToIDB(payload);
     renderPendingBubbles();
+    lastFriendsRenderSig = '';
+    renderFriends();
     flushOutboxQueue();
 }
 
@@ -1249,32 +1254,43 @@ function updatePendingBubbleProgress(lid, pct) {
 }
 
 function getMergedPendingForRoom(roomLow) {
+    var targetRoom = String(roomLow || '').trim().toLowerCase();
+    if (!targetRoom) return [];
+
+    // 1. Синхронно читаем глобальную очередь msb_edge_q
     try {
         var rawEdge = localStorage.getItem('msb_edge_q');
         var parsedEdge = rawEdge ? JSON.parse(rawEdge) : [];
         if (Array.isArray(parsedEdge)) {
             parsedEdge.forEach(function(savedItem) {
-                if (savedItem && savedItem.lid && !msbOutboxQueue.some(function(q) { return q && q.lid === savedItem.lid; })) {
-                    savedItem._inFlight = 0;
-                    msbOutboxQueue.push(savedItem);
+                if (savedItem && savedItem.lid) {
+                    savedItem.room = String(savedItem.room || '').trim().toLowerCase();
+                    if (!msbOutboxQueue.some(function(q) { return q && q.lid === savedItem.lid; })) {
+                        savedItem._inFlight = 0;
+                        msbOutboxQueue.push(savedItem);
+                    }
                 }
             });
         }
     } catch (e) {}
 
+    // 2. Синхронно читаем локальный кэш конкретной комнаты msb_cache_room_<room>
     try {
-        var rawRoom = localStorage.getItem('msb_cache_room_' + roomLow);
+        var rawRoom = localStorage.getItem('msb_cache_room_' + targetRoom);
         var roomArr = rawRoom ? JSON.parse(rawRoom) : [];
         if (Array.isArray(roomArr)) {
             roomArr.forEach(function(m) {
-                var lid = m && (m.clientMsgId || (m._pending ? m.id : ''));
-                if (m && m._pending && lid && !msbOutboxQueue.some(function(q) { return q && q.lid === lid; })) {
+                if (!m) return;
+                var lid = m.clientMsgId || (m._pending ? m.id : '') || (String(m.id || '').indexOf('c_') === 0 ? m.id : '');
+                var isPend = Boolean(m._pending) || (lid && String(lid).indexOf('c_') === 0 && !roomArr.some(function(x) { return x && !x._pending && x.clientMsgId === lid; }));
+                if (isPend && lid && !msbOutboxQueue.some(function(q) { return q && q.lid === lid; })) {
                     msbOutboxQueue.push({
                         lid: lid,
-                        sender: m.sender,
-                        room: roomLow,
+                        sender: m.sender || getActiveChatIdentity(),
+                        room: targetRoom,
                         type: m.type || 'text',
                         text: m.text || '',
+                        fileName: m.fileName || '',
                         quoteId: m.quoteId || null,
                         quoteText: m.quoteText || null,
                         quoteSender: m.quoteSender || null,
@@ -1285,12 +1301,13 @@ function getMergedPendingForRoom(roomLow) {
         }
     } catch (e) {}
 
+    // 3. Подтягиваем из IndexedDB (особенно важно для голосовых/кружков/файлов после сворачивания)
     if (!msbOutboxIdbLoaded && typeof restoreFullOutboxFromIDB === 'function') {
         restoreFullOutboxFromIDB();
     }
 
     return msbOutboxQueue.filter(function(item) {
-        return item && String(item.room || '').trim().toLowerCase() === roomLow;
+        return item && String(item.room || '').trim().toLowerCase() === targetRoom;
     });
 }
 
@@ -4150,10 +4167,13 @@ function inlineDeleteMessage(msgId) {
 function fetchMessages() {
     chatUser = getActiveChatIdentity();
     var mDiv = getMessagesDiv();
-    if (!chatUser || !currentRoomId || !mDiv || isFetchingMessages) return;
-    var requestedRoom = currentRoomId;
+    if (!chatUser || !currentRoomId || !mDiv) return;
+    var requestedRoom = String(currentRoomId).trim().toLowerCase();
     var modal = document.getElementById('messenger-modal');
     var isModalOpen = modal && modal.style.display === 'flex';
+
+    // Всегда гарантированно рисуем неотправленные офлайн-сообщения из очереди/кэша ДО сетевого запроса!
+    renderPendingBubbles();
 
     if (renderedMsgIds.size === 0) {
         try {
@@ -4176,6 +4196,7 @@ function fetchMessages() {
                 });
                 mDiv.appendChild(fragC);
                 lastMessagesCount = cachedMsgs.length;
+                renderPendingBubbles();
                 mDiv.scrollTop = mDiv.scrollHeight;
                 requestAnimationFrame(function() { mDiv.scrollTop = mDiv.scrollHeight; });
                 setTimeout(function() { if (currentRoomId === requestedRoom) mDiv.scrollTop = mDiv.scrollHeight; }, 80);
@@ -4185,6 +4206,7 @@ function fetchMessages() {
         renderPendingBubbles();
     }
 
+    if (isFetchingMessages) return;
 
     isFetchingMessages = true;
     msgFetchAbortCtrl = new AbortController();
@@ -5019,20 +5041,31 @@ function uploadAnyFile(inputEl) {
     inputEl.value = '';
 }
 
-window.addEventListener('online', function() { clearNetworkErrorBanner(); flushOutboxQueue(); if (currentRoomId) { fetchMessages(); markChatAsRead(currentRoomId); } });
+window.addEventListener('online', function() {
+    clearNetworkErrorBanner();
+    renderPendingBubbles();
+    flushOutboxQueue();
+    if (currentRoomId) { fetchMessages(); markChatAsRead(currentRoomId); }
+});
 document.addEventListener('visibilitychange', function() {
-    if (document.visibilityState === 'visible' && msbOutboxQueue.length > 0) {
+    if (document.visibilityState === 'hidden') {
+        saveTextOutboxToStorage();
+    } else if (document.visibilityState === 'visible') {
         renderPendingBubbles();
         flushOutboxQueue();
+        lastFriendsRenderSig = '';
+        renderFriends();
     }
 });
 window.addEventListener('pagehide', function() { saveTextOutboxToStorage(); });
+window.addEventListener('beforeunload', function() { saveTextOutboxToStorage(); });
 setInterval(function() {
-    if (msbOutboxQueue.length > 0 && document.visibilityState === 'visible') {
-        renderPendingBubbles();
-        flushOutboxQueue();
+    if (document.visibilityState === 'visible') {
+        if (currentRoomId) renderPendingBubbles();
+        if (msbOutboxQueue.length > 0) flushOutboxQueue();
     }
-}, 2500);
+}, 2000);
+
 window.selectChat = selectChat; window.closeChatMobile = closeChatMobile; window.sendMessage = sendMessage;
 window.toggleVoiceRecord = toggleVoiceRecord; window.toggleVideoRecord = toggleVideoRecord; window.uploadAnyFile = uploadAnyFile;
 window.uploadMyAvatar = uploadMyAvatar; window.deleteFriend = deleteFriend; window.openCreateGroupModal = openCreateGroupModal;
