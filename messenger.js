@@ -5029,7 +5029,6 @@ document.addEventListener('visibilitychange', function() {
 });
 window.addEventListener('pagehide', function() { saveTextOutboxToStorage(); });
 setInterval(function() {
-setInterval(function() {
     if (msbOutboxQueue.length > 0 && document.visibilityState === 'visible') {
         renderPendingBubbles();
         flushOutboxQueue();
