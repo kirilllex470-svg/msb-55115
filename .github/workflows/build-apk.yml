@@ -153,10 +153,12 @@ jobs:
             echo "" >> android/app/build.gradle
             echo "dependencies {" >> android/app/build.gradle
             echo "    implementation \"com.google.firebase:firebase-messaging:24.1.0\"" >> android/app/build.gradle
+            echo "    implementation \"androidx.biometric:biometric:1.1.0\"" >> android/app/build.gradle
             echo "    implementation \"com.squareup.okhttp3:okhttp:4.12.0\"" >> android/app/build.gradle
             echo "    implementation \"io.github.webrtc-sdk:android:125.6422.06\"" >> android/app/build.gradle
             echo "}" >> android/app/build.gradle
           fi
+
           if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
             echo "" >> android/app/build.gradle
             echo "apply plugin: \"com.google.gms.google-services\"" >> android/app/build.gradle
@@ -177,7 +179,7 @@ jobs:
               "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "VIBRATE",
               "WAKE_LOCK", "REQUEST_INSTALL_PACKAGES", "USE_FULL_SCREEN_INTENT",
               "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION",
-              "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+              "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "USE_BIOMETRIC"
           ]
           tag = "<uses-permission android:name=\"android.permission.{}\" />"
           perms = "\n    ".join([tag.format(n) for n in names])
@@ -1825,6 +1827,57 @@ jobs:
                               chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                               startActivity(chooser);
                           } catch (Exception ignored) {}
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public boolean canUseBiometric() {
+                      try {
+                          androidx.biometric.BiometricManager bm = androidx.biometric.BiometricManager.from(MainActivity.this);
+                          int res = bm.canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK);
+                          return res == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
+                      } catch (Exception e) {
+                          return false;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void authenticateBiometric(final String promptTitle, final String promptSubtitle) {
+                      runOnUiThread(() -> {
+                          try {
+                              java.util.concurrent.Executor executor = ContextCompat.getMainExecutor(MainActivity.this);
+                              androidx.biometric.BiometricPrompt biometricPrompt = new androidx.biometric.BiometricPrompt(
+                                  MainActivity.this,
+                                  executor,
+                                  new androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                                      @Override
+                                      public void onAuthenticationSucceeded(androidx.biometric.BiometricPrompt.AuthenticationResult result) {
+                                          super.onAuthenticationSucceeded(result);
+                                          evalJs("if(window.onNativeBiometricResult)window.onNativeBiometricResult(true, '');");
+                                      }
+                                      @Override
+                                      public void onAuthenticationError(int errorCode, CharSequence errString) {
+                                          super.onAuthenticationError(errorCode, errString);
+                                          String safeErr = errString != null ? errString.toString().replace("'", "") : "";
+                                          evalJs("if(window.onNativeBiometricResult)window.onNativeBiometricResult(false, '" + safeErr + "');");
+                                      }
+                                      @Override
+                                      public void onAuthenticationFailed() {
+                                          super.onAuthenticationFailed();
+                                      }
+                                  }
+                              );
+                              androidx.biometric.BiometricPrompt.PromptInfo promptInfo =
+                                  new androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+                                      .setTitle(promptTitle != null && !promptTitle.isEmpty() ? promptTitle : "Вход в МСБ-55115")
+                                      .setSubtitle(promptSubtitle != null && !promptSubtitle.isEmpty() ? promptSubtitle : "Приложите палец к сканеру отпечатков")
+                                      .setNegativeButtonText("Ввести ПИН-код")
+                                      .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                                      .build();
+                              biometricPrompt.authenticate(promptInfo);
+                          } catch (Exception e) {
+                              evalJs("if(window.onNativeBiometricResult)window.onNativeBiometricResult(false, 'error');");
+                          }
                       });
                   }
 
