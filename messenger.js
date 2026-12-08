@@ -1250,6 +1250,9 @@ window.handleUnifiedMessengerBack = handleUnifiedMessengerBack;
 
 
 function enqueueChatPayload(payload) {
+    if (payload && payload.room) {
+        payload.room = String(payload.room).trim().toLowerCase();
+    }
     if (!payload.lid) {
         payload.lid = 'c_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
     }
@@ -1306,9 +1309,18 @@ function renderPendingBubbles() {
     if (!mDiv || !currentRoomId) return;
     var curRoomLow = String(currentRoomId).trim().toLowerCase();
 
-    if (msbOutboxQueue.length === 0 && !window._msbIdbCheckedOnce && typeof restoreFullOutboxFromIDB === 'function') {
-        window._msbIdbCheckedOnce = true;
-        restoreFullOutboxFromIDB();
+    if (msbOutboxQueue.length === 0) {
+        try {
+            var rawEdge = localStorage.getItem('msb_edge_q');
+            var parsedEdge = rawEdge ? JSON.parse(rawEdge) : [];
+            if (Array.isArray(parsedEdge) && parsedEdge.length > 0) {
+                msbOutboxQueue = parsedEdge;
+            }
+        } catch (e) {}
+        if (!window._msbIdbCheckedOnce && typeof restoreFullOutboxFromIDB === 'function') {
+            window._msbIdbCheckedOnce = true;
+            restoreFullOutboxFromIDB();
+        }
     }
 
     var myPending = msbOutboxQueue.filter(function(item) {
@@ -1328,9 +1340,8 @@ function renderPendingBubbles() {
 
     var added = false;
     myPending.forEach(function(p) {
-        var alreadyDelivered = mDiv.querySelector('.message-row[data-client-id="' + p.lid + '"]');
+        var alreadyDelivered = mDiv.querySelector('.message-row:not(.msb-pending-row)[data-client-id="' + p.lid + '"]');
         if (alreadyDelivered) return;
-
         var pct = typeof p._progress === 'number' ? p._progress : 0;
         var existing = mDiv.querySelector('.msb-pending-row[data-lid="' + p.lid + '"]');
         if (existing) {
@@ -4234,9 +4245,11 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
     }).slice(-50);
 
     if (data.length === 0) {
-        var hasLocalPending = msbOutboxQueue.some(function(p) { return p && p.room === currentRoomId; });
+        var curLow = String(currentRoomId || '').trim().toLowerCase();
+        var hasLocalPending = msbOutboxQueue.some(function(p) {
+            return p && String(p.room || '').trim().toLowerCase() === curLow;
+        });
         if (!hasLocalPending) {
-            try { localStorage.removeItem('msb_cache_room_' + currentRoomId); } catch (e) {}
             if (renderedMsgIds.size > 0 || lastMessagesCount !== 0) {
                 renderedMsgIds.clear();
                 lastMessagesCount = 0;
@@ -4246,7 +4259,6 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
         renderPendingBubbles();
         return;
     }
-
     var placeholder = mDiv.querySelector('.chat-placeholder');
     if (placeholder) placeholder.remove();
     var addedNew = false, hasUnreadIncoming = false;
@@ -4305,9 +4317,6 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
     renderPendingBubbles();
     if (isModalOpen && (addedNew || hasUnreadIncoming) && currentPartner) markChatAsRead(currentRoomId);
 }
-
-
-
 
 function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
 
