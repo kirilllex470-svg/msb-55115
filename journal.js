@@ -2913,6 +2913,9 @@ function ensurePinModals() {
             '<button type="button" onclick="pressPinDigit(\'0\')">0</button>',
             '<button type="button" class="kp-sub" onclick="backspacePinDigit()">⌫</button>',
             '</div>',
+            '<button type="button" id="msb-pin-bio-retry-btn" class="msb-themed-btn" style="display:none; margin:12px auto 4px; max-width:260px;" onclick="triggerBiometricUnlockNow()">',
+            '👆 Войти по отпечатку пальца',
+            '</button>',
             '<button type="button" class="bank-forgot-btn" onclick="requestForgotPinSupport()">',
             '🆘 Забыли ПИН-код? Связаться со службой поддержки',
             '</button>',
@@ -3036,9 +3039,16 @@ function checkPinOnAppEntry() {
     const userLbl = document.getElementById('msb-pin-lock-user');
     const lockModal = document.getElementById('msb-pin-lock-modal');
 
+    var bioRetryBtn = document.getElementById('msb-pin-bio-retry-btn');
+    var canBioNow = isBiometricSupportedOnDevice() && isBiometricEnabledForUser(who);
+    if (bioRetryBtn) bioRetryBtn.style.display = canBioNow ? 'block' : 'none';
+
     if (localStorage.getItem('msb_user_has_pin_' + key) === '1') {
         userLbl.innerText = 'Позывной: ' + who;
         lockModal.style.display = 'flex';
+        if (canBioNow) {
+            setTimeout(triggerBiometricUnlockNow, 250);
+        }
     }
 
     const url = '/api/user/pin/status?user=' + encodeURIComponent(who) + '&t=' + Date.now();
@@ -3156,6 +3166,119 @@ function backToPinKeypad() {
     document.getElementById('msb-pin-recovery-view').style.display = 'none';
     document.getElementById('msb-pin-entry-view').style.display = 'block';
 }
+
+var msbBiometricActionMode = 'unlock'; // 'unlock' или 'enroll'
+
+function isBiometricSupportedOnDevice() {
+    if (window.MsbNative && typeof window.MsbNative.canUseBiometric === 'function') {
+        try { return Boolean(window.MsbNative.canUseBiometric()); } catch (e) { return false; }
+    }
+    return false;
+}
+
+function getUserBiometricStorageKey(who) {
+    var k = String(who || currentCallsign || currentUser || '').trim().toLowerCase();
+    return k ? ('msb_bio_enabled_' + k) : '';
+}
+
+function isBiometricEnabledForUser(who) {
+    var bKey = getUserBiometricStorageKey(who);
+    return Boolean(bKey && localStorage.getItem(bKey) === '1');
+}
+
+function syncProfileBiometricUI() {
+    var row = document.getElementById('msb-biometric-switch-row');
+    var chk = document.getElementById('msb-profile-bio-chk');
+    var sub = document.getElementById('msb-biometric-sub');
+    if (!row || !chk) return;
+
+    var supported = isBiometricSupportedOnDevice();
+    if (!supported) {
+        row.style.opacity = '0.6';
+        chk.checked = false;
+        if (sub) sub.textContent = 'Доступно в APK на устройстве со сканером';
+        return;
+    }
+    row.style.opacity = '1';
+    var enabled = isBiometricEnabledForUser();
+    chk.checked = enabled;
+    if (sub) sub.textContent = enabled ? 'Включено на этом телефоне' : 'Нажмите, чтобы привязать отпечаток';
+}
+window.syncProfileBiometricUI = syncProfileBiometricUI;
+
+function toggleMyBiometricLogin(wantEnable) {
+    var who = currentCallsign || currentUser;
+    if (!who) return;
+    var k = who.toLowerCase();
+    var bKey = getUserBiometricStorageKey(who);
+    var chk = document.getElementById('msb-profile-bio-chk');
+
+    if (!wantEnable) {
+        localStorage.removeItem(bKey);
+        syncProfileBiometricUI();
+        return;
+    }
+
+    if (!isBiometricSupportedOnDevice()) {
+        if (chk) chk.checked = false;
+        alert('⚠️ Сканер отпечатка пальца недоступен на этом устройстве или не добавлен в настройках Android.');
+        return;
+    }
+
+    if (localStorage.getItem('msb_user_has_pin_' + k) !== '1') {
+        if (chk) chk.checked = false;
+        alert('🔐 Сначала установите 4-значный ПИН-код (как запасной способ входа), а затем включите отпечаток пальца!');
+        if (typeof closeUserProfileModal === 'function') closeUserProfileModal();
+        openPinSetupModal();
+        return;
+    }
+
+    msbBiometricActionMode = 'enroll';
+    window.MsbNative.authenticateBiometric(
+        'Привязка отпечатка пальца',
+        'Приложите палец, чтобы включить быстрый вход для ' + who
+    );
+}
+window.toggleMyBiometricLogin = toggleMyBiometricLogin;
+
+function triggerBiometricUnlockNow() {
+    var who = currentCallsign || currentUser;
+    if (!who || !isBiometricSupportedOnDevice() || !isBiometricEnabledForUser(who)) return;
+    msbBiometricActionMode = 'unlock';
+    window.MsbNative.authenticateBiometric(
+        'Вход в МСБ-55115',
+        'Позывной: ' + who + ' • Приложите палец'
+    );
+}
+window.triggerBiometricUnlockNow = triggerBiometricUnlockNow;
+
+window.onNativeBiometricResult = function(success, errMsg) {
+    var who = currentCallsign || currentUser;
+    if (!who) return;
+    var k = who.toLowerCase();
+    var bKey = getUserBiometricStorageKey(who);
+
+    if (msbBiometricActionMode === 'enroll') {
+        if (success) {
+            localStorage.setItem(bKey, '1');
+            syncProfileBiometricUI();
+            alert('✅ Вход по отпечатку пальца успешно включён!');
+        } else {
+            localStorage.removeItem(bKey);
+            syncProfileBiometricUI();
+        }
+        return;
+    }
+
+    if (msbBiometricActionMode === 'unlock' && success) {
+        sessionStorage.setItem('msb_pin_verified_' + k, '1');
+        var lockModal = document.getElementById('msb-pin-lock-modal');
+        if (lockModal) lockModal.style.display = 'none';
+        enteredLockPin = '';
+        updateBankPinDots();
+        openFriendsListDirectly();
+    }
+};
 
 (function syncNativeIdentityOnce() {
     var hasNat = window.MsbNative &&

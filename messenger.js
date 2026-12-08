@@ -836,6 +836,16 @@ function openUserProfileModal() {
             'onclick="closeUserProfileModal(); openPinSetupModal();">',
             '🔐 Установить 4-значный ПИН-код',
             '</button>',
+            '<div id="msb-biometric-switch-row" class="msb-vis-switch-row" style="margin-top:0; margin-bottom:10px;">',
+            '<div class="msb-vis-switch-info">',
+            '<span class="msb-vis-title">👆 Вход по отпечатку пальца</span>',
+            '<span id="msb-biometric-sub" class="msb-vis-sub">Быстрая разблокировка</span>',
+            '</div>',
+            '<label class="msb-toggle-switch">',
+            '<input type="checkbox" id="msb-profile-bio-chk" onchange="toggleMyBiometricLogin(this.checked)">',
+            '<span class="msb-toggle-slider"></span>',
+            '</label>',
+            '</div>',
             '<div id="msb-admin-applink-box" style="display:none; width:100%; margin-bottom:12px; padding:10px; border-radius:12px; background:rgba(0,0,0,0.28); border:1px dashed var(--accent, #22c55e); box-sizing:border-box;">',
             '<div style="font-size:12px; font-weight:800; color:#facc15; margin-bottom:6px; text-align:left;">🔗 Актуальная ссылка на приложение (для всех):</div>',
             '<input type="url" id="msb-admin-applink-input" placeholder="https://yandex.ru..." style="width:100%; margin-bottom:8px; box-sizing:border-box;">',
@@ -910,6 +920,9 @@ function openUserProfileModal() {
     }
     if (typeof syncProfileAppUpdateBtnUI === 'function') {
         syncProfileAppUpdateBtnUI();
+    }
+    if (typeof syncProfileBiometricUI === 'function') {
+        syncProfileBiometricUI();
     }
     if (typeof syncMsbActualAppLink === 'function') {
         syncMsbActualAppLink().then(function(actualUrl) {
