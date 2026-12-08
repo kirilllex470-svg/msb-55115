@@ -1306,6 +1306,11 @@ function renderPendingBubbles() {
     if (!mDiv || !currentRoomId) return;
     var curRoomLow = String(currentRoomId).trim().toLowerCase();
 
+    if (msbOutboxQueue.length === 0 && !window._msbIdbCheckedOnce && typeof restoreFullOutboxFromIDB === 'function') {
+        window._msbIdbCheckedOnce = true;
+        restoreFullOutboxFromIDB();
+    }
+
     var myPending = msbOutboxQueue.filter(function(item) {
         return item && String(item.room || '').trim().toLowerCase() === curRoomLow;
     });
@@ -3143,16 +3148,16 @@ function selectChat(itemObj) {
     });
     updateTotalUnreadBadge();
     renderFriends();
+    renderPendingBubbles();
 
     requestAnimationFrame(function() {
         renderPendingBubbles();
         fetchMessages();
         markChatAsRead(currentRoomId);
     });
+    setTimeout(renderPendingBubbles, 200);
+    setTimeout(renderPendingBubbles, 600);
 }
-
-
-
 function closeChatMobile() {
     resetChatArea();
     var sb = document.getElementById('app-sidebar');
@@ -5024,10 +5029,12 @@ document.addEventListener('visibilitychange', function() {
 });
 window.addEventListener('pagehide', function() { saveTextOutboxToStorage(); });
 setInterval(function() {
+setInterval(function() {
     if (msbOutboxQueue.length > 0 && document.visibilityState === 'visible') {
+        renderPendingBubbles();
         flushOutboxQueue();
     }
-}, 3500);
+}, 2500);
 window.selectChat = selectChat; window.closeChatMobile = closeChatMobile; window.sendMessage = sendMessage;
 window.toggleVoiceRecord = toggleVoiceRecord; window.toggleVideoRecord = toggleVideoRecord; window.uploadAnyFile = uploadAnyFile;
 window.uploadMyAvatar = uploadMyAvatar; window.deleteFriend = deleteFriend; window.openCreateGroupModal = openCreateGroupModal;
