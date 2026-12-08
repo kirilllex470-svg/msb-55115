@@ -4147,6 +4147,45 @@ function inlineDeleteMessage(msgId) {
 
 
 
+function injectPendingIntoMessagesList(roomLow, serverList) {
+    var base = Array.isArray(serverList) ? serverList.slice() : [];
+    var deliveredClientIds = new Set();
+    base.forEach(function(m) {
+        if (m && m.clientMsgId) deliveredClientIds.add(String(m.clientMsgId));
+    });
+
+    var pendList = getMergedPendingForRoom(roomLow);
+    pendList.forEach(function(p) {
+        if (!p || !p.lid) return;
+        if (deliveredClientIds.has(String(p.lid))) return;
+        if (base.some(function(x) { return x && (x.id === p.lid || x.clientMsgId === p.lid); })) return;
+
+        var dt = new Date(Number(p.ts || Date.now()));
+        var tStr = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+        var descText = p.text || '';
+        if (p.type === 'audio') descText = '🎙️ Голосовое сообщение (ожидание сети...)';
+        else if (p.type === 'video') descText = '🎥 Видео-кружок (ожидание сети...)';
+        else if (p.type === 'file') descText = '📎 Файл: ' + (p.fileName || 'вложение');
+
+        base.push({
+            id: p.lid,
+            clientMsgId: p.lid,
+            _isPendingRow: true,
+            _progress: typeof p._progress === 'number' ? p._progress : 10,
+            sender: p.sender || getActiveChatIdentity(),
+            room: roomLow,
+            type: (p.type === 'audio' || p.type === 'video' || p.type === 'file') ? 'text' : (p.type || 'text'),
+            text: descText,
+            time: tStr,
+            timestamp: Number(p.ts || Date.now()),
+            quoteId: p.quoteId || null,
+            quoteText: p.quoteText || null,
+            quoteSender: p.quoteSender || null
+        });
+    });
+    return base;
+}
+
 function fetchMessages() {
     chatUser = getActiveChatIdentity();
     var mDiv = getMessagesDiv();
@@ -4155,38 +4194,15 @@ function fetchMessages() {
     var modal = document.getElementById('messenger-modal');
     var isModalOpen = modal && modal.style.display === 'flex';
 
-    // Всегда гарантированно рисуем неотправленные офлайн-сообщения из очереди/кэша ДО сетевого запроса!
-    renderPendingBubbles();
-
     if (renderedMsgIds.size === 0) {
         try {
             var rawRoomCache = localStorage.getItem('msb_cache_room_' + requestedRoom);
             var cachedMsgs = rawRoomCache ? JSON.parse(rawRoomCache) : new Array();
-            if (Array.isArray(cachedMsgs) && cachedMsgs.length > 0) {
-                var phInit = mDiv.querySelector('.chat-placeholder');
-                if (phInit) phInit.remove();
-                var fragC = document.createDocumentFragment();
-                cachedMsgs.forEach(function(msg) {
-                    if (!msg || msg._pending || String(msg.id || '').indexOf('c_') === 0) return;
-                    var isMyInit = String(msg.sender || '').trim().toLowerCase() === String(chatUser || '').trim().toLowerCase();
-                    var checkInit = isMyInit
-                        ? (msg.read
-                            ? ' <span class="msg-check" style="color:#38bdf8;font-weight:900;margin-left:5px;font-size:13px;" title="Прочитано">✓✓</span>'
-                            : ' <span class="msg-check" style="color:rgba(255,255,255,0.6);font-weight:bold;margin-left:5px;font-size:13px;" title="Доставлено">✓</span>')
-                        : '';
-                    renderedMsgIds.add(msg.id);
-                    renderSingleRow(fragC, msg, isMyInit, checkInit);
-                });
-                mDiv.appendChild(fragC);
-                lastMessagesCount = cachedMsgs.length;
-                renderPendingBubbles();
-                mDiv.scrollTop = mDiv.scrollHeight;
-                requestAnimationFrame(function() { mDiv.scrollTop = mDiv.scrollHeight; });
-                setTimeout(function() { if (currentRoomId === requestedRoom) mDiv.scrollTop = mDiv.scrollHeight; }, 80);
-                setTimeout(function() { if (currentRoomId === requestedRoom) mDiv.scrollTop = mDiv.scrollHeight; }, 240);
+            var mergedInit = injectPendingIntoMessagesList(requestedRoom, cachedMsgs);
+            if (mergedInit.length > 0) {
+                applyMessagesToDOM(mDiv, mergedInit, isModalOpen);
             }
         } catch (e) {}
-        renderPendingBubbles();
     }
 
     if (isFetchingMessages) return;
@@ -4199,20 +4215,15 @@ function fetchMessages() {
     .then(function(res) { return res.json(); })
     .then(function(resp) {
         isFetchingMessages = false;
-        if (requestedRoom !== currentRoomId) return;
+        if (String(currentRoomId || '').trim().toLowerCase() !== requestedRoom) return;
         var data = Array.isArray(resp) ? resp : (resp && Array.isArray(resp.messages) ? resp.messages : new Array());
         setTimeout(function() {
             try {
                 var oldRaw = localStorage.getItem('msb_cache_room_' + requestedRoom);
                 var oldArr = oldRaw ? JSON.parse(oldRaw) : [];
                 var byId = {};
-                var deliveredClientIds = new Set();
-                data.forEach(function(m) {
-                    if (m && m.clientMsgId) deliveredClientIds.add(m.clientMsgId);
-                });
                 oldArr.forEach(function(m) {
-                    if (!m || !m.id) return;
-                    if (m._pending && deliveredClientIds.has(m.id)) return;
+                    if (!m || !m.id || m._pending || String(m.id).indexOf('c_') === 0) return;
                     byId[m.id] = m;
                 });
                 data.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
@@ -4227,30 +4238,31 @@ function fetchMessages() {
         if (resp && typeof resp.partnerLastSeen === 'string' && resp.partnerLastSeen) partnerLastSeenCache = resp.partnerLastSeen;
         var typingUsers = (resp && Array.isArray(resp.typingUsers)) ? resp.typingUsers : new Array();
         if (currentPartner) renderPartnerPresenceHeader(partnerOnline, partnerLastSeenCache, typingUsers);
-        applyMessagesToDOM(mDiv, data, isModalOpen);
+
+        var fullDataWithPending = injectPendingIntoMessagesList(requestedRoom, data);
+        applyMessagesToDOM(mDiv, fullDataWithPending, isModalOpen);
     }).catch(function() {
         isFetchingMessages = false;
-        if (requestedRoom === currentRoomId) renderPendingBubbles();
+        if (String(currentRoomId || '').trim().toLowerCase() === requestedRoom) {
+            var fallbackWithPending = injectPendingIntoMessagesList(requestedRoom, []);
+            if (fallbackWithPending.length > 0) applyMessagesToDOM(mDiv, fallbackWithPending, isModalOpen);
+        }
     });
 }
 var chatVisibleLimit = 45;
 
 function applyMessagesToDOM(mDiv, data, isModalOpen) {
-    data = data.slice().sort(function(a, b) {
+    var curLow = String(currentRoomId || '').trim().toLowerCase();
+    data = injectPendingIntoMessagesList(curLow, data).slice().sort(function(a, b) {
         return Number(a.timestamp || 0) - Number(b.timestamp || 0);
-    }).slice(-50);
+    }).slice(-60);
 
     if (data.length === 0) {
-        var curLow = String(currentRoomId || '').trim().toLowerCase();
-        var hasLocalPending = getMergedPendingForRoom(curLow).length > 0;
-        if (!hasLocalPending) {
-            if (renderedMsgIds.size > 0 || lastMessagesCount !== 0) {
-                renderedMsgIds.clear();
-                lastMessagesCount = 0;
-                mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
-            }
+        if (renderedMsgIds.size > 0 || lastMessagesCount !== 0) {
+            renderedMsgIds.clear();
+            lastMessagesCount = 0;
+            mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
         }
-        renderPendingBubbles();
         return;
     }
 
@@ -4314,18 +4326,44 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
 }
 
 function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
+    if (msg._isPendingRow) {
+        var pRow = document.createElement('div');
+        pRow.className = 'message-row my-msg msb-pending-row';
+        pRow.setAttribute('data-msg-id', msg.id);
+        pRow.setAttribute('data-lid', msg.id);
+        pRow.setAttribute('data-ts', String(msg.timestamp || Date.now()));
+        var pctVal = typeof msg._progress === 'number' ? msg._progress : 10;
+        var qHtml = (msg.quoteId && msg.quoteText)
+            ? ('<div class="msg-quote-block"><div class="msg-quote-author">' + escapeEdgeHtml(msg.quoteSender || 'Система') + '</div>' + escapeEdgeHtml(msg.quoteText) + '</div>')
+            : '';
+        pRow.innerHTML =
+            '<div class="swipe-container">' +
+                '<div class="bubble" style="opacity:0.95; border:1px dashed #facc15 !important;">' +
+                    qHtml +
+                    '<div class="msg-text">' + escapeEdgeHtml(msg.text || '') + '</div>' +
+                    '<div class="msb-upload-prog-track"><div class="msb-upload-prog-fill" style="width:' + pctVal + '%;"></div></div>' +
+                    '<div class="msg-time msb-pending-status" style="color:#facc15; font-weight:bold;">⏳ Отправка... ' + pctVal + '%</div>' +
+                '</div>' +
+            '</div>';
+        parentContainer.appendChild(pRow);
+        return;
+    }
 
     if (msg.clientMsgId) {
         var mDivReal = getMessagesDiv();
         if (mDivReal) {
             var tempDup = mDivReal.querySelector('.msb-pending-row[data-lid="' + msg.clientMsgId + '"]');
             if (tempDup) tempDup.remove();
+            var tempById = mDivReal.querySelector('.msb-pending-row[data-msg-id="' + msg.clientMsgId + '"]');
+            if (tempById) tempById.remove();
         }
+        renderedMsgIds.delete(msg.clientMsgId);
         msbOutboxQueue = msbOutboxQueue.filter(function(item) { return item && item.lid !== msg.clientMsgId; });
         removePendingBackupRecord(msg.clientMsgId);
         saveTextOutboxToStorage();
         removeOutboxItemFromIDB(msg.clientMsgId);
     }
+
     if (msg.clientMsgId) {
         var dupByClient = document.querySelector('.message-row[data-client-id="' + msg.clientMsgId + '"]');
         if (dupByClient && dupByClient.getAttribute('data-msg-id') !== String(msg.id)) {
