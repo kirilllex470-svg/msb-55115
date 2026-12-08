@@ -820,8 +820,11 @@ function openUserProfileModal() {
         modal.id = 'msb-user-profile-modal';
         modal.className = 'custom-modal-overlay';
         modal.style.zIndex = '220000';
+        modal.style.alignItems = 'flex-start';
+        modal.style.overflowY = 'auto';
+        modal.style.padding = '16px 12px 36px';
         modal.innerHTML = [
-            '<div class="login-box msb-themed-card" style="max-width:350px;">',
+            '<div class="login-box msb-themed-card" style="max-width:350px; max-height:88vh; overflow-y:auto; margin:auto; -webkit-overflow-scrolling:touch;">',
             '<h3 class="msb-themed-title">👤 Профиль бойца</h3>',
             '<div id="profile-modal-avatar" class="avatar msb-themed-avatar" ',
             'style="width:76px;height:76px;border-radius:50%;margin:0 auto 10px;font-size:22px;" ',

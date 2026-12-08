@@ -6731,4 +6731,22 @@ body.theme-sunset .msb-pin-support-themed-btn {
     border-color: rgba(245, 158, 11, 0.45);
     color: #fde68a;
 }
+/* ... здесь заканчивается ваш текущий style.css ... */
+
+/* === ПРОКРУТКА В ОКНЕ ПРОФИЛЯ БОЙЦА === */
+#msb-user-profile-modal {
+    align-items: flex-start !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px 12px 36px !important;
+}
+
+#msb-user-profile-modal .login-box {
+    margin: auto !important;
+    max-height: 88vh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
 
