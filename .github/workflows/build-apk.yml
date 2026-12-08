@@ -1814,6 +1814,21 @@ jobs:
                       }).start();
                   }
                   @JavascriptInterface
+                  public void shareText(final String title, final String text) {
+                      runOnUiThread(() -> {
+                          try {
+                              Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                              sendIntent.setType("text/plain");
+                              sendIntent.putExtra(Intent.EXTRA_SUBJECT, title != null ? title : "МСБ-55115");
+                              sendIntent.putExtra(Intent.EXTRA_TEXT, text != null ? text : "");
+                              Intent chooser = Intent.createChooser(sendIntent, "Поделиться приложением МСБ-55115");
+                              chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                              startActivity(chooser);
+                          } catch (Exception ignored) {}
+                      });
+                  }
+
+                  @JavascriptInterface
                   public void installApkUpdate(final String apkUrl) {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
                           runOnUiThread(() -> Toast.makeText(MainActivity.this, "Разрешите установку из этого источника и нажмите кнопку ещё раз", Toast.LENGTH_LONG).show());
