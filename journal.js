@@ -2609,17 +2609,16 @@ function shareMsbAppToExternalApps() {
     var shareCaption = '🛡️ МСБ-55115 — скачать и установить приложение (APK):';
     var fullShareText = shareCaption + '\n' + directUrl;
 
-    if (navigator.share) {
-        navigator.share({
-            title: 'МСБ-55115 (Android APK)',
-            text: fullShareText,
-            url: directUrl
-        }).catch(function() {});
+    if (window.MsbNative && typeof window.MsbNative.shareText === 'function') {
+        window.MsbNative.shareText('МСБ-55115', fullShareText);
         return;
     }
 
-    if (window.MsbNative && typeof window.MsbNative.shareText === 'function') {
-        window.MsbNative.shareText('МСБ-55115', fullShareText);
+    if (navigator.share) {
+        navigator.share({
+            title: 'МСБ-55115 (Android APK)',
+            text: fullShareText
+        }).catch(function() {});
         return;
     }
 
