@@ -758,12 +758,6 @@ function openUserProfileModal() {
             'onclick="openMsbAppUpdateLink()">',
             '🔄 Обновить приложение',
             '</button>',
-
-            '<button type="button" id="msb-admin-upload-apk-btn" class="msb-themed-btn" ',
-            'style="display:none; margin-bottom:10px; background:linear-gradient(135deg,#dc2626,#991b1b)!important; border-color:#f87171!important;" ',
-            'onclick="document.getElementById(\'msb-admin-apk-input\').click()">',
-            '📤 Загрузить APK файл для всех',
-            '</button>',
             '<button type="button" id="msb-admin-clear-chats-btn" class="msb-themed-btn" ',
             'style="display:none; margin-bottom:10px; background:linear-gradient(135deg,#991b1b,#450a0a)!important; border-color:#ef4444!important;" ',
             'onclick="adminClearAllChatsEverywhere()">',
@@ -1130,6 +1124,7 @@ function enqueueChatPayload(payload) {
             arrCache.push({
                 id: payload.lid,
                 clientMsgId: payload.lid,
+                _pending: true,
                 sender: payload.sender,
                 text: payload.text || '',
                 type: payload.type || 'text',
@@ -1230,19 +1225,214 @@ function renderPendingBubbles() {
         mDiv.scrollTop = mDiv.scrollHeight;
     }
 }
+function isSlowEdgeConnection() {
+    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!conn) return Boolean(window.msbIsWeakNetwork);
+    var eff = String(conn.effectiveType || '').toLowerCase();
+    return eff === 'slow-2g' || eff === '2g' || Boolean(window.msbIsWeakNetwork);
+}
+
 function flushOutboxQueue() {
     renderPendingBubbles();
     if (msbOutboxQueue.length === 0) return;
+
+    var isEdge = isSlowEdgeConnection();
+    var textTimeoutMs = isEdge ? 45000 : 18000;
 
     var textItems = msbOutboxQueue.filter(function(it) {
         return it && !it.blob && (!it.type || it.type === 'text' || it.type === 'gif' || it.type === 'contact');
     });
 
-
     textItems.forEach(function(item) {
-        if (item._inFlight && (Date.now() - item._inFlight < 15000)) return;
+        if (item._inFlight && (Date.now() - item._inFlight < textTimeoutMs)) return;
         item._inFlight = Date.now();
+        updatePendingBubbleProgress(item.lid, isEdge ? 25 : 40);
 
+        var payloadObj = {
+            clientMsgId: item.lid,
+            sender: item.sender,
+            room: item.room,
+            type: item.type || 'text',
+            text: item.text || '',
+            quoteId: item.quoteId || null,
+            quoteText: item.quoteText || null,
+            quoteSender: item.quoteSender || null,
+            forwardedFrom: item.forwardedFrom || null
+        };
+
+        // На слабой сети E дублируем отправку сразу по открытому WebSocket (если он жив)
+        if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
+            try {
+                ws.send(JSON.stringify({
+                    type: 'chat_send_ws',
+                    clientMsgId: item.lid,
+                    sender: item.sender,
+                    room: item.room,
+                    msgType: item.type || 'text',
+                    text: item.text || '',
+                    quoteId: item.quoteId || null,
+                    quoteText: item.quoteText || null,
+                    quoteSender: item.quoteSender || null,
+                    forwardedFrom: item.forwardedFrom || null
+                }));
+            } catch (e) {}
+        } else if (typeof connectWS === 'function') {
+            connectWS(false);
+        }
+
+        var isShortText = (payloadObj.type === 'text') &&
+            !payloadObj.forwardedFrom &&
+            (payloadObj.text.length > 0 && payloadObj.text.length <= 500);
+
+        var controller = new AbortController();
+        var timer = setTimeout(function() { controller.abort(); }, textTimeoutMs);
+
+        var reqPromise;
+        if (isShortText) {
+            var qs = '/api/fast-txt?c=' + encodeURIComponent(item.lid) +
+                '&s=' + encodeURIComponent(item.sender) +
+                '&r=' + encodeURIComponent(item.room) +
+                '&t=' + encodeURIComponent(item.text) +
+                (item.quoteId ? ('&qid=' + encodeURIComponent(item.quoteId) +
+                                 '&qt=' + encodeURIComponent(item.quoteText || '') +
+                                 '&qs=' + encodeURIComponent(item.quoteSender || '')) : '');
+            reqPromise = fetch(qs, {
+                method: 'GET',
+                cache: 'no-store',
+                keepalive: true,
+                signal: controller.signal
+            });
+        } else {
+            reqPromise = fetch('/api/send', {
+                method: 'POST',
+                keepalive: true,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payloadObj),
+                signal: controller.signal
+            });
+        }
+
+        reqPromise
+        .then(function(res) {
+            clearTimeout(timer);
+            if (!res.ok) throw new Error('HTTP');
+            return res.json().catch(function() { return { ok: true }; });
+        })
+        .then(function(respData) {
+            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
+            saveTextOutboxToStorage();
+            try {
+                var rC = localStorage.getItem('msb_cache_room_' + item.room);
+                if (rC) {
+                    var aC = JSON.parse(rC).filter(function(m) { return m.id !== item.lid; });
+                    localStorage.setItem('msb_cache_room_' + item.room, JSON.stringify(aC));
+                }
+            } catch (e) {}
+            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
+            if (tempEl) tempEl.remove();
+            var oldLocalRow = document.querySelector('.message-row[data-msg-id="' + item.lid + '"]');
+            if (oldLocalRow) oldLocalRow.remove();
+            renderedMsgIds.delete(item.lid);
+            if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
+                window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: respData.msg });
+            }
+            clearNetworkErrorBanner();
+        })
+        .catch(function() {
+            clearTimeout(timer);
+            item._inFlight = 0;
+            updatePendingBubbleProgress(item.lid, 0);
+        });
+    });
+
+    if (msbIsFlushing) return;
+    var mediaItem = msbOutboxQueue.find(function(it) { return it && it.blob; });
+    if (!mediaItem) return;
+
+    msbIsFlushing = true;
+    updatePendingBubbleProgress(mediaItem.lid, 1);
+
+    (async function sendMediaInChunks(item) {
+        var baseOrig = window.API_ORIGIN || location.origin;
+        var blob = item.blob;
+        // На E (2G) режем по 64 КБ и ждём до 60 сек на кусок, на быстрой сети — по 512 КБ
+        var slowNow = isSlowEdgeConnection();
+        var chunkSize = slowNow ? (64 * 1024) : (512 * 1024);
+        var chunkTimeout = slowNow ? 60000 : 25000;
+        var totalChunks = Math.max(1, Math.ceil(blob.size / chunkSize));
+        var uploadId = item.lid + '_' + Date.now();
+        var lastResp = { ok: true };
+
+        try {
+            for (var idx = 0; idx < totalChunks; idx++) {
+                var start = idx * chunkSize;
+                var end = Math.min(blob.size, start + chunkSize);
+                var slice = blob.slice(start, end);
+
+                var qs = baseOrig + '/api/send-chunk' +
+                    '?uploadId=' + encodeURIComponent(uploadId) +
+                    '&idx=' + idx +
+                    '&total=' + totalChunks +
+                    '&clientMsgId=' + encodeURIComponent(item.lid) +
+                    '&sender=' + encodeURIComponent(item.sender) +
+                    '&room=' + encodeURIComponent(item.room) +
+                    '&type=' + encodeURIComponent(item.type || 'file') +
+                    '&fileName=' + encodeURIComponent(item.fileName || ('media_' + Date.now()));
+
+                if (idx + 1 === totalChunks) {
+                    if (item.quoteId) {
+                        qs += '&quoteId=' + encodeURIComponent(item.quoteId) +
+                              '&quoteText=' + encodeURIComponent(item.quoteText || '') +
+                              '&quoteSender=' + encodeURIComponent(item.quoteSender || '');
+                    }
+                    if (item.forwardedFrom) {
+                        qs += '&forwardedFrom=' + encodeURIComponent(item.forwardedFrom);
+                    }
+                }
+
+                var sentOk = false;
+                for (var attempt = 1; attempt <= 4; attempt++) {
+                    try {
+                        var ctrl = new AbortController();
+                        var tmr = setTimeout(function() { ctrl.abort(); }, chunkTimeout);
+                        var res = await fetch(qs, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/octet-stream' },
+                            body: slice,
+                            signal: ctrl.signal
+                        });
+                        clearTimeout(tmr);
+                        if (res.ok) {
+                            lastResp = await res.json().catch(function() { return { ok: true }; });
+                            sentOk = true;
+                            break;
+                        }
+                    } catch (e) {}
+                    await new Promise(function(r) { setTimeout(r, 1500); });
+                }
+
+                if (!sentOk) throw new Error('Chunk failed');
+                var pct = Math.min(99, Math.max(1, Math.round(((idx + 1) / totalChunks) * 99)));
+                updatePendingBubbleProgress(item.lid, pct);
+            }
+
+            updatePendingBubbleProgress(item.lid, 100);
+            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
+            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
+            if (tempEl) tempEl.remove();
+            if (lastResp && lastResp.msg && typeof window.handleIncomingChatWS === 'function') {
+                window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: lastResp.msg });
+            }
+            msbIsFlushing = false;
+            if (msbOutboxQueue.some(function(x) { return x && x.blob; })) {
+                setTimeout(flushOutboxQueue, 100);
+            }
+        } catch (err) {
+            msbIsFlushing = false;
+            updatePendingBubbleProgress(item.lid, 0);
+        }
+    })(mediaItem);
+}
         var payloadObj = {
             clientMsgId: item.lid,
             sender: item.sender,
@@ -1712,6 +1902,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (pAv && !currentPartner) renderAvatarElement(pAv, '', '');
 });
 function loadFriendsAndRequests(lightweight) {
+    if (lightweight && msbOutboxQueue.length > 0 && isSlowEdgeConnection()) return;
     var reqUser = getActiveChatIdentity();
     if (!reqUser || isFetchingFriends) return;
     chatUser = reqUser;
@@ -3986,6 +4177,7 @@ function fetchMessages() {
                 if (phInit) phInit.remove();
                 var fragC = document.createDocumentFragment();
                 cachedMsgs.forEach(function(msg) {
+                    if (!msg || msg._pending || String(msg.id || '').indexOf('c_') === 0) return;
                     var isMyInit = String(msg.sender || '').trim().toLowerCase() === String(chatUser || '').trim().toLowerCase();
                     var checkInit = isMyInit
                         ? (msg.read
