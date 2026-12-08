@@ -124,6 +124,7 @@ function escapeEdgeHtml(str) {
 
 var MSB_OUTBOX_IDB_NAME = 'msb55115_outbox_db';
 var MSB_OUTBOX_STORE = 'pending_msgs';
+var msbOutboxIdbLoaded = false;
 
 function openMsbOutboxIDB() {
     return new Promise(function(resolve) {
@@ -166,13 +167,18 @@ function removeOutboxItemFromIDB(lid) {
     });
 }
 
-function restoreFullOutboxFromIDB() {
+function restoreFullOutboxFromIDB(onDone) {
     openMsbOutboxIDB().then(function(db) {
-        if (!db) return;
+        if (!db) {
+            msbOutboxIdbLoaded = true;
+            if (typeof onDone === 'function') onDone();
+            return;
+        }
         try {
             var tx = db.transaction(MSB_OUTBOX_STORE, 'readonly');
             var req = tx.objectStore(MSB_OUTBOX_STORE).getAll();
             req.onsuccess = function() {
+                msbOutboxIdbLoaded = true;
                 var rows = Array.isArray(req.result) ? req.result : [];
                 var added = false;
                 rows.forEach(function(r) {
@@ -182,87 +188,25 @@ function restoreFullOutboxFromIDB() {
                         added = true;
                     }
                 });
-                if (added) {
-                    renderPendingBubbles();
-                    flushOutboxQueue();
-                }
+                saveTextOutboxToStorage();
+                renderPendingBubbles();
+                if (added) flushOutboxQueue();
+                if (typeof onDone === 'function') onDone();
             };
-        } catch (e) {}
-    });
-}
-setTimeout(restoreFullOutboxFromIDB, 300);
-
-var MSB_OUTBOX_IDB_NAME = 'msb55115_outbox_db';
-var MSB_OUTBOX_STORE = 'pending_msgs';
-
-function openMsbOutboxIDB() {
-    return new Promise(function(resolve) {
-        if (!window.indexedDB) return resolve(null);
-        try {
-            var req = indexedDB.open(MSB_OUTBOX_IDB_NAME, 1);
-            req.onupgradeneeded = function(e) {
-                var db = e.target.result;
-                if (!db.objectStoreNames.contains(MSB_OUTBOX_STORE)) {
-                    db.createObjectStore(MSB_OUTBOX_STORE, { keyPath: 'lid' });
-                }
+            req.onerror = function() {
+                msbOutboxIdbLoaded = true;
+                if (typeof onDone === 'function') onDone();
             };
-            req.onsuccess = function(e) { resolve(e.target.result); };
-            req.onerror = function() { resolve(null); };
-        } catch (e) { resolve(null); }
+        } catch (e) {
+            msbOutboxIdbLoaded = true;
+            if (typeof onDone === 'function') onDone();
+        }
     });
 }
-
-function saveOutboxItemToIDB(item) {
-    if (!item || !item.lid) return;
-    openMsbOutboxIDB().then(function(db) {
-        if (!db) return;
-        try {
-            var clean = Object.assign({}, item);
-            delete clean._inFlight;
-            var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
-            tx.objectStore(MSB_OUTBOX_STORE).put(clean);
-        } catch (e) {}
-    });
-}
-
-function removeOutboxItemFromIDB(lid) {
-    if (!lid) return;
-    openMsbOutboxIDB().then(function(db) {
-        if (!db) return;
-        try {
-            var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
-            tx.objectStore(MSB_OUTBOX_STORE).delete(lid);
-        } catch (e) {}
-    });
-}
-
-function restoreFullOutboxFromIDB() {
-    openMsbOutboxIDB().then(function(db) {
-        if (!db) return;
-        try {
-            var tx = db.transaction(MSB_OUTBOX_STORE, 'readonly');
-            var req = tx.objectStore(MSB_OUTBOX_STORE).getAll();
-            req.onsuccess = function() {
-                var rows = Array.isArray(req.result) ? req.result : [];
-                var added = false;
-                rows.forEach(function(r) {
-                    if (r && r.lid && !msbOutboxQueue.some(function(x) { return x && x.lid === r.lid; })) {
-                        r._inFlight = 0;
-                        msbOutboxQueue.push(r);
-                        added = true;
-                    }
-                });
-                if (added) {
-                    renderPendingBubbles();
-                    flushOutboxQueue();
-                }
-            };
-        } catch (e) {}
-    });
-}
-setTimeout(restoreFullOutboxFromIDB, 250);
+setTimeout(restoreFullOutboxFromIDB, 150);
 
 function saveTextOutboxToStorage() {
+
     try {
         var withoutBlobs = msbOutboxQueue.filter(function(item) {
             return item && !item.blob;
@@ -1304,29 +1248,58 @@ function updatePendingBubbleProgress(lid, pct) {
     if (barFill) barFill.style.width = safePct + '%';
 }
 
+function getMergedPendingForRoom(roomLow) {
+    try {
+        var rawEdge = localStorage.getItem('msb_edge_q');
+        var parsedEdge = rawEdge ? JSON.parse(rawEdge) : [];
+        if (Array.isArray(parsedEdge)) {
+            parsedEdge.forEach(function(savedItem) {
+                if (savedItem && savedItem.lid && !msbOutboxQueue.some(function(q) { return q && q.lid === savedItem.lid; })) {
+                    savedItem._inFlight = 0;
+                    msbOutboxQueue.push(savedItem);
+                }
+            });
+        }
+    } catch (e) {}
+
+    try {
+        var rawRoom = localStorage.getItem('msb_cache_room_' + roomLow);
+        var roomArr = rawRoom ? JSON.parse(rawRoom) : [];
+        if (Array.isArray(roomArr)) {
+            roomArr.forEach(function(m) {
+                var lid = m && (m.clientMsgId || (m._pending ? m.id : ''));
+                if (m && m._pending && lid && !msbOutboxQueue.some(function(q) { return q && q.lid === lid; })) {
+                    msbOutboxQueue.push({
+                        lid: lid,
+                        sender: m.sender,
+                        room: roomLow,
+                        type: m.type || 'text',
+                        text: m.text || '',
+                        quoteId: m.quoteId || null,
+                        quoteText: m.quoteText || null,
+                        quoteSender: m.quoteSender || null,
+                        _inFlight: 0
+                    });
+                }
+            });
+        }
+    } catch (e) {}
+
+    if (!msbOutboxIdbLoaded && typeof restoreFullOutboxFromIDB === 'function') {
+        restoreFullOutboxFromIDB();
+    }
+
+    return msbOutboxQueue.filter(function(item) {
+        return item && String(item.room || '').trim().toLowerCase() === roomLow;
+    });
+}
+
 function renderPendingBubbles() {
     var mDiv = getMessagesDiv();
     if (!mDiv || !currentRoomId) return;
     var curRoomLow = String(currentRoomId).trim().toLowerCase();
 
-    if (msbOutboxQueue.length === 0) {
-        try {
-            var rawEdge = localStorage.getItem('msb_edge_q');
-            var parsedEdge = rawEdge ? JSON.parse(rawEdge) : [];
-            if (Array.isArray(parsedEdge) && parsedEdge.length > 0) {
-                msbOutboxQueue = parsedEdge;
-            }
-        } catch (e) {}
-        if (!window._msbIdbCheckedOnce && typeof restoreFullOutboxFromIDB === 'function') {
-            window._msbIdbCheckedOnce = true;
-            restoreFullOutboxFromIDB();
-        }
-    }
-
-    var myPending = msbOutboxQueue.filter(function(item) {
-        return item && String(item.room || '').trim().toLowerCase() === curRoomLow;
-    });
-
+    var myPending = getMergedPendingForRoom(curRoomLow);
     mDiv.querySelectorAll('.msb-pending-row').forEach(function(el) {
         var lid = el.getAttribute('data-lid');
         var stillInQueue = myPending.some(function(p) { return p.lid === lid; });
@@ -2877,6 +2850,16 @@ function renderFriends() {
         item.onclick = function() { selectChat(friend); };
         var lastTextVal = friend.lastMessage || friend.lastMsg || '';
         var lastTimeVal = friend.time || friend.lastTime || '';
+        var pendingInThisRoom = getMergedPendingForRoom(String(activeId || '').trim().toLowerCase());
+        if (pendingInThisRoom.length > 0) {
+            var lastPend = pendingInThisRoom[pendingInThisRoom.length - 1];
+            lastTextVal = '⏳ ' + (
+                lastPend.type === 'audio' ? 'Голосовое...' :
+                lastPend.type === 'video' ? 'Кружок...' :
+                lastPend.type === 'file'  ? 'Файл...' : (lastPend.text || 'Отправка...')
+            );
+        }
+
         if (!lastTextVal || lastTextVal === 'Нет сообщений') {
             if (!window._msbLastMsgMem) window._msbLastMsgMem = {};
             var memHit = window._msbLastMsgMem[activeId];
@@ -4199,6 +4182,7 @@ function fetchMessages() {
                 setTimeout(function() { if (currentRoomId === requestedRoom) mDiv.scrollTop = mDiv.scrollHeight; }, 240);
             }
         } catch (e) {}
+        renderPendingBubbles();
     }
 
 
@@ -4212,30 +4196,37 @@ function fetchMessages() {
         isFetchingMessages = false;
         if (requestedRoom !== currentRoomId) return;
         var data = Array.isArray(resp) ? resp : (resp && Array.isArray(resp.messages) ? resp.messages : new Array());
-        if (data.length > 0) {
-            setTimeout(function() {
-                try {
-                    var oldRaw = localStorage.getItem('msb_cache_room_' + requestedRoom);
-                    var oldArr = oldRaw ? JSON.parse(oldRaw) : [];
-                    var byId = {};
-                    oldArr.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
-                    data.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
-                    var combined = Object.values(byId).sort(function(a, b) {
-                        return Number(a.timestamp || 0) - Number(b.timestamp || 0);
-                    }).slice(-100);
-                    localStorage.setItem('msb_cache_room_' + requestedRoom, JSON.stringify(combined));
-                } catch (e) {}
-            }, 50);
-        }
-
-
+        setTimeout(function() {
+            try {
+                var oldRaw = localStorage.getItem('msb_cache_room_' + requestedRoom);
+                var oldArr = oldRaw ? JSON.parse(oldRaw) : [];
+                var byId = {};
+                var deliveredClientIds = new Set();
+                data.forEach(function(m) {
+                    if (m && m.clientMsgId) deliveredClientIds.add(m.clientMsgId);
+                });
+                oldArr.forEach(function(m) {
+                    if (!m || !m.id) return;
+                    if (m._pending && deliveredClientIds.has(m.id)) return;
+                    byId[m.id] = m;
+                });
+                data.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
+                var combined = Object.values(byId).sort(function(a, b) {
+                    return Number(a.timestamp || 0) - Number(b.timestamp || 0);
+                }).slice(-100);
+                localStorage.setItem('msb_cache_room_' + requestedRoom, JSON.stringify(combined));
+            } catch (e) {}
+        }, 50);
 
         var partnerOnline = (resp && typeof resp.partnerOnline === 'boolean') ? resp.partnerOnline : false;
         if (resp && typeof resp.partnerLastSeen === 'string' && resp.partnerLastSeen) partnerLastSeenCache = resp.partnerLastSeen;
         var typingUsers = (resp && Array.isArray(resp.typingUsers)) ? resp.typingUsers : new Array();
         if (currentPartner) renderPartnerPresenceHeader(partnerOnline, partnerLastSeenCache, typingUsers);
         applyMessagesToDOM(mDiv, data, isModalOpen);
-    }).catch(function() { isFetchingMessages = false; });
+    }).catch(function() {
+        isFetchingMessages = false;
+        if (requestedRoom === currentRoomId) renderPendingBubbles();
+    });
 }
 var chatVisibleLimit = 45;
 
@@ -4246,9 +4237,7 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
 
     if (data.length === 0) {
         var curLow = String(currentRoomId || '').trim().toLowerCase();
-        var hasLocalPending = msbOutboxQueue.some(function(p) {
-            return p && String(p.room || '').trim().toLowerCase() === curLow;
-        });
+        var hasLocalPending = getMergedPendingForRoom(curLow).length > 0;
         if (!hasLocalPending) {
             if (renderedMsgIds.size > 0 || lastMessagesCount !== 0) {
                 renderedMsgIds.clear();
@@ -4259,6 +4248,7 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
         renderPendingBubbles();
         return;
     }
+
     var placeholder = mDiv.querySelector('.chat-placeholder');
     if (placeholder) placeholder.remove();
     var addedNew = false, hasUnreadIncoming = false;
