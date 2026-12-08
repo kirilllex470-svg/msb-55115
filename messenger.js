@@ -1124,7 +1124,6 @@ function enqueueChatPayload(payload) {
             arrCache.push({
                 id: payload.lid,
                 clientMsgId: payload.lid,
-                _pending: true,
                 sender: payload.sender,
                 text: payload.text || '',
                 type: payload.type || 'text',
@@ -1225,28 +1224,18 @@ function renderPendingBubbles() {
         mDiv.scrollTop = mDiv.scrollHeight;
     }
 }
-function isSlowEdgeConnection() {
-    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-    if (!conn) return Boolean(window.msbIsWeakNetwork);
-    var eff = String(conn.effectiveType || '').toLowerCase();
-    return eff === 'slow-2g' || eff === '2g' || Boolean(window.msbIsWeakNetwork);
-}
-
 function flushOutboxQueue() {
     renderPendingBubbles();
     if (msbOutboxQueue.length === 0) return;
-
-    var isEdge = isSlowEdgeConnection();
-    var textTimeoutMs = isEdge ? 45000 : 18000;
 
     var textItems = msbOutboxQueue.filter(function(it) {
         return it && !it.blob && (!it.type || it.type === 'text' || it.type === 'gif' || it.type === 'contact');
     });
 
+
     textItems.forEach(function(item) {
-        if (item._inFlight && (Date.now() - item._inFlight < textTimeoutMs)) return;
+        if (item._inFlight && (Date.now() - item._inFlight < 15000)) return;
         item._inFlight = Date.now();
-        updatePendingBubbleProgress(item.lid, isEdge ? 25 : 40);
 
         var payloadObj = {
             clientMsgId: item.lid,
@@ -1260,32 +1249,17 @@ function flushOutboxQueue() {
             forwardedFrom: item.forwardedFrom || null
         };
 
-        // На слабой сети E дублируем отправку сразу по открытому WebSocket (если он жив)
-        if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-            try {
-                ws.send(JSON.stringify({
-                    type: 'chat_send_ws',
-                    clientMsgId: item.lid,
-                    sender: item.sender,
-                    room: item.room,
-                    msgType: item.type || 'text',
-                    text: item.text || '',
-                    quoteId: item.quoteId || null,
-                    quoteText: item.quoteText || null,
-                    quoteSender: item.quoteSender || null,
-                    forwardedFrom: item.forwardedFrom || null
-                }));
-            } catch (e) {}
-        } else if (typeof connectWS === 'function') {
-            connectWS(false);
+        if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) {
+            if (typeof connectWS === 'function') connectWS(false);
         }
+
 
         var isShortText = (payloadObj.type === 'text') &&
             !payloadObj.forwardedFrom &&
             (payloadObj.text.length > 0 && payloadObj.text.length <= 500);
 
         var controller = new AbortController();
-        var timer = setTimeout(function() { controller.abort(); }, textTimeoutMs);
+        var timer = setTimeout(function() { controller.abort(); }, 18000);
 
         var reqPromise;
         if (isShortText) {
@@ -1338,14 +1312,14 @@ function flushOutboxQueue() {
             }
             clearNetworkErrorBanner();
         })
+
         .catch(function() {
             clearTimeout(timer);
             item._inFlight = 0;
-            updatePendingBubbleProgress(item.lid, 0);
         });
     });
 
-    if (msbIsFlushing) return;
+     if (msbIsFlushing) return;
     var mediaItem = msbOutboxQueue.find(function(it) { return it && it.blob; });
     if (!mediaItem) return;
 
@@ -1355,10 +1329,7 @@ function flushOutboxQueue() {
     (async function sendMediaInChunks(item) {
         var baseOrig = window.API_ORIGIN || location.origin;
         var blob = item.blob;
-        // На E (2G) режем по 64 КБ и ждём до 60 сек на кусок, на быстрой сети — по 512 КБ
-        var slowNow = isSlowEdgeConnection();
-        var chunkSize = slowNow ? (64 * 1024) : (512 * 1024);
-        var chunkTimeout = slowNow ? 60000 : 25000;
+        var chunkSize = 512 * 1024;
         var totalChunks = Math.max(1, Math.ceil(blob.size / chunkSize));
         var uploadId = item.lid + '_' + Date.now();
         var lastResp = { ok: true };
@@ -1391,10 +1362,10 @@ function flushOutboxQueue() {
                 }
 
                 var sentOk = false;
-                for (var attempt = 1; attempt <= 4; attempt++) {
+                for (var attempt = 1; attempt <= 3; attempt++) {
                     try {
                         var ctrl = new AbortController();
-                        var tmr = setTimeout(function() { ctrl.abort(); }, chunkTimeout);
+                        var tmr = setTimeout(function() { ctrl.abort(); }, 25000);
                         var res = await fetch(qs, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/octet-stream' },
@@ -1408,7 +1379,7 @@ function flushOutboxQueue() {
                             break;
                         }
                     } catch (e) {}
-                    await new Promise(function(r) { setTimeout(r, 1500); });
+                    await new Promise(function(r) { setTimeout(r, 1000); });
                 }
 
                 if (!sentOk) throw new Error('Chunk failed');
@@ -1432,6 +1403,10 @@ function flushOutboxQueue() {
             updatePendingBubbleProgress(item.lid, 0);
         }
     })(mediaItem);
+}
+
+function flushRetryQueue() {
+    flushOutboxQueue();
 }
 
 function syncMessengerAuth() {
@@ -1731,7 +1706,6 @@ document.addEventListener('DOMContentLoaded', function() {
     if (pAv && !currentPartner) renderAvatarElement(pAv, '', '');
 });
 function loadFriendsAndRequests(lightweight) {
-    if (lightweight && msbOutboxQueue.length > 0 && isSlowEdgeConnection()) return;
     var reqUser = getActiveChatIdentity();
     if (!reqUser || isFetchingFriends) return;
     chatUser = reqUser;
@@ -4006,7 +3980,6 @@ function fetchMessages() {
                 if (phInit) phInit.remove();
                 var fragC = document.createDocumentFragment();
                 cachedMsgs.forEach(function(msg) {
-                    if (!msg || msg._pending || String(msg.id || '').indexOf('c_') === 0) return;
                     var isMyInit = String(msg.sender || '').trim().toLowerCase() === String(chatUser || '').trim().toLowerCase();
                     var checkInit = isMyInit
                         ? (msg.read
