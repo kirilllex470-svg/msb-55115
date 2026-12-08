@@ -1192,8 +1192,15 @@ function handleWsIncomingEvent(event) {
         updateStreamUI();
         return;
     }
+    if (msg.type === 'app_link_updated' && msg.url) {
+        window.msbActualAppUrl = msg.url;
+        localStorage.setItem('msb_actual_app_url', msg.url);
+        var adminInp = document.getElementById('msb-admin-applink-input');
+        if (adminInp) adminInp.value = msg.url;
+        return;
+    }
     if (msg.type === 'apk_updated') {
-        if (typeof checkApkRemoteUpdate === 'function') checkApkRemoteUpdate(true);
+        syncMsbActualAppLink();
         return;
     }
     if (msg.type === 'channels_updated') {
@@ -2601,13 +2608,79 @@ function openMsgPhotoViewer(src, title, hideSettings, isMyOwnAvatar) {
     if (modal) modal.style.display = 'flex';
 }
 
+var DEFAULT_MSB_APP_URL = ['https://disk.yandex', 'ru/d/kCkGjTmKWbmFMQ'].join('.');
+window.msbActualAppUrl = localStorage.getItem('msb_actual_app_url') || DEFAULT_MSB_APP_URL;
+
+function syncMsbActualAppLink() {
+    return fetch('/api/app/link?t=' + Date.now())
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            if (d && d.ok && d.url) {
+                window.msbActualAppUrl = d.url;
+                localStorage.setItem('msb_actual_app_url', d.url);
+            }
+            return window.msbActualAppUrl;
+        })
+        .catch(function() {
+            return window.msbActualAppUrl;
+        });
+}
+window.syncMsbActualAppLink = syncMsbActualAppLink;
+setTimeout(syncMsbActualAppLink, 1200);
+
+function saveMsbAdminAppLink() {
+    var inp = document.getElementById('msb-admin-applink-input');
+    var newUrl = inp ? String(inp.value || '').trim() : '';
+    if (!newUrl || newUrl.indexOf('http') !== 0) {
+        alert('❌ Вставьте корректную ссылку, начинающуюся с https://');
+        return;
+    }
+    fetch('/api/app/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: newUrl })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+        if (d && d.ok) {
+            window.msbActualAppUrl = d.url;
+            localStorage.setItem('msb_actual_app_url', d.url);
+            alert('✅ Актуальная ссылка сохранена и передана всем пользователям!\n\nТеперь кнопки «Обновить приложение» и «Поделиться приложением» используют:\n' + d.url);
+        } else {
+            alert('❌ ' + ((d && d.message) || 'Ошибка сохранения ссылки'));
+        }
+    })
+    .catch(function() {
+        alert('❌ Ошибка связи с сервером');
+    });
+}
+window.saveMsbAdminAppLink = saveMsbAdminAppLink;
+
+async function openMsbAppUpdateLink() {
+    var btn = document.getElementById('msb-profile-update-app-btn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>⏳</span><span>Получение актуальной версии...</span>';
+    }
+    var actualUrl = await syncMsbActualAppLink();
+    if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<span>🔄</span><span>Обновить приложение</span>';
+    }
+    if (!actualUrl) actualUrl = DEFAULT_MSB_APP_URL;
+
+    if (window.MsbNative && typeof window.MsbNative.downloadFile === 'function' && actualUrl.indexOf('disk.yandex') !== -1) {
+        window.MsbNative.downloadFile(API_ORIGIN + '/api/app/yandex-apk?t=' + Date.now(), 'MSB55115_update.apk');
+        return;
+    }
+    window.open(actualUrl, '_blank');
+}
+window.openMsbAppUpdateLink = openMsbAppUpdateLink;
+
 function shareMsbAppToExternalApps() {
-    var serverOrigin = (window.API_ORIGIN && window.API_ORIGIN.indexOf('http') === 0)
-        ? window.API_ORIGIN
-        : AMVERA_ORIGIN;
-    var directUrl = serverOrigin + '/api/app/yandex-apk';
-    var shareCaption = '🛡️ МСБ-55115 — скачать и установить приложение (APK):';
-    var fullShareText = shareCaption + '\n' + directUrl;
+    var actualUrl = window.msbActualAppUrl || localStorage.getItem('msb_actual_app_url') || DEFAULT_MSB_APP_URL;
+    var shareCaption = '🛡️ МСБ-55115 — скачать и установить актуальную версию приложения:';
+    var fullShareText = shareCaption + '\n' + actualUrl;
 
     if (window.MsbNative && typeof window.MsbNative.shareText === 'function') {
         window.MsbNative.shareText('МСБ-55115', fullShareText);
@@ -2617,7 +2690,8 @@ function shareMsbAppToExternalApps() {
     if (navigator.share) {
         navigator.share({
             title: 'МСБ-55115 (Android APK)',
-            text: fullShareText
+            text: fullShareText,
+            url: actualUrl
         }).catch(function() {});
         return;
     }
@@ -2627,7 +2701,7 @@ function shareMsbAppToExternalApps() {
     } else if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(fullShareText).catch(function() {});
     }
-    alert('✅ Ссылка для отправки в MAX / Telegram скопирована:\n\n' + fullShareText);
+    alert('✅ Актуальная ссылка для отправки в MAX / Telegram скопирована:\n\n' + fullShareText);
 }
 window.shareMsbAppToExternalApps = shareMsbAppToExternalApps;
 function openAvatarInViewer(el, titleName) {
@@ -3088,74 +3162,12 @@ function sendFcmTokenToServer(tok) {
     }).catch(function() {});
 }
 
-function checkApkRemoteUpdate(forcePrompt) {
-    if (!window.MsbNative || typeof window.MsbNative.installApkUpdate !== 'function') return;
-    fetch('/api/app/version?t=' + Date.now())
-        .then(function(r) { return r.json(); })
-        .then(function(meta) {
-            if (!meta || !meta.hasApk || !meta.versionCode) return;
-            const localVer = Number(localStorage.getItem('msb_installed_apk_ver') || 0);
-            if (forcePrompt || meta.versionCode > localVer) {
-                const msg = '📲 Доступна новая версия МСБ-55115 (' + meta.versionName + ').\n\nНажмите ОК для загрузки и установки поверх.';
-                if (confirm(msg)) {
-                    localStorage.setItem('msb_installed_apk_ver', String(meta.versionCode));
-                    window.MsbNative.installApkUpdate(API_ORIGIN + '/api/app/download.apk?t=' + Date.now());
-                }
-            }
-        }).catch(function() {});
+function checkApkRemoteUpdate() {
+    syncMsbActualAppLink();
 }
-async function downloadMsbApkDirect() {
-    window.onNativeApkProgress = function(statusText, isDone) {
-        var dlBtn = document.getElementById('msb-profile-dl-apk-btn');
-        if (!dlBtn) return;
-        dlBtn.textContent = statusText;
-        dlBtn.disabled = !isDone;
-        if (isDone) {
-            setTimeout(function() {
-                dlBtn.disabled = false;
-                dlBtn.textContent = '📥 Скачать и установить APK';
-            }, 4000);
-        }
-    };
+window.downloadMsbApkDirect = openMsbAppUpdateLink;
+window.manualCheckApkUpdate = openMsbAppUpdateLink;
 
-    var dlBtn = document.getElementById('msb-profile-dl-apk-btn');
-    var origText = '📥 Скачать и установить APK';
-    try {
-        if (dlBtn) {
-            dlBtn.disabled = true;
-            dlBtn.textContent = '🔍 Проверка файла на сервере...';
-        }
-        var metaRes = await fetch('/api/app/version?t=' + Date.now());
-        var meta = await metaRes.json();
-        if (!meta || !meta.hasApk) {
-            if (dlBtn) {
-                dlBtn.disabled = false;
-                dlBtn.textContent = origText;
-            }
-            alert('⚠️ На сервере пока нет загруженного APK-файла.');
-            return;
-        }
-
-        var apkUrl = API_ORIGIN + '/api/app/download.apk?t=' + Date.now();
-        if (window.MsbNative && typeof window.MsbNative.installApkUpdate === 'function') {
-            if (meta.versionCode) {
-                localStorage.setItem('msb_installed_apk_ver', String(meta.versionCode));
-            }
-            window.MsbNative.installApkUpdate(apkUrl);
-            return;
-        }
-        window.location.href = apkUrl;
-    } catch (err) {
-        if (dlBtn) {
-            dlBtn.disabled = false;
-            dlBtn.textContent = origText;
-        }
-        window.location.href = API_ORIGIN + '/api/app/download.apk?t=' + Date.now();
-    }
-}
-
-window.downloadMsbApkDirect = downloadMsbApkDirect;
-window.manualCheckApkUpdate = downloadMsbApkDirect;
 
 var msbCall = {
     pc: null,

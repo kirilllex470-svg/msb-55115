@@ -749,10 +749,16 @@ function openUserProfileModal() {
             'onclick="closeUserProfileModal(); openPinSetupModal();">',
             '🔐 Установить 4-значный ПИН-код',
             '</button>',
-            '<button type="button" id="msb-profile-dl-apk-btn" class="msb-themed-btn-alt" style="margin-bottom:10px;" ',
-            'onclick="downloadMsbApkDirect()">',
-            '📥 Скачать и установить APK',
+            '<div id="msb-admin-applink-box" style="display:none; width:100%; margin-bottom:12px; padding:10px; border-radius:12px; background:rgba(0,0,0,0.28); border:1px dashed var(--accent, #22c55e); box-sizing:border-box;">',
+            '<div style="font-size:12px; font-weight:800; color:#facc15; margin-bottom:6px; text-align:left;">🔗 Актуальная ссылка на приложение (для всех):</div>',
+            '<input type="url" id="msb-admin-applink-input" placeholder="https://yandex.ru..." style="width:100%; margin-bottom:8px; box-sizing:border-box;">',
+            '<button type="button" class="msb-share-app-themed-btn" style="margin:0; padding:10px;" onclick="saveMsbAdminAppLink()">📡 Сохранить и передать всем</button>',
+            '</div>',
+            '<button type="button" id="msb-profile-update-app-btn" class="msb-share-app-themed-btn" style="margin-bottom:10px;" ',
+            'onclick="openMsbAppUpdateLink()">',
+            '🔄 Обновить приложение',
             '</button>',
+
             '<button type="button" id="msb-admin-upload-apk-btn" class="msb-themed-btn" ',
             'style="display:none; margin-bottom:10px; background:linear-gradient(135deg,#dc2626,#991b1b)!important; border-color:#f87171!important;" ',
             'onclick="document.getElementById(\'msb-admin-apk-input\').click()">',
@@ -813,6 +819,20 @@ function openUserProfileModal() {
     document.getElementById('profile-modal-name').textContent = chatUser;
     var avBox = document.getElementById('profile-modal-avatar');
     renderAvatarElement(avBox, chatUser, getCachedUserAvatar(chatUser, ''));
+
+    var isAdminProfile = (String(chatUser || '').trim().toLowerCase() === 'муравей') ||
+        (typeof currentUser !== 'undefined' && currentUser === 'АДМИНИСТРАТИРОВАНИЕ');
+    var adminLinkBox = document.getElementById('msb-admin-applink-box');
+    if (adminLinkBox) {
+        adminLinkBox.style.display = isAdminProfile ? 'block' : 'none';
+    }
+    if (typeof syncMsbActualAppLink === 'function') {
+        syncMsbActualAppLink().then(function(actualUrl) {
+            var inp = document.getElementById('msb-admin-applink-input');
+            if (inp) inp.value = actualUrl || '';
+        });
+    }
+
     modal.style.display = 'flex';
 }
 

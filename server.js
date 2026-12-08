@@ -574,7 +574,7 @@ const MANIFEST_JSON = JSON.stringify({
 });
 
 const SW_CODE = [
-    "const SHELL_CACHE = 'msb55115-shell-v257';",
+    "const SHELL_CACHE = 'msb55115-shell-v259';",
     "const MEDIA_CACHE = 'msb55115-media-v1';",
     "const SHELL_ASSETS = [",
     "    '/',",
@@ -1747,11 +1747,37 @@ const server = http.createServer(function(req, res) {
 
     const APK_FILE_PATH = path.join(storagePath, 'msb55115-latest.apk');
     const APK_META_FILE = path.join(storagePath, 'apk_meta.json');
-    const YANDEX_APK_PUBLIC_URL = ['https://disk.yandex', 'ru/d/kCkGjTmKWbmFMQ'].join('.');
+    const APP_LINK_FILE = path.join(storagePath, 'app_link.json');
+    const DEFAULT_APP_LINK = ['https://disk.yandex', 'ru/d/kCkGjTmKWbmFMQ'].join('.');
+
+    if (req.method === 'GET' && urlPath === '/api/app/link') {
+        const saved = readJSON(APP_LINK_FILE, { url: DEFAULT_APP_LINK, updatedAt: '' });
+        if (!saved.url) saved.url = DEFAULT_APP_LINK;
+        return sendJsonCompressed(req, res, 200, { ok: true, url: saved.url, updatedAt: saved.updatedAt || '' }, 'no-store');
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/app/link') {
+        return readBodyJSON(req, function(err, data) {
+            const rawUrl = (data && data.url) ? String(data.url).trim() : '';
+            if (!rawUrl || !rawUrl.startsWith('http')) {
+                return sendJsonCompressed(req, res, 400, { ok: false, message: 'Укажите корректную ссылку (https://...)' });
+            }
+            const payload = { url: rawUrl, updatedAt: getServerDateTime() };
+            writeJSON(APP_LINK_FILE, payload, true);
+            broadcastWS({ type: 'app_link_updated', url: payload.url, updatedAt: payload.updatedAt });
+            return sendJsonCompressed(req, res, 200, { ok: true, url: payload.url, updatedAt: payload.updatedAt });
+        });
+    }
 
     if (req.method === 'GET' && urlPath === '/api/app/yandex-apk') {
+        const saved = readJSON(APP_LINK_FILE, { url: DEFAULT_APP_LINK });
+        const targetPublicUrl = (saved && saved.url) ? saved.url : DEFAULT_APP_LINK;
+        if (!targetPublicUrl.includes('disk.yandex')) {
+            res.writeHead(302, { 'Location': targetPublicUrl, 'Cache-Control': 'no-store' });
+            return res.end();
+        }
         const apiHost = ['https://cloud-api', 'yandex', 'net'].join('.');
-        const apiUrl = apiHost + '/v1/disk/public/resources/download?public_key=' + encodeURIComponent(YANDEX_APK_PUBLIC_URL);
+        const apiUrl = apiHost + '/v1/disk/public/resources/download?public_key=' + encodeURIComponent(targetPublicUrl);
         https.get(apiUrl, { timeout: 10000 }, function(yRes) {
             let raw = '';
             yRes.on('data', function(chunk) { raw += chunk; });
@@ -1766,16 +1792,15 @@ const server = http.createServer(function(req, res) {
                         return res.end();
                     }
                 } catch (e) {}
-                res.writeHead(302, { 'Location': YANDEX_APK_PUBLIC_URL });
+                res.writeHead(302, { 'Location': targetPublicUrl });
                 res.end();
             });
         }).on('error', function() {
-            res.writeHead(302, { 'Location': YANDEX_APK_PUBLIC_URL });
+            res.writeHead(302, { 'Location': targetPublicUrl });
             res.end();
         });
         return;
     }
-
 
     if (req.method === 'GET' && urlPath === '/api/app/version') {
 
