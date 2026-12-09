@@ -1,9 +1,40 @@
 const AMVERA_ORIGIN = 'https://' + ['msb-55115-kirill000000007', 'mia0', 'amvera', 'tech'].join('.');
+const SELECTEL_WHITE_ORIGIN = 'http://' + ['130', '49', '211', '32'].join('.');
 const MSB_SERVER_ORIGIN = AMVERA_ORIGIN;
 const IS_ELECTRON = navigator.userAgent.toLowerCase().indexOf('electron') !== -1 || location.protocol === 'file:';
 const IS_LOCAL_APK = IS_ELECTRON || Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.hostname !== 'msb-55115-kirill000000007.mia0.amvera.tech';
-let API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
+
+let API_ORIGIN = IS_LOCAL_APK
+    ? (localStorage.getItem('msb_active_route_origin') || AMVERA_ORIGIN)
+    : location.origin;
 window.API_ORIGIN = API_ORIGIN;
+
+window.setMsbActiveRoute = function(newOrigin) {
+    if (!IS_LOCAL_APK || !newOrigin || API_ORIGIN === newOrigin) return;
+    API_ORIGIN = newOrigin;
+    window.API_ORIGIN = newOrigin;
+    try { localStorage.setItem('msb_active_route_origin', newOrigin); } catch (e) {}
+    if (typeof connectWS === 'function') connectWS(true);
+};
+
+window.probeWhiteListRoute = async function() {
+    if (!IS_LOCAL_APK) return;
+    const candidates = [AMVERA_ORIGIN, SELECTEL_WHITE_ORIGIN];
+    for (let i = 0; i < candidates.length; i++) {
+        const origin = candidates[i];
+        try {
+            const ctrl = new AbortController();
+            const tmr = setTimeout(function() { ctrl.abort(); }, 3500);
+            const r = await fetch(origin + '/api/ping?t=' + Date.now(), { cache: 'no-store', signal: ctrl.signal });
+            clearTimeout(tmr);
+            if (r && r.ok) {
+                window.setMsbActiveRoute(origin);
+                return;
+            }
+        } catch (e) {}
+    }
+};
+
 window.resolveMsbMediaUrl = function(u) {
     if (!u) return '';
     if (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//')) {
@@ -16,12 +47,19 @@ if (IS_LOCAL_APK) {
     const origFetch = window.fetch.bind(window);
     window.fetch = function(input, init) {
         if (typeof input === 'string' && input.startsWith('/')) {
-            input = API_ORIGIN + input;
+            const relPath = input;
+            return origFetch(API_ORIGIN + relPath, init).catch(function(err) {
+                const altOrigin = (API_ORIGIN === AMVERA_ORIGIN) ? SELECTEL_WHITE_ORIGIN : AMVERA_ORIGIN;
+                return origFetch(altOrigin + relPath, init).then(function(res) {
+                    if (res && res.ok) window.setMsbActiveRoute(altOrigin);
+                    return res;
+                });
+            });
         }
         return origFetch(input, init);
     };
+    setTimeout(window.probeWhiteListRoute, 800);
 }
-
 const USERS_CONFIG = Array.of(
     { name: "ШР", pass: "551151111", color: "#3b82f6" },
     { name: "РОТА-1", pass: "551152222", color: "#a855f7" },
@@ -2870,10 +2908,33 @@ window.markMsbServerAlive = function(isFullInit) {
             triggerImmediateEdgePull();
         }
     }, 2500);
-    window.addEventListener('online', function() { triggerImmediateEdgePull(); setTimeout(updateWeakNetworkUI, 400); });
+    window.addEventListener('online', function() {
+        if (typeof window.probeWhiteListRoute === 'function') window.probeWhiteListRoute();
+        triggerImmediateEdgePull();
+        setTimeout(updateWeakNetworkUI, 400);
+    });
     window.addEventListener('offline', updateWeakNetworkUI);
+
+    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && typeof conn.addEventListener === 'function') {
+        conn.addEventListener('change', function() {
+            lastEdgePullAt = 0;
+            if (typeof window.probeWhiteListRoute === 'function') window.probeWhiteListRoute();
+            connectWS(true);
+            if (typeof flushOutboxQueue === 'function') flushOutboxQueue();
+            updateWeakNetworkUI();
+        });
+    }
+
     setInterval(function() {
-        if ((!ws || ws.readyState !== WebSocket.OPEN) && navigator.onLine !== false) triggerImmediateEdgePull();
+        var edgeNow = (typeof isSlowEdgeConnection === 'function') && isSlowEdgeConnection();
+        var pongLimit = edgeNow ? 15000 : 25000;
+        if (ws && ws.readyState === WebSocket.OPEN && (Date.now() - lastPongTime > pongLimit)) {
+            if (typeof window.probeWhiteListRoute === 'function') window.probeWhiteListRoute();
+            connectWS(true);
+        } else if ((!ws || ws.readyState !== WebSocket.OPEN) && navigator.onLine !== false) {
+            triggerImmediateEdgePull();
+        }
         updateWeakNetworkUI();
     }, 4500);
 })();

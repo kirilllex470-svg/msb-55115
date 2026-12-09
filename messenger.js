@@ -5094,6 +5094,41 @@ function updateTotalUnreadBadge() {
     if (total > 0) badge.innerText = total;
 }
 
+function compressImageForEdgeIfNeeded(file) {
+    return new Promise(function(resolve) {
+        if (!file || !file.type || file.type.indexOf('image/') !== 0 || file.type === 'image/gif') {
+            return resolve(file);
+        }
+        if (file.size < 250 * 1024) return resolve(file);
+        var reader = new FileReader();
+        reader.onload = function(ev) {
+            var img = new Image();
+            img.onload = function() {
+                var slowNow = (typeof isSlowEdgeConnection === 'function') && isSlowEdgeConnection();
+                var maxSide = slowNow ? 960 : 1440;
+                var quality = slowNow ? 0.62 : 0.78;
+                var w = img.width || maxSide;
+                var h = img.height || maxSide;
+                if (w > maxSide || h > maxSide) {
+                    if (w > h) { h = Math.round(h * (maxSide / w)); w = maxSide; }
+                    else { w = Math.round(w * (maxSide / h)); h = maxSide; }
+                }
+                var cvs = document.createElement('canvas');
+                cvs.width = w;
+                cvs.height = h;
+                cvs.getContext('2d').drawImage(img, 0, 0, w, h);
+                cvs.toBlob(function(blob) {
+                    resolve(blob && blob.size > 0 ? blob : file);
+                }, 'image/jpeg', quality);
+            };
+            img.onerror = function() { resolve(file); };
+            img.src = ev.target.result;
+        };
+        reader.onerror = function() { resolve(file); };
+        reader.readAsDataURL(file);
+    });
+}
+
 function uploadAnyFile(inputEl) {
     chatUser = getActiveChatIdentity();
     if (!inputEl || !inputEl.files || inputEl.files.length === 0 || !currentRoomId || !chatUser) return;
@@ -5102,19 +5137,28 @@ function uploadAnyFile(inputEl) {
     var qId = quotedMessageId || null;
     var qTxt = quotedMessageText || null;
     var qSnd = quotedMessageSender || null;
+    var roomTarget = currentRoomId;
+    var senderTarget = chatUser;
     cancelReply();
-    enqueueChatPayload({
-        sender: chatUser,
-        room: currentRoomId,
-        type: 'file',
-        blob: file,
-        fileName: file.name || 'file.bin',
-        quoteId: qId,
-        quoteText: qTxt,
-        quoteSender: qSnd
-    });
     inputEl.value = '';
+
+    compressImageForEdgeIfNeeded(file).then(function(finalBlob) {
+        var finalName = (finalBlob !== file && file.name)
+            ? file.name.replace(/\.[^.]+$/, '.jpg')
+            : (file.name || 'file.bin');
+        enqueueChatPayload({
+            sender: senderTarget,
+            room: roomTarget,
+            type: 'file',
+            blob: finalBlob,
+            fileName: finalName,
+            quoteId: qId,
+            quoteText: qTxt,
+            quoteSender: qSnd
+        });
+    });
 }
+
 
 window.addEventListener('online', function() {
     clearNetworkErrorBanner();
