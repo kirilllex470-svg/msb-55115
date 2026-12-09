@@ -2348,7 +2348,13 @@ function appendRow(row) {
 function triggerCallInDev(callType, targetName) {
     if (callType === 'Аудиозвонок') {
         if (typeof window.startMsbAudioCall === 'function') {
-            window.startMsbAudioCall(targetName);
+            window.startMsbAudioCall(targetName, false);
+        }
+        return;
+    }
+    if (callType === 'Видеозвонок') {
+        if (typeof window.startMsbAudioCall === 'function') {
+            window.startMsbAudioCall(targetName, true);
         }
         return;
     }
@@ -3376,8 +3382,11 @@ var msbCall = {
     offer: null,
     callId: '',
     iceQueue: [],
-    minimized: false
+    minimized: false,
+    isVideo: false,
+    facingMode: 'user'
 };
+
 
 var DOT = String.fromCharCode(46);
 var MSB_TURN_IP = ['130', '49', '211', '32'].join(DOT);
@@ -3433,8 +3442,16 @@ function ensureMsbCallModal() {
     box.className = 'login-box msb-themed-card msb-call-card';
 
     var badge = document.createElement('div');
+    badge.id = 'msb-call-badge';
     badge.className = 'msb-call-badge';
     badge.textContent = '📞 ЗАЩИЩЕННЫЙ АУДИОКАНАЛ';
+
+    var videoStage = document.createElement('div');
+    videoStage.id = 'msb-call-video-stage';
+    videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45);';
+    videoStage.innerHTML =
+        '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:cover; background:#000;"></video>' +
+        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; bottom:10px; width:92px; height:126px; object-fit:cover; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1);"></video>';
 
     var av = document.createElement('div');
     av.id = 'msb-call-avatar';
@@ -3481,6 +3498,14 @@ function ensureMsbCallModal() {
     btnMute.textContent = '🎙️ Микрофон';
     btnMute.onclick = function() { window.toggleMsbCallMute(); };
 
+    var btnCamFlip = document.createElement('button');
+    btnCamFlip.type = 'button';
+    btnCamFlip.id = 'msb-btn-flip-call';
+    btnCamFlip.className = 'msb-call-btn ctrl';
+    btnCamFlip.style.display = 'none';
+    btnCamFlip.textContent = '🔄 Камера';
+    btnCamFlip.onclick = function() { window.switchMsbCallCamera(); };
+
     var btnSpk = document.createElement('button');
     btnSpk.type = 'button';
     btnSpk.id = 'msb-btn-spk-call';
@@ -3495,6 +3520,7 @@ function ensureMsbCallModal() {
     btnEnd.onclick = function() { window.endMsbAudioCall(true, 'hangup'); };
 
     actRow.appendChild(btnMute);
+    actRow.appendChild(btnCamFlip);
     actRow.appendChild(btnSpk);
     actRow.appendChild(btnEnd);
 
@@ -3512,6 +3538,7 @@ function ensureMsbCallModal() {
     btnMin.onclick = function() { window.toggleMsbCallMinimize(true); };
 
     box.appendChild(badge);
+    box.appendChild(videoStage);
     box.appendChild(av);
     box.appendChild(nm);
     box.appendChild(st);
@@ -3630,8 +3657,19 @@ function stopMsbRing() {
 
 function showMsbCallModal(peerName, statusTxt, incomingWait) {
     var modal = ensureMsbCallModal();
+    var isVid = Boolean(msbCall.isVideo);
+    var badgeEl = document.getElementById('msb-call-badge');
+    if (badgeEl) badgeEl.textContent = isVid ? '🎥 ЗАЩИЩЕННЫЙ ВИДЕОКАНАЛ' : '📞 ЗАЩИЩЕННЫЙ АУДИОКАНАЛ';
+    var vStage = document.getElementById('msb-call-video-stage');
+    var avWrap = document.getElementById('msb-call-avatar');
+    var flipBtn = document.getElementById('msb-btn-flip-call');
+    if (vStage) vStage.style.display = isVid ? 'block' : 'none';
+    if (avWrap) avWrap.style.display = isVid ? 'none' : 'flex';
+    if (flipBtn) flipBtn.style.display = (isVid && !incomingWait) ? 'inline-block' : 'none';
+
     document.getElementById('msb-call-name').textContent = peerName || 'Боец';
     document.getElementById('msb-call-status').textContent = statusTxt || '';
+
     var avEl = document.getElementById('msb-call-avatar');
     if (avEl && typeof renderAvatarElement === 'function') {
         var avUrl = (typeof getCachedUserAvatar === 'function') ? getCachedUserAvatar(peerName, '') : '';
@@ -3723,10 +3761,21 @@ function createMsbPeer(partnerName) {
 
     pc.ontrack = function(ev) {
         ensureMsbCallModal();
-        var a = document.getElementById('msb-remote-call-audio');
-        if (!a) return;
         var firstStream = (ev.streams && ev.streams.length > 0) ? ev.streams.at(0) : null;
         var remStream = firstStream || new MediaStream([ev.track]);
+
+        if (ev.track && ev.track.kind === 'video') {
+            var vEl = document.getElementById('msb-remote-call-video');
+            if (vEl) {
+                vEl.srcObject = remStream;
+                vEl.muted = true;
+                vEl.play().catch(function() {});
+            }
+            return;
+        }
+
+        var a = document.getElementById('msb-remote-call-audio');
+        if (!a) return;
         a.srcObject = remStream;
         a.muted = false;
         a.volume = 1.0;
@@ -3735,7 +3784,7 @@ function createMsbPeer(partnerName) {
                 setTimeout(function() { a.play().catch(function() {}); }, 350);
             });
         };
-        tryPlay();
+         tryPlay();
         if (ev.track) {
             ev.track.onunmute = tryPlay;
         }
@@ -3805,7 +3854,7 @@ function onMsbCallConnected() {
         if (pillTxt) pillTxt.textContent = '📞 ' + (msbCall.partner || '') + ' • ' + mm + ':' + ss;
     }, 1000);
 }
-async function getMsbMicStream() {
+async function getMsbMicStream(withVideo) {
     if (window.MsbNative && typeof window.MsbNative.ensureMicPermission === 'function') {
         var granted = false;
         try { granted = Boolean(window.MsbNative.ensureMicPermission()); } catch (e) {}
@@ -3816,18 +3865,53 @@ async function getMsbMicStream() {
             }
         }
     }
+    var videoConstraints = withVideo
+        ? { facingMode: msbCall.facingMode || 'user', width: { ideal: 480, max: 640 }, height: { ideal: 640, max: 800 }, frameRate: { ideal: 20, max: 24 } }
+        : false;
     try {
         return await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-            video: false
+            video: videoConstraints
         });
     } catch (e1) {
-        return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        return await navigator.mediaDevices.getUserMedia({ audio: true, video: Boolean(withVideo) });
     }
 }
 
+window.switchMsbCallCamera = async function() {
+    if (!msbCall.isVideo || !msbCall.stream || !msbCall.pc) return;
+    var nextFacing = (msbCall.facingMode === 'user') ? 'environment' : 'user';
+    try {
+        var newCamStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { exact: nextFacing }, width: { ideal: 480, max: 640 }, height: { ideal: 640, max: 800 }, frameRate: { ideal: 20, max: 24 } },
+            audio: false
+        }).catch(function() {
+            return navigator.mediaDevices.getUserMedia({ video: { facingMode: nextFacing }, audio: false });
+        });
+        var newTrack = newCamStream.getVideoTracks()[0];
+        if (!newTrack) return;
 
-window.startMsbAudioCall = async function(targetName) {
+        var oldTrack = msbCall.stream.getVideoTracks()[0];
+        if (oldTrack) {
+            msbCall.stream.removeTrack(oldTrack);
+            try { oldTrack.stop(); } catch (e) {}
+        }
+        msbCall.stream.addTrack(newTrack);
+        msbCall.facingMode = nextFacing;
+
+        var sender = msbCall.pc.getSenders().find(function(s) { return s.track && s.track.kind === 'video'; });
+        if (sender) await sender.replaceTrack(newTrack);
+
+        var localVid = document.getElementById('msb-local-call-video');
+        if (localVid) {
+            localVid.srcObject = msbCall.stream;
+            localVid.style.transform = (nextFacing === 'user') ? 'scaleX(-1)' : 'none';
+            localVid.play().catch(function() {});
+        }
+    } catch (e) {}
+};
+
+window.startMsbAudioCall = async function(targetName, isVideoCall) {
     var me = getMsbCallerName();
     if (!me) return alert('Сначала войдите под своим позывным!');
     if (msbCall.state !== 'idle') return;
@@ -3837,7 +3921,7 @@ window.startMsbAudioCall = async function(targetName) {
         partner = currentPartner;
     }
     if (!partner || (typeof isCurrentGroup !== 'undefined' && isCurrentGroup && !targetName)) {
-        openMsbCallContactPicker();
+        openMsbCallContactPicker(Boolean(isVideoCall));
         return;
     }
     partner = partner.replace(/^👥\s*/, '').trim();
@@ -3849,28 +3933,39 @@ window.startMsbAudioCall = async function(targetName) {
     msbCall.state = 'calling';
     msbCall.muted = false;
     msbCall.speaker = true;
+    msbCall.isVideo = Boolean(isVideoCall);
+    msbCall.facingMode = 'user';
     msbCall.callId = 'call_' + Date.now();
     msbCall.iceQueue = [];
     syncMsbCallControls();
-    showMsbCallModal(partner, '📡 Вызов абонента...', false);
+    showMsbCallModal(partner, msbCall.isVideo ? '🎥 Видеовызов абонента...' : '📡 Вызов абонента...', false);
     startMsbRing(false);
 
     var micStream = null;
     try {
-        micStream = await getMsbMicStream();
+        micStream = await getMsbMicStream(msbCall.isVideo);
     } catch (micErr) {
-        alert('❌ Нет доступа к микрофону в настройках Android!');
+        alert(msbCall.isVideo ? '❌ Нет доступа к камере или микрофону!' : '❌ Нет доступа к микрофону в настройках Android!');
         window.endMsbAudioCall(false);
         return;
     }
 
     try {
         msbCall.stream = micStream;
+        if (msbCall.isVideo) {
+            var locVid = document.getElementById('msb-local-call-video');
+            if (locVid) {
+                locVid.srcObject = micStream;
+                locVid.style.transform = 'scaleX(-1)';
+                locVid.play().catch(function() {});
+            }
+        }
         var pc = createMsbPeer(partner);
         msbCall.stream.getTracks().forEach(function(t) { pc.addTrack(t, msbCall.stream); });
-        var offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
+        var offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: msbCall.isVideo });
         await pc.setLocalDescription(offer);
-        sendMsbCallWS({ type: 'call_offer', callId: msbCall.callId, from: me, to: partner, sdp: pc.localDescription });
+        sendMsbCallWS({ type: 'call_offer', callId: msbCall.callId, from: me, to: partner, isVideo: msbCall.isVideo, sdp: pc.localDescription });
+
 
         msbCall.waitTimer = setTimeout(function() {
             if (msbCall.state === 'calling') {
@@ -3912,9 +4007,9 @@ window.acceptMsbAudioCall = async function() {
 
     var micStream = null;
     try {
-        micStream = await getMsbMicStream();
+        micStream = await getMsbMicStream(msbCall.isVideo);
     } catch (micErr) {
-        alert('❌ Не удалось включить микрофон!');
+        alert(msbCall.isVideo ? '❌ Не удалось включить камеру или микрофон!' : '❌ Не удалось включить микрофон!');
         window.endMsbAudioCall(true, 'error');
         return;
     }
@@ -3925,6 +4020,14 @@ window.acceptMsbAudioCall = async function() {
             return;
         }
         msbCall.stream = micStream;
+        if (msbCall.isVideo) {
+            var locVidAcc = document.getElementById('msb-local-call-video');
+            if (locVidAcc) {
+                locVidAcc.srcObject = micStream;
+                locVidAcc.style.transform = 'scaleX(-1)';
+                locVidAcc.play().catch(function() {});
+            }
+        }
         var pc = createMsbPeer(msbCall.partner);
         msbCall.stream.getTracks().forEach(function(t) { pc.addTrack(t, msbCall.stream); });
 
@@ -4012,6 +4115,10 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     }
     var a = document.getElementById('msb-remote-call-audio');
     if (a) { try { a.pause(); a.srcObject = null; } catch (e) {} }
+    var rv = document.getElementById('msb-remote-call-video');
+    if (rv) { try { rv.pause(); rv.srcObject = null; } catch (e) {} }
+    var lv = document.getElementById('msb-local-call-video');
+    if (lv) { try { lv.pause(); lv.srcObject = null; } catch (e) {} }
     if (window.MsbNative && typeof window.MsbNative.resetAudioMode === 'function') {
         try { window.MsbNative.resetAudioMode(); } catch (e) {}
     }
@@ -4021,6 +4128,7 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     msbCall.callId = '';
     msbCall.iceQueue = [];
     msbCall.minimized = false;
+    msbCall.isVideo = false;
     var pillHide = document.getElementById('msb-call-mini-pill');
     if (pillHide) pillHide.style.display = 'none';
     var modal = document.getElementById('msb-audio-call-modal');
@@ -4068,11 +4176,13 @@ window.handleMsbAudioCallWS = async function(msg) {
         msbCall.state = 'incoming';
         msbCall.offer = msg.sdp;
         msbCall.callId = msg.callId || '';
+        msbCall.isVideo = Boolean(msg.isVideo || (msg.sdp && msg.sdp.sdp && msg.sdp.sdp.indexOf('m=video') !== -1));
+        msbCall.facingMode = 'user';
         msbCall.iceQueue = [];
         msbCall.muted = false;
         msbCall.speaker = true;
         syncMsbCallControls();
-        showMsbCallModal(msg.from, '📲 Входящий аудиозвонок...', true);
+        showMsbCallModal(msg.from, msbCall.isVideo ? '🎥 Входящий видеозвонок...' : '📲 Входящий аудиозвонок...', true);
         if (window.MsbDesktop && typeof window.MsbDesktop.notify === 'function') {
             window.MsbDesktop.notify('📞 ВХОДЯЩИЙ ЗВОНОК', 'Звонит: ' + msg.from + ' (нажмите, чтобы ответить)', 'call-' + (msg.callId || Date.now()));
         }

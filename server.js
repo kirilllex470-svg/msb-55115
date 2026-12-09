@@ -2613,7 +2613,7 @@ function sendChatBackgroundPushOnly(sender, target, text) {
 }
 
 
-function sendIncomingCallFcm(fromUser, targetKey, callId) {
+function sendIncomingCallFcm(fromUser, targetKey, callId, isVideo) {
     if (!fcmAdmin || fcmTokens.length === 0) return;
     const tLow = String(targetKey || '').trim().toLowerCase();
     const sLow = String(fromUser || '').trim().toLowerCase();
@@ -2621,9 +2621,10 @@ function sendIncomingCallFcm(fromUser, targetKey, callId) {
     const notifTag = 'msb-call-' + (callId || notifId);
 
     const senderObj = usersDB[sLow];
+    const callIconPrefix = isVideo ? '🎥 ВИДЕОВЫЗОВ • ' : '📞 ВЫЗОВ • ';
     const senderHeader = (senderObj && senderObj.unit && senderObj.unit.toLowerCase() !== sLow)
-        ? ('📞 ВЫЗОВ • ' + senderObj.unit + ' • ' + fromUser)
-        : ('📞 ВЫЗОВ • ' + fromUser);
+        ? (callIconPrefix + senderObj.unit + ' • ' + fromUser)
+        : (callIconPrefix + fromUser);
 
     const sentTokens = new Set();
     fcmTokens.forEach(function(item) {
@@ -2634,7 +2635,6 @@ function sendIncomingCallFcm(fromUser, targetKey, callId) {
         if (isMatch) {
             sentTokens.add(item.token);
             const avatarUrl = item.origin
-
                 ? (item.origin + '/api/avatar-img/' + encodeURIComponent(sLow) + '.jpg?v=' + notifId)
                 : '';
 
@@ -2642,13 +2642,14 @@ function sendIncomingCallFcm(fromUser, targetKey, callId) {
                 token: item.token,
                 data: {
                     type: 'incoming_call',
+                    isVideo: isVideo ? '1' : '0',
                     tag: notifTag,
                     caller: String(fromUser),
                     sender: String(fromUser),
                     target: String(targetKey),
                     callId: String(callId || ''),
                     title: senderHeader,
-                    body: '📞 Входящий аудиозвонок! Нажмите, чтобы ответить',
+                    body: isVideo ? '🎥 Входящий видеозвонок! Нажмите, чтобы ответить' : '📞 Входящий аудиозвонок! Нажмите, чтобы ответить',
                     image: avatarUrl,
                     accentColor: '#22c55e',
                     bgColor: '#00000000'
@@ -2660,6 +2661,7 @@ function sendIncomingCallFcm(fromUser, targetKey, callId) {
         }
     });
 }
+
 
 
 function sendCancelCallFcm(fromUser, targetKey) {
@@ -3416,8 +3418,7 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
     });
 
     if (msg.type === 'call_offer') {
-        // Всегда шлём FCM, чтобы свёрнутый APK звонил нативно даже если сокет ещё не успел закрыться!
-        sendIncomingCallFcm(fromUser, targetKey, msg.callId || '');
+        sendIncomingCallFcm(fromUser, targetKey, msg.callId || '', Boolean(msg.isVideo));
     } else if (msg.type === 'call_end' || msg.type === 'call_answer') {
         sendCancelCallFcm(fromUser, targetKey);
         sendCancelCallFcm(targetKey, fromUser);
