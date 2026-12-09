@@ -3570,7 +3570,7 @@ function toggleVoiceRecord() {
     } else {
         voiceRecCanceled = false;
         navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 }
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
         }).then(function(stream) {
             if (!window.__msbHoldFingerDown) {
                 stream.getTracks().forEach(function(t) { t.stop(); });
@@ -3579,7 +3579,8 @@ function toggleVoiceRecord() {
                 return;
             }
             audioChunks = new Array();
-            var options = { audioBitsPerSecond: 18000 };
+            var slowEdge = (typeof isSlowEdgeConnection === 'function') && isSlowEdgeConnection();
+            var options = { audioBitsPerSecond: slowEdge ? 28000 : 40000 };
             if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) options.mimeType = 'audio/webm;codecs=opus';
             else if (MediaRecorder.isTypeSupported('audio/mp4')) options.mimeType = 'audio/mp4';
 
