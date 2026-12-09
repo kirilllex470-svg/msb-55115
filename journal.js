@@ -3385,7 +3385,7 @@ var msbCall = {
     minimized: false,
     isVideo: false,
     facingMode: 'user',
-    controlsCollapsed: false
+    controlsCollapsed: true
 };
 
 var DOT = String.fromCharCode(46);
@@ -3449,15 +3449,10 @@ function ensureMsbCallModal() {
 
     var videoStage = document.createElement('div');
     videoStage.id = 'msb-call-video-stage';
-    videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45); cursor:pointer;';
+    videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45);';
     videoStage.innerHTML =
         '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:cover; background:#000;"></video>' +
         '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:cover; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>';
-    videoStage.onclick = function() {
-        if (msbCall.isVideo && msbCall.state !== 'incoming') {
-            window.toggleMsbCallControlsPanel();
-        }
-    };
 
     var av = document.createElement('div');
     av.id = 'msb-call-avatar';
@@ -3495,7 +3490,7 @@ function ensureMsbCallModal() {
 
     var controlsDock = document.createElement('div');
     controlsDock.id = 'msb-call-controls-dock';
-    controlsDock.style.cssText = 'width:100%; display:flex; flex-direction:column; align-items:center; transition:all 0.2s ease;';
+    controlsDock.style.cssText = 'width:100%; display:flex; flex-direction:column; align-items:center;';
 
     var actRow = document.createElement('div');
     actRow.id = 'msb-call-active-btns';
@@ -3515,7 +3510,6 @@ function ensureMsbCallModal() {
     btnCamFlip.style.display = 'none';
     btnCamFlip.textContent = '🔄 Камера';
     btnCamFlip.onclick = function() { window.switchMsbCallCamera(); };
-
     var btnSpk = document.createElement('button');
     btnSpk.type = 'button';
     btnSpk.id = 'msb-btn-spk-call';
@@ -3534,35 +3528,28 @@ function ensureMsbCallModal() {
     actRow.appendChild(btnSpk);
     actRow.appendChild(btnEnd);
 
-    var bottomRow = document.createElement('div');
-    bottomRow.style.cssText = 'display:flex; gap:8px; width:100%; margin-top:10px;';
-
     var btnMin = document.createElement('button');
     btnMin.type = 'button';
     btnMin.id = 'msb-call-min-btn';
-    btnMin.textContent = '🔽 В чат';
-    btnMin.style.cssText = 'flex:1; padding:8px 10px; border-radius:10px; background:rgba(56,189,248,0.18); border:1px solid #38bdf8; color:#38bdf8; font-weight:800; font-size:13px; cursor:pointer;';
+    btnMin.textContent = '🔽 Свернуть в чат';
+    btnMin.style.cssText = 'margin-top:10px; padding:8px 14px; border-radius:10px; background:rgba(56,189,248,0.18); border:1px solid #38bdf8; color:#38bdf8; font-weight:800; font-size:13px; cursor:pointer; width:100%;';
     btnMin.onclick = function() { window.toggleMsbCallMinimize(true); };
 
-    var btnHideCtrls = document.createElement('button');
-    btnHideCtrls.type = 'button';
-    btnHideCtrls.id = 'msb-call-hide-ctrls-btn';
-    btnHideCtrls.textContent = '🎛️ Свернуть кнопки';
-    btnHideCtrls.style.cssText = 'flex:1; padding:8px 10px; border-radius:10px; background:rgba(148,163,184,0.18); border:1px solid #94a3b8; color:#e2e8f0; font-weight:800; font-size:13px; cursor:pointer; display:none;';
-    btnHideCtrls.onclick = function() { window.toggleMsbCallControlsPanel(true); };
-
-    bottomRow.appendChild(btnMin);
-    bottomRow.appendChild(btnHideCtrls);
-
     controlsDock.appendChild(actRow);
-    controlsDock.appendChild(bottomRow);
+    controlsDock.appendChild(btnMin);
 
-    var collapsedBar = document.createElement('div');
-    collapsedBar.id = 'msb-call-collapsed-bar';
-    collapsedBar.style.cssText = 'display:none; position:absolute; bottom:16px; left:50%; transform:translateX(-50%); z-index:20; background:rgba(15,23,42,0.82); backdrop-filter:blur(6px); border:1px solid rgba(56,189,248,0.5); border-radius:999px; padding:6px 14px; align-items:center; gap:12px; box-shadow:0 6px 20px rgba(0,0,0,0.7);';
-    collapsedBar.innerHTML =
-        '<button type="button" id="msb-expand-ctrls-btn" style="width:auto;margin:0;padding:6px 12px;border-radius:999px;background:rgba(56,189,248,0.22);border:1px solid #38bdf8;color:#38bdf8;font-size:13px;font-weight:800;cursor:pointer;">🎛️ Кнопки</button>' +
-        '<button type="button" id="msb-collapsed-hangup-btn" style="width:auto;margin:0;padding:6px 12px;border-radius:999px;background:#dc2626;border:none;color:#fff;font-size:13px;font-weight:900;cursor:pointer;">☎️</button>';
+    var videoBottomHub = document.createElement('div');
+    videoBottomHub.id = 'msb-video-bottom-hub';
+    videoBottomHub.style.cssText = 'display:none; position:absolute; bottom:16px; left:50%; transform:translateX(-50%); z-index:25; flex-direction:row; align-items:center; gap:8px; background:rgba(15,23,42,0.88); border:1.5px solid rgba(56,189,248,0.55); border-radius:999px; padding:6px 10px; box-shadow:0 8px 24px rgba(0,0,0,0.8); max-width:96vw;';
+    videoBottomHub.innerHTML =
+        '<button type="button" id="msb-vid-plus-toggle" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:linear-gradient(135deg,#0284c7,#0369a1);border:1.5px solid #38bdf8;color:#fff;font-size:20px;font-weight:900;display:flex;align-items:center;justify-content:center;cursor:pointer;">➕</button>' +
+        '<div id="msb-vid-horizontal-drawer" style="display:none; flex-direction:row; align-items:center; gap:8px;">' +
+            '<button type="button" id="msb-vid-mini-mute" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(30,41,59,0.95);border:1.5px solid #38bdf8;color:#fff;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Микрофон">🎙️</button>' +
+            '<button type="button" id="msb-vid-mini-flip" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(30,41,59,0.95);border:1.5px solid #38bdf8;color:#fff;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Перевернуть камеру">🔄</button>' +
+            '<button type="button" id="msb-vid-mini-spk" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(22,101,52,0.95);border:1.5px solid #4ade80;color:#fff;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Громкая связь">🔊</button>' +
+            '<button type="button" id="msb-vid-mini-chat" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(30,41,59,0.95);border:1.5px solid #38bdf8;color:#38bdf8;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Свернуть в чат">💬</button>' +
+        '</div>' +
+        '<button type="button" id="msb-vid-mini-hangup" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:#dc2626;border:1.5px solid #f87171;color:#fff;font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Завершить">☎️</button>';
 
     var aud = document.createElement('audio');
     aud.id = 'msb-remote-call-audio';
@@ -3577,16 +3564,31 @@ function ensureMsbCallModal() {
     box.appendChild(st);
     box.appendChild(incRow);
     box.appendChild(controlsDock);
-    box.appendChild(collapsedBar);
+    box.appendChild(videoBottomHub);
     box.appendChild(aud);
     m.appendChild(box);
     document.body.appendChild(m);
-
-    document.getElementById('msb-expand-ctrls-btn').onclick = function(e) {
+    document.getElementById('msb-vid-plus-toggle').onclick = function(e) {
         e.stopPropagation();
-        window.toggleMsbCallControlsPanel(false);
+        window.toggleMsbCallControlsPanel();
     };
-    document.getElementById('msb-collapsed-hangup-btn').onclick = function(e) {
+    document.getElementById('msb-vid-mini-mute').onclick = function(e) {
+        e.stopPropagation();
+        window.toggleMsbCallMute();
+    };
+    document.getElementById('msb-vid-mini-flip').onclick = function(e) {
+        e.stopPropagation();
+        window.switchMsbCallCamera();
+    };
+    document.getElementById('msb-vid-mini-spk').onclick = function(e) {
+        e.stopPropagation();
+        window.toggleMsbCallSpeaker();
+    };
+    document.getElementById('msb-vid-mini-chat').onclick = function(e) {
+        e.stopPropagation();
+        window.toggleMsbCallMinimize(true);
+    };
+    document.getElementById('msb-vid-mini-hangup').onclick = function(e) {
         e.stopPropagation();
         window.endMsbAudioCall(true, 'hangup');
     };
@@ -3703,13 +3705,14 @@ window.toggleMsbCallControlsPanel = function(collapse) {
     var cardBox = document.getElementById('msb-call-card-box');
     var vStage = document.getElementById('msb-call-video-stage');
     var dock = document.getElementById('msb-call-controls-dock');
-    var colBar = document.getElementById('msb-call-collapsed-bar');
+    var vidHub = document.getElementById('msb-video-bottom-hub');
+    var vidDrawer = document.getElementById('msb-vid-horizontal-drawer');
+    var plusBtn = document.getElementById('msb-vid-plus-toggle');
     var badgeEl = document.getElementById('msb-call-badge');
     var nmEl = document.getElementById('msb-call-name');
     var stEl = document.getElementById('msb-call-status');
 
     if (!isVid) {
-        msbCall.controlsCollapsed = false;
         if (cardBox) {
             cardBox.style.maxWidth = '';
             cardBox.style.width = '';
@@ -3717,45 +3720,30 @@ window.toggleMsbCallControlsPanel = function(collapse) {
             cardBox.style.padding = '';
         }
         if (dock) dock.style.display = 'flex';
-        if (colBar) colBar.style.display = 'none';
+        if (vidHub) vidHub.style.display = 'none';
         return;
     }
 
-    if (msbCall.controlsCollapsed) {
-        if (cardBox) {
-            cardBox.style.maxWidth = '98vw';
-            cardBox.style.width = '98vw';
-            cardBox.style.height = '92vh';
-            cardBox.style.padding = '8px';
-            cardBox.style.position = 'relative';
-        }
-        if (vStage) {
-            vStage.style.height = 'calc(92vh - 54px)';
-            vStage.style.margin = '4px 0';
-        }
-        if (badgeEl) badgeEl.style.display = 'none';
-        if (nmEl) nmEl.style.display = 'inline-block';
-        if (stEl) stEl.style.display = 'inline-block';
-        if (dock) dock.style.display = 'none';
-        if (colBar) colBar.style.display = 'flex';
-    } else {
-        if (cardBox) {
-            cardBox.style.maxWidth = '96vw';
-            cardBox.style.width = '96vw';
-            cardBox.style.height = '88vh';
-            cardBox.style.padding = '12px';
-            cardBox.style.position = 'relative';
-        }
-        if (vStage) {
-            vStage.style.height = 'calc(88vh - 175px)';
-            vStage.style.margin = '6px 0 8px 0';
-        }
-        if (badgeEl) badgeEl.style.display = 'block';
-        if (nmEl) nmEl.style.display = 'block';
-        if (stEl) stEl.style.display = 'block';
-        if (dock) dock.style.display = 'flex';
-        if (colBar) colBar.style.display = 'none';
+    if (cardBox) {
+        cardBox.style.maxWidth = '98vw';
+        cardBox.style.width = '98vw';
+        cardBox.style.height = '93vh';
+        cardBox.style.padding = '8px';
+        cardBox.style.position = 'relative';
     }
+    if (vStage) {
+        vStage.style.height = 'calc(93vh - 46px)';
+        vStage.style.margin = '4px 0';
+    }
+    if (badgeEl) badgeEl.style.display = 'none';
+    if (nmEl) nmEl.style.display = 'inline-block';
+    if (stEl) stEl.style.display = 'inline-block';
+    if (dock) dock.style.display = 'none';
+    if (vidHub) vidHub.style.display = 'flex';
+
+    var expanded = !msbCall.controlsCollapsed;
+    if (vidDrawer) vidDrawer.style.display = expanded ? 'flex' : 'none';
+    if (plusBtn) plusBtn.textContent = expanded ? '✖' : '➕';
 };
 
 function showMsbCallModal(peerName, statusTxt, incomingWait) {
@@ -3766,11 +3754,10 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
     var vStage = document.getElementById('msb-call-video-stage');
     var avWrap = document.getElementById('msb-call-avatar');
     var flipBtn = document.getElementById('msb-btn-flip-call');
-    var hideCtrlsBtn = document.getElementById('msb-call-hide-ctrls-btn');
+    var vidHub = document.getElementById('msb-video-bottom-hub');
     if (vStage) vStage.style.display = isVid ? 'block' : 'none';
     if (avWrap) avWrap.style.display = isVid ? 'none' : 'flex';
     if (flipBtn) flipBtn.style.display = (isVid && !incomingWait) ? 'inline-block' : 'none';
-    if (hideCtrlsBtn) hideCtrlsBtn.style.display = (isVid && !incomingWait) ? 'block' : 'none';
 
     document.getElementById('msb-call-name').textContent = peerName || 'Боец';
     document.getElementById('msb-call-status').textContent = statusTxt || '';
@@ -3781,12 +3768,12 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
         renderAvatarElement(avEl, peerName, avUrl);
     }
     document.getElementById('msb-call-incoming-btns').style.display = incomingWait ? 'flex' : 'none';
-    document.getElementById('msb-call-controls-dock').style.display = incomingWait ? 'none' : 'flex';
     document.getElementById('msb-call-active-btns').style.display = incomingWait ? 'none' : 'flex';
     var minBtn = document.getElementById('msb-call-min-btn');
     if (minBtn) minBtn.style.display = incomingWait ? 'none' : 'block';
 
     if (!incomingWait) {
+        if (isVid) msbCall.controlsCollapsed = true;
         window.toggleMsbCallControlsPanel(Boolean(msbCall.controlsCollapsed));
     } else {
         var cardBox = document.getElementById('msb-call-card-box');
@@ -3797,8 +3784,8 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
             cardBox.style.padding = '';
         }
         if (vStage) vStage.style.height = '260px';
-        var colBar = document.getElementById('msb-call-collapsed-bar');
-        if (colBar) colBar.style.display = 'none';
+        document.getElementById('msb-call-controls-dock').style.display = 'none';
+        if (vidHub) vidHub.style.display = 'none';
     }
 
     var pill = document.getElementById('msb-call-mini-pill');
@@ -4183,11 +4170,22 @@ function syncMsbCallControls() {
         miniMute.textContent = msbCall.muted ? '🔇' : '🎙️';
         miniMute.style.background = msbCall.muted ? '#dc2626' : 'rgba(255,255,255,0.14)';
     }
+    var vidMute = document.getElementById('msb-vid-mini-mute');
+    if (vidMute) {
+        vidMute.textContent = msbCall.muted ? '🔇' : '🎙️';
+        vidMute.style.background = msbCall.muted ? '#dc2626' : 'rgba(30,41,59,0.95)';
+    }
     if (sBtn) {
         sBtn.textContent = msbCall.speaker ? '🔊 Громкая' : '🔈 Телефон';
         sBtn.classList.toggle('active-spk', msbCall.speaker);
     }
+    var vidSpk = document.getElementById('msb-vid-mini-spk');
+    if (vidSpk) {
+        vidSpk.textContent = msbCall.speaker ? '🔊' : '🔈';
+        vidSpk.style.background = msbCall.speaker ? 'rgba(22,101,52,0.95)' : 'rgba(30,41,59,0.95)';
+    }
 }
+
 
 window.toggleMsbCallMute = function() {
     msbCall.muted = !msbCall.muted;
@@ -4251,7 +4249,7 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     msbCall.iceQueue = [];
     msbCall.minimized = false;
     msbCall.isVideo = false;
-    msbCall.controlsCollapsed = false;
+    msbCall.controlsCollapsed = true;
     var pillHide = document.getElementById('msb-call-mini-pill');
     if (pillHide) pillHide.style.display = 'none';
     var modal = document.getElementById('msb-audio-call-modal');
