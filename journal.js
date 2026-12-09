@@ -3384,9 +3384,9 @@ var msbCall = {
     iceQueue: [],
     minimized: false,
     isVideo: false,
-    facingMode: 'user'
+    facingMode: 'user',
+    controlsCollapsed: false
 };
-
 
 var DOT = String.fromCharCode(46);
 var MSB_TURN_IP = ['130', '49', '211', '32'].join(DOT);
@@ -3439,6 +3439,7 @@ function ensureMsbCallModal() {
     m.style.zIndex = '285000';
 
     var box = document.createElement('div');
+    box.id = 'msb-call-card-box';
     box.className = 'login-box msb-themed-card msb-call-card';
 
     var badge = document.createElement('div');
@@ -3448,10 +3449,15 @@ function ensureMsbCallModal() {
 
     var videoStage = document.createElement('div');
     videoStage.id = 'msb-call-video-stage';
-    videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45);';
+    videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45); cursor:pointer;';
     videoStage.innerHTML =
         '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:cover; background:#000;"></video>' +
-        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; bottom:10px; width:92px; height:126px; object-fit:cover; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1);"></video>';
+        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:cover; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>';
+    videoStage.onclick = function() {
+        if (msbCall.isVideo && msbCall.state !== 'incoming') {
+            window.toggleMsbCallControlsPanel();
+        }
+    };
 
     var av = document.createElement('div');
     av.id = 'msb-call-avatar';
@@ -3486,6 +3492,10 @@ function ensureMsbCallModal() {
 
     incRow.appendChild(btnAcc);
     incRow.appendChild(btnDec);
+
+    var controlsDock = document.createElement('div');
+    controlsDock.id = 'msb-call-controls-dock';
+    controlsDock.style.cssText = 'width:100%; display:flex; flex-direction:column; align-items:center; transition:all 0.2s ease;';
 
     var actRow = document.createElement('div');
     actRow.id = 'msb-call-active-btns';
@@ -3524,18 +3534,41 @@ function ensureMsbCallModal() {
     actRow.appendChild(btnSpk);
     actRow.appendChild(btnEnd);
 
+    var bottomRow = document.createElement('div');
+    bottomRow.style.cssText = 'display:flex; gap:8px; width:100%; margin-top:10px;';
+
+    var btnMin = document.createElement('button');
+    btnMin.type = 'button';
+    btnMin.id = 'msb-call-min-btn';
+    btnMin.textContent = '🔽 В чат';
+    btnMin.style.cssText = 'flex:1; padding:8px 10px; border-radius:10px; background:rgba(56,189,248,0.18); border:1px solid #38bdf8; color:#38bdf8; font-weight:800; font-size:13px; cursor:pointer;';
+    btnMin.onclick = function() { window.toggleMsbCallMinimize(true); };
+
+    var btnHideCtrls = document.createElement('button');
+    btnHideCtrls.type = 'button';
+    btnHideCtrls.id = 'msb-call-hide-ctrls-btn';
+    btnHideCtrls.textContent = '🎛️ Свернуть кнопки';
+    btnHideCtrls.style.cssText = 'flex:1; padding:8px 10px; border-radius:10px; background:rgba(148,163,184,0.18); border:1px solid #94a3b8; color:#e2e8f0; font-weight:800; font-size:13px; cursor:pointer; display:none;';
+    btnHideCtrls.onclick = function() { window.toggleMsbCallControlsPanel(true); };
+
+    bottomRow.appendChild(btnMin);
+    bottomRow.appendChild(btnHideCtrls);
+
+    controlsDock.appendChild(actRow);
+    controlsDock.appendChild(bottomRow);
+
+    var collapsedBar = document.createElement('div');
+    collapsedBar.id = 'msb-call-collapsed-bar';
+    collapsedBar.style.cssText = 'display:none; position:absolute; bottom:16px; left:50%; transform:translateX(-50%); z-index:20; background:rgba(15,23,42,0.82); backdrop-filter:blur(6px); border:1px solid rgba(56,189,248,0.5); border-radius:999px; padding:6px 14px; align-items:center; gap:12px; box-shadow:0 6px 20px rgba(0,0,0,0.7);';
+    collapsedBar.innerHTML =
+        '<button type="button" id="msb-expand-ctrls-btn" style="width:auto;margin:0;padding:6px 12px;border-radius:999px;background:rgba(56,189,248,0.22);border:1px solid #38bdf8;color:#38bdf8;font-size:13px;font-weight:800;cursor:pointer;">🎛️ Кнопки</button>' +
+        '<button type="button" id="msb-collapsed-hangup-btn" style="width:auto;margin:0;padding:6px 12px;border-radius:999px;background:#dc2626;border:none;color:#fff;font-size:13px;font-weight:900;cursor:pointer;">☎️</button>';
+
     var aud = document.createElement('audio');
     aud.id = 'msb-remote-call-audio';
     aud.autoplay = true;
     aud.setAttribute('playsinline', 'true');
     aud.style.cssText = 'width:1px;height:1px;opacity:0.01;position:absolute;pointer-events:none;';
-
-    var btnMin = document.createElement('button');
-    btnMin.type = 'button';
-    btnMin.id = 'msb-call-min-btn';
-    btnMin.textContent = '🔽 Свернуть в чат';
-    btnMin.style.cssText = 'margin-top:10px; padding:8px 14px; border-radius:10px; background:rgba(56,189,248,0.18); border:1px solid #38bdf8; color:#38bdf8; font-weight:800; font-size:13px; cursor:pointer; width:100%;';
-    btnMin.onclick = function() { window.toggleMsbCallMinimize(true); };
 
     box.appendChild(badge);
     box.appendChild(videoStage);
@@ -3543,11 +3576,20 @@ function ensureMsbCallModal() {
     box.appendChild(nm);
     box.appendChild(st);
     box.appendChild(incRow);
-    box.appendChild(actRow);
-    box.appendChild(btnMin);
+    box.appendChild(controlsDock);
+    box.appendChild(collapsedBar);
     box.appendChild(aud);
     m.appendChild(box);
     document.body.appendChild(m);
+
+    document.getElementById('msb-expand-ctrls-btn').onclick = function(e) {
+        e.stopPropagation();
+        window.toggleMsbCallControlsPanel(false);
+    };
+    document.getElementById('msb-collapsed-hangup-btn').onclick = function(e) {
+        e.stopPropagation();
+        window.endMsbAudioCall(true, 'hangup');
+    };
 
     if (!document.getElementById('msb-call-mini-pill')) {
         var pill = document.createElement('div');
@@ -3655,6 +3697,67 @@ function stopMsbRing() {
     }
 }
 
+window.toggleMsbCallControlsPanel = function(collapse) {
+    msbCall.controlsCollapsed = (typeof collapse === 'boolean') ? collapse : !msbCall.controlsCollapsed;
+    var isVid = Boolean(msbCall.isVideo);
+    var cardBox = document.getElementById('msb-call-card-box');
+    var vStage = document.getElementById('msb-call-video-stage');
+    var dock = document.getElementById('msb-call-controls-dock');
+    var colBar = document.getElementById('msb-call-collapsed-bar');
+    var badgeEl = document.getElementById('msb-call-badge');
+    var nmEl = document.getElementById('msb-call-name');
+    var stEl = document.getElementById('msb-call-status');
+
+    if (!isVid) {
+        msbCall.controlsCollapsed = false;
+        if (cardBox) {
+            cardBox.style.maxWidth = '';
+            cardBox.style.width = '';
+            cardBox.style.height = '';
+            cardBox.style.padding = '';
+        }
+        if (dock) dock.style.display = 'flex';
+        if (colBar) colBar.style.display = 'none';
+        return;
+    }
+
+    if (msbCall.controlsCollapsed) {
+        if (cardBox) {
+            cardBox.style.maxWidth = '98vw';
+            cardBox.style.width = '98vw';
+            cardBox.style.height = '92vh';
+            cardBox.style.padding = '8px';
+            cardBox.style.position = 'relative';
+        }
+        if (vStage) {
+            vStage.style.height = 'calc(92vh - 54px)';
+            vStage.style.margin = '4px 0';
+        }
+        if (badgeEl) badgeEl.style.display = 'none';
+        if (nmEl) nmEl.style.display = 'inline-block';
+        if (stEl) stEl.style.display = 'inline-block';
+        if (dock) dock.style.display = 'none';
+        if (colBar) colBar.style.display = 'flex';
+    } else {
+        if (cardBox) {
+            cardBox.style.maxWidth = '96vw';
+            cardBox.style.width = '96vw';
+            cardBox.style.height = '88vh';
+            cardBox.style.padding = '12px';
+            cardBox.style.position = 'relative';
+        }
+        if (vStage) {
+            vStage.style.height = 'calc(88vh - 175px)';
+            vStage.style.margin = '6px 0 8px 0';
+        }
+        if (badgeEl) badgeEl.style.display = 'block';
+        if (nmEl) nmEl.style.display = 'block';
+        if (stEl) stEl.style.display = 'block';
+        if (dock) dock.style.display = 'flex';
+        if (colBar) colBar.style.display = 'none';
+    }
+};
+
 function showMsbCallModal(peerName, statusTxt, incomingWait) {
     var modal = ensureMsbCallModal();
     var isVid = Boolean(msbCall.isVideo);
@@ -3663,9 +3766,11 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
     var vStage = document.getElementById('msb-call-video-stage');
     var avWrap = document.getElementById('msb-call-avatar');
     var flipBtn = document.getElementById('msb-btn-flip-call');
+    var hideCtrlsBtn = document.getElementById('msb-call-hide-ctrls-btn');
     if (vStage) vStage.style.display = isVid ? 'block' : 'none';
     if (avWrap) avWrap.style.display = isVid ? 'none' : 'flex';
     if (flipBtn) flipBtn.style.display = (isVid && !incomingWait) ? 'inline-block' : 'none';
+    if (hideCtrlsBtn) hideCtrlsBtn.style.display = (isVid && !incomingWait) ? 'block' : 'none';
 
     document.getElementById('msb-call-name').textContent = peerName || 'Боец';
     document.getElementById('msb-call-status').textContent = statusTxt || '';
@@ -3676,9 +3781,26 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
         renderAvatarElement(avEl, peerName, avUrl);
     }
     document.getElementById('msb-call-incoming-btns').style.display = incomingWait ? 'flex' : 'none';
+    document.getElementById('msb-call-controls-dock').style.display = incomingWait ? 'none' : 'flex';
     document.getElementById('msb-call-active-btns').style.display = incomingWait ? 'none' : 'flex';
     var minBtn = document.getElementById('msb-call-min-btn');
     if (minBtn) minBtn.style.display = incomingWait ? 'none' : 'block';
+
+    if (!incomingWait) {
+        window.toggleMsbCallControlsPanel(Boolean(msbCall.controlsCollapsed));
+    } else {
+        var cardBox = document.getElementById('msb-call-card-box');
+        if (cardBox) {
+            cardBox.style.maxWidth = '';
+            cardBox.style.width = '';
+            cardBox.style.height = '';
+            cardBox.style.padding = '';
+        }
+        if (vStage) vStage.style.height = '260px';
+        var colBar = document.getElementById('msb-call-collapsed-bar');
+        if (colBar) colBar.style.display = 'none';
+    }
+
     var pill = document.getElementById('msb-call-mini-pill');
     if (msbCall.minimized && !incomingWait) {
         modal.style.display = 'none';
@@ -4129,6 +4251,7 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     msbCall.iceQueue = [];
     msbCall.minimized = false;
     msbCall.isVideo = false;
+    msbCall.controlsCollapsed = false;
     var pillHide = document.getElementById('msb-call-mini-pill');
     if (pillHide) pillHide.style.display = 'none';
     var modal = document.getElementById('msb-audio-call-modal');
