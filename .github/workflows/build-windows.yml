@@ -91,7 +91,7 @@ jobs:
         run: npm install --save-dev electron@33 electron-builder@25
 
       - name: Сборка EXE для Windows (установщик и портативная версия)
-        run: npx electron-builder --win
+        run: npx electron-builder --win --publish never
 
       - name: Выгрузка готовых EXE в Artifacts
         uses: actions/upload-artifact@v4
