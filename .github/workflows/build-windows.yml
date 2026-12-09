@@ -18,6 +18,18 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Адаптация путей в index.html для локального запуска Electron
+        run: |
+          python -c '
+          with open("index.html", "r", encoding="utf-8") as f:
+              html = f.read()
+          html = html.replace("href=\"/style.css\"", "href=\"style.css\"")
+          html = html.replace("src=\"/journal.js\"", "src=\"journal.js\"")
+          html = html.replace("src=\"/messenger.js\"", "src=\"messenger.js\"")
+          with open("index.html", "w", encoding="utf-8") as f:
+              f.write(html)
+          '
+
       - name: Создание точки входа Electron (electron-main.js)
         run: |
           @'
