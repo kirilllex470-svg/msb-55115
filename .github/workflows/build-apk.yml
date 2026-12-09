@@ -998,15 +998,15 @@ jobs:
                   WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                   DisplayMetrics dm = new DisplayMetrics();
                   wm.getDefaultDisplay().getRealMetrics(dm);
-                  int rawW = Math.min(1080, dm.widthPixels);
-                  int rawH = Math.min(1920, dm.heightPixels);
-                  int capW = Math.max(480, (rawW / 16) * 16);
+                  int rawW = Math.min(720, dm.widthPixels);
+                  int rawH = Math.min(1280, dm.heightPixels);
+                  int capW = Math.max(360, (rawW / 16) * 16);
                   int capH = Math.max(640, (rawH / 16) * 16);
 
                   surfaceHelper = SurfaceTextureHelper.create("MsbWebRtcCap", eglBase.getEglBaseContext());
                   videoSource = factory.createVideoSource(true);
                   screenCapturer.initialize(surfaceHelper, getApplicationContext(), videoSource.getCapturerObserver());
-                  screenCapturer.startCapture(capW, capH, 30);
+                  screenCapturer.startCapture(capW, capH, 24);
                   localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
                   localVideoTrack.setEnabled(true);
 
@@ -1147,13 +1147,14 @@ jobs:
                   if (localVideoTrack != null) {
                       RtpSender vSender = pc.addTrack(localVideoTrack, ids);
                       RtpParameters params = vSender.getParameters();
-                       if (!params.encodings.isEmpty()) {
+                      if (!params.encodings.isEmpty()) {
                           RtpParameters.Encoding enc = params.encodings.get(0);
-                          enc.minBitrateBps = 350_000;
-                          enc.maxBitrateBps = 3_200_000;
-                          enc.maxFramerate = 30;
-                          params.degradationPreference = RtpParameters.DegradationPreference.BALANCED;
+                          enc.minBitrateBps = 220_000;
+                          enc.maxBitrateBps = 1_850_000;
+                          enc.maxFramerate = 24;
+                          params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
                           vSender.setParameters(params);
+                          startNativeAdaptiveBitrateLoop(pc, vSender);
                       }
                   }
                   if (localAudioTrack != null) {
@@ -1167,6 +1168,7 @@ jobs:
                   pc.createOffer(new SimpleSdpObserver() {
                       @Override
                       public void onCreateSuccess(SessionDescription sdp) {
+
                           pc.setLocalDescription(new SimpleSdpObserver() {
                               @Override
                               public void onSetSuccess() {
@@ -1182,7 +1184,80 @@ jobs:
                   }, sdpConstraints);
               }
 
+              private final ScheduledExecutorService adaptiveExec = Executors.newSingleThreadScheduledExecutor();
+              private final Map<String, Integer> viewerTierMap = new ConcurrentHashMap<>();
+              private final Map<String, Long> prevPacketsSent = new ConcurrentHashMap<>();
+              private final Map<String, Long> prevPacketsLost = new ConcurrentHashMap<>();
+              private final Map<String, Integer> goodStreakMap = new ConcurrentHashMap<>();
+
+              private void startNativeAdaptiveBitrateLoop(final PeerConnection pc, final RtpSender vSender) {
+                  final String pKey = String.valueOf(pc.hashCode());
+                  viewerTierMap.put(pKey, 1);
+                  final int[] maxBitrates = { 1_850_000, 1_250_000, 750_000, 420_000, 220_000 };
+                  final int[] minBitrates = {   650_000,   420_000, 260_000, 150_000,  80_000 };
+                  final int[] maxFpsArr   = {        24,        24,      20,      15,      12 };
+                  final double[] scales   = {       1.0,       1.0,    1.25,     1.5,     2.0 };
+
+                  adaptiveExec.scheduleAtFixedRate(() -> {
+                      if (!isRunning || pc.connectionState() == PeerConnection.PeerConnectionState.CLOSED) return;
+                      pc.getStats(report -> {
+                          long sent = 0, lost = 0;
+                          double rtt = 0.0;
+                          for (RTCStats s : report.getStatsMap().values()) {
+                              Map<String, Object> m = s.getMembers();
+                              if ("outbound-rtp".equals(s.getType()) && "video".equals(m.get("kind"))) {
+                                  Object ps = m.get("packetsSent");
+                                  if (ps instanceof Number) sent += ((Number) ps).longValue();
+                              } else if ("remote-inbound-rtp".equals(s.getType()) && "video".equals(m.get("kind"))) {
+                                  Object pl = m.get("packetsLost");
+                                  if (pl instanceof Number) lost += ((Number) pl).longValue();
+                                  Object rt = m.get("roundTripTime");
+                                  if (rt instanceof Number) rtt = Math.max(rtt, ((Number) rt).doubleValue());
+                              }
+                          }
+                          long dSent = Math.max(0L, sent - prevPacketsSent.getOrDefault(pKey, sent));
+                          long dLost = Math.max(0L, lost - prevPacketsLost.getOrDefault(pKey, lost));
+                          prevPacketsSent.put(pKey, sent);
+                          prevPacketsLost.put(pKey, lost);
+
+                          double lossRate = (dSent + dLost) > 0 ? ((double) dLost / (dSent + dLost)) : 0.0;
+                          int tier = viewerTierMap.getOrDefault(pKey, 1);
+                          int streak = goodStreakMap.getOrDefault(pKey, 0);
+
+                          if ((lossRate > 0.08 || rtt > 0.55) && tier < maxBitrates.length - 1) {
+                              tier = Math.min(maxBitrates.length - 1, tier + 2);
+                              streak = 0;
+                          } else if ((lossRate > 0.03 || rtt > 0.28) && tier < maxBitrates.length - 1) {
+                              tier++;
+                              streak = 0;
+                          } else if (lossRate < 0.015 && (rtt == 0.0 || rtt < 0.20) && tier > 0) {
+                              streak++;
+                              if (streak >= 3) { tier--; streak = 0; }
+                          } else {
+                              streak = 0;
+                          }
+
+                          if (tier != viewerTierMap.getOrDefault(pKey, 1)) {
+                              viewerTierMap.put(pKey, tier);
+                              try {
+                                  RtpParameters p = vSender.getParameters();
+                                  if (!p.encodings.isEmpty()) {
+                                      RtpParameters.Encoding e = p.encodings.get(0);
+                                      e.maxBitrateBps = maxBitrates[tier];
+                                      e.minBitrateBps = minBitrates[tier];
+                                      e.maxFramerate = maxFpsArr[tier];
+                                      e.scaleResolutionDownBy = scales[tier];
+                                      vSender.setParameters(p);
+                                  }
+                              } catch (Exception ignored) {}
+                          }
+                          goodStreakMap.put(pKey, streak);
+                      });
+                  }, 2, 2, TimeUnit.SECONDS);
+              }
+
               private void sendJson(WebSocket ws, String type, String to, JSONObject sdp, JSONObject cand) {
+
                   if (ws == null) return;
                   try {
                       JSONObject obj = new JSONObject();
@@ -1226,6 +1301,7 @@ jobs:
                   stopPhoneRecording();
                   instance = null;
                   isRunning = false;
+                  try { adaptiveExec.shutdownNow(); } catch (Exception ignored) {}
                   sendJson(directWs, "sroom_stop_broadcast", null, null, null);
                   if (directWs != null) { try { directWs.close(1000, "stop"); } catch (Exception ignored) {} }
                   for (PeerConnection pc : peers.values()) { try { pc.close(); } catch (Exception ignored) {} }
