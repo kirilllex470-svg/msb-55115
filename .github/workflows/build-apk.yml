@@ -1645,6 +1645,11 @@ jobs:
                               }
                           }
                           am.setSpeakerphoneOn(true);
+                          try {
+                              int maxVol = am.getStreamMaxVolume(android.media.AudioManager.STREAM_VOICE_CALL);
+                              int curVol = am.getStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL);
+                              if (curVol < maxVol) am.setStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL, maxVol, 0);
+                          } catch (Exception ignored) {}
                       } else {
                           am.setSpeakerphoneOn(false);
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
