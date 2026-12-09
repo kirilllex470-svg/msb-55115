@@ -30,20 +30,39 @@ jobs:
               f.write(html)
           '
 
-      - name: Создание точки входа Electron (electron-main.js)
+      - name: Создание electron-preload.js и electron-main.js с уведомлениями Windows
         run: |
           @'
-          const { app, BrowserWindow, session } = require('electron');
+          const { contextBridge, ipcRenderer } = require('electron');
+
+          contextBridge.exposeInMainWorld('MsbDesktop', {
+            isElectron: true,
+            notify: (title, body, tag) => {
+              ipcRenderer.send('msb-win-notify', { title, body, tag });
+            },
+            focusWindow: () => {
+              ipcRenderer.send('msb-win-focus');
+            }
+          });
+          '@ | Set-Content -Path "electron-preload.js" -Encoding UTF8
+
+          @'
+          const { app, BrowserWindow, session, ipcMain, Notification } = require('electron');
           const path = require('path');
           const fs = require('fs');
 
+          app.setAppUserModelId('com.msb55115.desktop');
+
+          let mainWin = null;
+          let appIconPath = undefined;
+
           function createWindow() {
             const iconCandidates = ['logo.png', 'logo.jpg', 'logo.jpeg'];
-            const foundIcon = iconCandidates
+            appIconPath = iconCandidates
               .map(f => path.join(__dirname, f))
               .find(p => fs.existsSync(p));
 
-            const win = new BrowserWindow({
+            mainWin = new BrowserWindow({
               width: 1280,
               height: 820,
               minWidth: 900,
@@ -51,8 +70,9 @@ jobs:
               title: 'МСБ-55115',
               backgroundColor: '#0f172a',
               autoHideMenuBar: true,
-              icon: foundIcon || undefined,
+              icon: appIconPath || undefined,
               webPreferences: {
+                preload: path.join(__dirname, 'electron-preload.js'),
                 contextIsolation: true,
                 nodeIntegration: false,
                 backgroundThrottling: false
@@ -63,8 +83,37 @@ jobs:
               callback(true);
             });
 
-            win.loadFile(path.join(__dirname, 'index.html'));
+            mainWin.loadFile(path.join(__dirname, 'index.html'));
           }
+
+          ipcMain.on('msb-win-notify', (event, payload) => {
+            if (!payload || !Notification.isSupported()) return;
+            const n = new Notification({
+              title: String(payload.title || 'МСБ-55115'),
+              body: String(payload.body || 'Новое сообщение'),
+              icon: appIconPath || undefined,
+              silent: false
+            });
+            n.on('click', () => {
+              if (mainWin) {
+                if (mainWin.isMinimized()) mainWin.restore();
+                mainWin.show();
+                mainWin.focus();
+              }
+            });
+            n.show();
+            if (mainWin && !mainWin.isFocused()) {
+              mainWin.flashFrame(true);
+            }
+          });
+
+          ipcMain.on('msb-win-focus', () => {
+            if (mainWin) {
+              if (mainWin.isMinimized()) mainWin.restore();
+              mainWin.show();
+              mainWin.focus();
+            }
+          });
 
           app.whenReady().then(createWindow);
 
@@ -80,7 +129,7 @@ jobs:
 
           pkg = {
               "name": "msb-55115-desktop",
-              "version": "1.0.2",
+              "version": "1.0.3",
               "description": "МСБ-55115 Desktop Client",
               "main": "electron-main.js",
               "build": {
@@ -95,6 +144,7 @@ jobs:
                       "journal.js",
                       "messenger.js",
                       "electron-main.js",
+                      "electron-preload.js",
                       "logo.jpg",
                       "logo.jpeg",
                       "logo.png"
