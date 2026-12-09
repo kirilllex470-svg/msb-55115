@@ -1,6 +1,7 @@
 const AMVERA_ORIGIN = 'https://' + ['msb-55115-kirill000000007', 'mia0', 'amvera', 'tech'].join('.');
 const MSB_SERVER_ORIGIN = AMVERA_ORIGIN;
-const IS_LOCAL_APK = Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.hostname !== 'msb-55115-kirill000000007.mia0.amvera.tech';
+const IS_ELECTRON = navigator.userAgent.toLowerCase().indexOf('electron') !== -1 || location.protocol === 'file:';
+const IS_LOCAL_APK = IS_ELECTRON || Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.hostname !== 'msb-55115-kirill000000007.mia0.amvera.tech';
 let API_ORIGIN = IS_LOCAL_APK ? MSB_SERVER_ORIGIN : location.origin;
 window.API_ORIGIN = API_ORIGIN;
 window.resolveMsbMediaUrl = function(u) {
