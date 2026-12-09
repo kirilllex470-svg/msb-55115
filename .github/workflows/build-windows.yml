@@ -22,7 +22,9 @@ jobs:
 
       - name: Подготовка иконки и конфигурации Electron
         run: |
+          python -m pip install --upgrade pip pillow
           python -c "
+
           import json, os
           from PIL import Image, ImageDraw, ImageOps
 
