@@ -1321,6 +1321,7 @@ document.addEventListener('visibilitychange', function() {
             }
         }
     } else if (document.visibilityState === 'hidden') {
+        if (typeof msbCall !== 'undefined' && msbCall.state !== 'idle') return;
         if (ws && ws.readyState === WebSocket.OPEN && (currentUser || currentCallsign)) {
             try {
                 ws.send(JSON.stringify({
@@ -3374,7 +3375,8 @@ var msbCall = {
     startTs: 0,
     offer: null,
     callId: '',
-    iceQueue: []
+    iceQueue: [],
+    minimized: false
 };
 
 var DOT = String.fromCharCode(46);
@@ -3502,17 +3504,69 @@ function ensureMsbCallModal() {
     aud.setAttribute('playsinline', 'true');
     aud.style.cssText = 'width:1px;height:1px;opacity:0.01;position:absolute;pointer-events:none;';
 
+    var btnMin = document.createElement('button');
+    btnMin.type = 'button';
+    btnMin.id = 'msb-call-min-btn';
+    btnMin.textContent = '🔽 Свернуть в чат';
+    btnMin.style.cssText = 'margin-top:10px; padding:8px 14px; border-radius:10px; background:rgba(56,189,248,0.18); border:1px solid #38bdf8; color:#38bdf8; font-weight:800; font-size:13px; cursor:pointer; width:100%;';
+    btnMin.onclick = function() { window.toggleMsbCallMinimize(true); };
+
     box.appendChild(badge);
     box.appendChild(av);
     box.appendChild(nm);
     box.appendChild(st);
     box.appendChild(incRow);
     box.appendChild(actRow);
+    box.appendChild(btnMin);
     box.appendChild(aud);
     m.appendChild(box);
     document.body.appendChild(m);
+
+    if (!document.getElementById('msb-call-mini-pill')) {
+        var pill = document.createElement('div');
+        pill.id = 'msb-call-mini-pill';
+        pill.style.cssText = 'display:none; position:fixed; top:max(10px, env(safe-area-inset-top)); left:50%; transform:translateX(-50%); z-index:290000; background:linear-gradient(135deg,#064e3b,#022c22); border:1.5px solid #4ade80; border-radius:999px; padding:6px 12px; align-items:center; gap:10px; box-shadow:0 6px 20px rgba(0,0,0,0.75); color:#f8fafc; font-size:13px; font-weight:800; cursor:pointer; max-width:92vw;';
+        pill.innerHTML =
+            '<span style="width:9px;height:9px;border-radius:50%;background:#4ade80;flex-shrink:0;"></span>' +
+            '<span id="msb-mini-pill-text" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📞 На связи</span>' +
+            '<button type="button" id="msb-mini-pill-mute" style="width:auto;padding:4px 8px;margin:0;border-radius:999px;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.25);color:#fff;font-size:12px;">🎙️</button>' +
+            '<button type="button" id="msb-mini-pill-end" style="width:auto;padding:4px 9px;margin:0;border-radius:999px;background:#dc2626;border:none;color:#fff;font-size:12px;font-weight:900;">☎️</button>';
+
+        pill.onclick = function(e) {
+            if (e.target && (e.target.id === 'msb-mini-pill-mute' || e.target.id === 'msb-mini-pill-end')) return;
+            window.toggleMsbCallMinimize(false);
+        };
+        document.body.appendChild(pill);
+
+        document.getElementById('msb-mini-pill-mute').onclick = function(e) {
+            e.stopPropagation();
+            window.toggleMsbCallMute();
+        };
+        document.getElementById('msb-mini-pill-end').onclick = function(e) {
+            e.stopPropagation();
+            window.endMsbAudioCall(true, 'hangup');
+        };
+    }
+
     return m;
 }
+
+window.toggleMsbCallMinimize = function(minimize) {
+    if (msbCall.state === 'idle') return;
+    msbCall.minimized = (typeof minimize === 'boolean') ? minimize : !msbCall.minimized;
+    var modal = document.getElementById('msb-audio-call-modal');
+    var pill = document.getElementById('msb-call-mini-pill');
+    if (modal) modal.style.display = msbCall.minimized ? 'none' : 'flex';
+    if (pill) {
+        pill.style.display = msbCall.minimized ? 'flex' : 'none';
+        var pTxt = document.getElementById('msb-mini-pill-text');
+        var stEl = document.getElementById('msb-call-status');
+        if (pTxt) {
+            pTxt.textContent = '📞 ' + (msbCall.partner || '') + (stEl ? (' • ' + stEl.textContent.replace(/^🟢\s*На связи\s*•\s*/, '')) : '');
+        }
+    }
+};
+
 
 function startMsbRing(isIncoming) {
     stopMsbRing();
@@ -3585,7 +3639,17 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
     }
     document.getElementById('msb-call-incoming-btns').style.display = incomingWait ? 'flex' : 'none';
     document.getElementById('msb-call-active-btns').style.display = incomingWait ? 'none' : 'flex';
-    modal.style.display = 'flex';
+    var minBtn = document.getElementById('msb-call-min-btn');
+    if (minBtn) minBtn.style.display = incomingWait ? 'none' : 'block';
+    var pill = document.getElementById('msb-call-mini-pill');
+    if (msbCall.minimized && !incomingWait) {
+        modal.style.display = 'none';
+        if (pill) pill.style.display = 'flex';
+    } else {
+        msbCall.minimized = false;
+        modal.style.display = 'flex';
+        if (pill) pill.style.display = 'none';
+    }
 }
 
 function openMsbCallContactPicker() {
@@ -3737,6 +3801,8 @@ function onMsbCallConnected() {
         var ss = String(sec % 60).padStart(2, '0');
         var el = document.getElementById('msb-call-status');
         if (el) el.textContent = '🟢 На связи • ' + mm + ':' + ss;
+        var pillTxt = document.getElementById('msb-mini-pill-text');
+        if (pillTxt) pillTxt.textContent = '📞 ' + (msbCall.partner || '') + ' • ' + mm + ':' + ss;
     }, 1000);
 }
 async function getMsbMicStream() {
@@ -3887,6 +3953,11 @@ function syncMsbCallControls() {
         mBtn.textContent = msbCall.muted ? '🔇 Выкл.' : '🎙️ Микрофон';
         mBtn.classList.toggle('muted', msbCall.muted);
     }
+    var miniMute = document.getElementById('msb-mini-pill-mute');
+    if (miniMute) {
+        miniMute.textContent = msbCall.muted ? '🔇' : '🎙️';
+        miniMute.style.background = msbCall.muted ? '#dc2626' : 'rgba(255,255,255,0.14)';
+    }
     if (sBtn) {
         sBtn.textContent = msbCall.speaker ? '🔊 Громкая' : '🔈 Телефон';
         sBtn.classList.toggle('active-spk', msbCall.speaker);
@@ -3949,6 +4020,9 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     msbCall.offer = null;
     msbCall.callId = '';
     msbCall.iceQueue = [];
+    msbCall.minimized = false;
+    var pillHide = document.getElementById('msb-call-mini-pill');
+    if (pillHide) pillHide.style.display = 'none';
     var modal = document.getElementById('msb-audio-call-modal');
     if (modal) {
         if (closeDelayMs && closeDelayMs > 0) {
