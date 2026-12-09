@@ -3601,7 +3601,7 @@ function ensureMsbCallModal() {
 
     var videoBottomHub = document.createElement('div');
     videoBottomHub.id = 'msb-video-bottom-hub';
-    videoBottomHub.style.cssText = 'display:none; position:absolute; bottom:16px; left:50%; transform:translateX(-50%); z-index:25; flex-direction:row; align-items:center; gap:8px; background:rgba(15,23,42,0.88); border:1.5px solid rgba(56,189,248,0.55); border-radius:999px; padding:6px 10px; box-shadow:0 8px 24px rgba(0,0,0,0.8); max-width:96vw;';
+    videoBottomHub.style.cssText = 'display:none; position:absolute; bottom:6px; left:50%; transform:translateX(-50%); z-index:25; flex-direction:row; align-items:center; gap:8px; background:rgba(15,23,42,0.88); border:1.5px solid rgba(56,189,248,0.55); border-radius:999px; padding:5px 10px; box-shadow:0 8px 24px rgba(0,0,0,0.8); max-width:96vw;';
     videoBottomHub.innerHTML =
         '<button type="button" id="msb-vid-plus-toggle" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:linear-gradient(135deg,#0284c7,#0369a1);border:1.5px solid #38bdf8;color:#fff;font-size:20px;font-weight:900;display:flex;align-items:center;justify-content:center;cursor:pointer;">➕</button>' +
         '<div id="msb-vid-horizontal-drawer" style="display:none; flex-direction:row; align-items:center; gap:8px;">' +
@@ -3780,6 +3780,8 @@ window.toggleMsbCallControlsPanel = function(collapse) {
             cardBox.style.height = '';
             cardBox.style.padding = '';
         }
+        if (nmEl) { nmEl.style.position = ''; nmEl.style.top = ''; nmEl.style.left = ''; nmEl.style.background = ''; nmEl.style.padding = ''; }
+        if (stEl) { stEl.style.position = ''; stEl.style.top = ''; stEl.style.left = ''; stEl.style.background = ''; stEl.style.padding = ''; }
         if (dock) dock.style.display = 'flex';
         if (vidHub) vidHub.style.display = 'none';
         return;
@@ -3788,17 +3790,37 @@ window.toggleMsbCallControlsPanel = function(collapse) {
     if (cardBox) {
         cardBox.style.maxWidth = '98vw';
         cardBox.style.width = '98vw';
-        cardBox.style.height = '93vh';
-        cardBox.style.padding = '8px';
+        cardBox.style.height = '94vh';
+        cardBox.style.padding = '6px';
         cardBox.style.position = 'relative';
     }
     if (vStage) {
-        vStage.style.height = 'calc(93vh - 46px)';
-        vStage.style.margin = '4px 0';
+        vStage.style.height = 'calc(94vh - 58px)';
+        vStage.style.margin = '0 0 46px 0';
     }
     if (badgeEl) badgeEl.style.display = 'none';
-    if (nmEl) nmEl.style.display = 'inline-block';
-    if (stEl) stEl.style.display = 'inline-block';
+    if (nmEl) {
+        nmEl.style.display = 'block';
+        nmEl.style.position = 'absolute';
+        nmEl.style.top = '14px';
+        nmEl.style.left = '14px';
+        nmEl.style.zIndex = '22';
+        nmEl.style.background = 'rgba(9,13,22,0.72)';
+        nmEl.style.padding = '3px 10px';
+        nmEl.style.borderRadius = '10px';
+        nmEl.style.fontSize = '14px';
+    }
+    if (stEl) {
+        stEl.style.display = 'block';
+        stEl.style.position = 'absolute';
+        stEl.style.top = '42px';
+        stEl.style.left = '14px';
+        stEl.style.zIndex = '22';
+        stEl.style.background = 'rgba(9,13,22,0.72)';
+        stEl.style.padding = '2px 10px';
+        stEl.style.borderRadius = '10px';
+        stEl.style.fontSize = '12px';
+    }
     if (dock) dock.style.display = 'none';
     if (vidHub) vidHub.style.display = 'flex';
 
@@ -3966,20 +3988,18 @@ function createMsbPeer(partnerName) {
         if (ice === 'connected' || ice === 'completed') {
             if (msbCall.discTimer) { clearTimeout(msbCall.discTimer); msbCall.discTimer = null; }
             onMsbCallConnected();
-// Внутри createMsbPeer -> oniceconnectionstatechange:
-} else if (ice === 'disconnected') {
-    if (msbCall.discTimer) clearTimeout(msbCall.discTimer);
-    msbCall.discTimer = setTimeout(function() {
-        if (msbCall.pc && (msbCall.pc.iceConnectionState === 'disconnected' || msbCall.pc.iceConnectionState === 'failed')) {
-            window.endMsbAudioCall(true, 'network_fail');
-        }
-    }, 20000);
-
+            startMsbCallAdaptiveLoop(pc);
+        } else if (ice === 'disconnected') {
+            if (msbCall.discTimer) clearTimeout(msbCall.discTimer);
+            msbCall.discTimer = setTimeout(function() {
+                if (msbCall.pc && (msbCall.pc.iceConnectionState === 'disconnected' || msbCall.pc.iceConnectionState === 'failed')) {
+                    window.endMsbAudioCall(true, 'network_fail');
+                }
+            }, 20000);
         } else if (ice === 'failed') {
             window.endMsbAudioCall(true, 'network_fail');
         }
     };
-
 
     pc.onconnectionstatechange = function() {
         if (!msbCall.pc) return;
@@ -3993,7 +4013,88 @@ function createMsbPeer(partnerName) {
     return pc;
 }
 
+var MSB_CALL_TIERS = [
+    { vBitrate: 1800000, vMin: 600000, aBitrate: 64000, scale: 1.0,  fps: 30 },
+    { vBitrate: 1000000, vMin: 350000, aBitrate: 48000, scale: 1.0,  fps: 24 },
+    { vBitrate: 520000,  vMin: 180000, aBitrate: 32000, scale: 1.35, fps: 18 },
+    { vBitrate: 220000,  vMin: 90000,  aBitrate: 24000, scale: 1.8,  fps: 12 }
+];
+
+function applyMsbCallTier(pc, tierIdx) {
+    var t = MSB_CALL_TIERS[tierIdx] || MSB_CALL_TIERS[1];
+    try {
+        pc.getSenders().forEach(function(sender) {
+            if (!sender.track) return;
+            var params = sender.getParameters();
+            if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+            params.encodings[0].networkPriority = 'high';
+            params.encodings[0].priority = 'high';
+            if (sender.track.kind === 'video') {
+                params.encodings[0].maxBitrate = t.vBitrate;
+                params.encodings[0].minBitrate = t.vMin;
+                params.encodings[0].maxFramerate = t.fps;
+                params.encodings[0].scaleResolutionDownBy = t.scale;
+                params.degradationPreference = 'balanced';
+            } else if (sender.track.kind === 'audio') {
+                params.encodings[0].maxBitrate = t.aBitrate;
+            }
+            sender.setParameters(params).catch(function() {});
+        });
+    } catch (e) {}
+}
+
+function startMsbCallAdaptiveLoop(pc) {
+    if (msbCall.statsTimer) clearInterval(msbCall.statsTimer);
+    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    var eff = conn ? String(conn.effectiveType || '').toLowerCase() : '';
+    var tier = (eff === '2g' || eff === 'slow-2g') ? 3 : (eff === '3g' ? 2 : 0);
+    var goodStreak = 0, prevSent = 0, prevLost = 0;
+    applyMsbCallTier(pc, tier);
+
+    msbCall.statsTimer = setInterval(async function() {
+        if (!msbCall.pc || msbCall.pc !== pc || msbCall.state === 'idle') {
+            clearInterval(msbCall.statsTimer);
+            msbCall.statsTimer = null;
+            return;
+        }
+        try {
+            var stats = await pc.getStats();
+            var rtt = 0, sent = 0, lost = 0;
+            stats.forEach(function(rep) {
+                if (rep.type === 'outbound-rtp') sent += (rep.packetsSent || 0);
+                if (rep.type === 'remote-inbound-rtp') {
+                    lost += (rep.packetsLost || 0);
+                    if (rep.roundTripTime) rtt = Math.max(rtt, rep.roundTripTime);
+                }
+                if (rep.type === 'candidate-pair' && rep.state === 'succeeded' && !rtt && rep.currentRoundTripTime) {
+                    rtt = rep.currentRoundTripTime;
+                }
+            });
+            var dSent = Math.max(0, sent - prevSent);
+            var dLost = Math.max(0, lost - prevLost);
+            prevSent = sent; prevLost = lost;
+            var lossRate = (dSent + dLost) > 0 ? (dLost / (dSent + dLost)) : 0;
+
+            if ((lossRate > 0.05 || rtt > 0.35) && tier < MSB_CALL_TIERS.length - 1) {
+                tier++;
+                goodStreak = 0;
+                applyMsbCallTier(pc, tier);
+            } else if (lossRate < 0.02 && (rtt === 0 || rtt < 0.22) && tier > 0) {
+                goodStreak++;
+                if (goodStreak >= 3) {
+                    tier--;
+                    goodStreak = 0;
+                    applyMsbCallTier(pc, tier);
+                }
+            } else {
+                goodStreak = 0;
+            }
+        } catch (e) {}
+    }, 1500);
+}
+
 function onMsbCallConnected() {
+
 
     if (msbCall.state === 'connected') return;
     msbCall.state = 'connected';
@@ -4024,6 +4125,35 @@ function onMsbCallConnected() {
         if (pillTxt) pillTxt.textContent = '📞 ' + (msbCall.partner || '') + ' • ' + mm + ':' + ss;
     }, 1000);
 }
+async function openMsbCallVideoTrack(facing) {
+    var base = { width: { ideal: 720, max: 1280 }, height: { ideal: 960, max: 1280 }, frameRate: { ideal: 24, max: 30 } };
+    try {
+        var s1 = await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { facingMode: { exact: facing } }), audio: false });
+        if (s1 && s1.getVideoTracks().length > 0) return s1.getVideoTracks()[0];
+    } catch (e1) {}
+
+    try {
+        var devs = await navigator.mediaDevices.enumerateDevices();
+        var cams = devs.filter(function(d) { return d.kind === 'videoinput'; });
+        if (cams.length > 0) {
+            var wantFront = (facing === 'user');
+            var pick = cams.find(function(d) {
+                var l = String(d.label || '').toLowerCase();
+                return wantFront
+                    ? (l.indexOf('front') !== -1 || l.indexOf('user') !== -1 || l.indexOf('передн') !== -1)
+                    : (l.indexOf('back') !== -1 || l.indexOf('rear') !== -1 || l.indexOf('environment') !== -1 || l.indexOf('задн') !== -1);
+            }) || (wantFront ? cams[0] : cams[cams.length - 1]);
+            if (pick && pick.deviceId) {
+                var s2 = await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { deviceId: { exact: pick.deviceId } }), audio: false });
+                if (s2 && s2.getVideoTracks().length > 0) return s2.getVideoTracks()[0];
+            }
+        }
+    } catch (e2) {}
+
+    var s3 = await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { facingMode: facing }), audio: false });
+    return s3.getVideoTracks()[0];
+}
+
 async function getMsbMicStream(withVideo) {
     if (window.MsbNative && typeof window.MsbNative.ensureMicPermission === 'function') {
         var granted = false;
@@ -4035,37 +4165,39 @@ async function getMsbMicStream(withVideo) {
             }
         }
     }
-    var videoConstraints = withVideo
-        ? { facingMode: msbCall.facingMode || 'user', width: { ideal: 480, max: 640 }, height: { ideal: 640, max: 800 }, frameRate: { ideal: 20, max: 24 } }
-        : false;
+    var audioStream = null;
     try {
-        return await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-            video: videoConstraints
+        audioStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000 },
+            video: false
         });
     } catch (e1) {
-        return await navigator.mediaDevices.getUserMedia({ audio: true, video: Boolean(withVideo) });
+        audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     }
+    if (!withVideo) return audioStream;
+
+    try {
+        var vTrack = await openMsbCallVideoTrack(msbCall.facingMode || 'user');
+        if (vTrack) audioStream.addTrack(vTrack);
+    } catch (vErr) {
+        audioStream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
+        throw vErr;
+    }
+    return audioStream;
 }
 
 window.switchMsbCallCamera = async function() {
     if (!msbCall.isVideo || !msbCall.stream || !msbCall.pc) return;
     var nextFacing = (msbCall.facingMode === 'user') ? 'environment' : 'user';
+    var oldTrack = msbCall.stream.getVideoTracks()[0];
+    if (oldTrack) {
+        msbCall.stream.removeTrack(oldTrack);
+        try { oldTrack.stop(); } catch (e) {}
+        await new Promise(function(r) { setTimeout(r, 90); });
+    }
     try {
-        var newCamStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { exact: nextFacing }, width: { ideal: 480, max: 640 }, height: { ideal: 640, max: 800 }, frameRate: { ideal: 20, max: 24 } },
-            audio: false
-        }).catch(function() {
-            return navigator.mediaDevices.getUserMedia({ video: { facingMode: nextFacing }, audio: false });
-        });
-        var newTrack = newCamStream.getVideoTracks()[0];
+        var newTrack = await openMsbCallVideoTrack(nextFacing);
         if (!newTrack) return;
-
-        var oldTrack = msbCall.stream.getVideoTracks()[0];
-        if (oldTrack) {
-            msbCall.stream.removeTrack(oldTrack);
-            try { oldTrack.stop(); } catch (e) {}
-        }
         msbCall.stream.addTrack(newTrack);
         msbCall.facingMode = nextFacing;
 
@@ -4074,7 +4206,7 @@ window.switchMsbCallCamera = async function() {
 
         var localVid = document.getElementById('msb-local-call-video');
         if (localVid) {
-            localVid.srcObject = msbCall.stream;
+            localVid.srcObject = new MediaStream([newTrack]);
             localVid.style.transform = (nextFacing === 'user') ? 'scaleX(-1)' : 'none';
             localVid.play().catch(function() {});
         }
@@ -4271,6 +4403,7 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     if (msbCall.timer) { clearInterval(msbCall.timer); msbCall.timer = null; }
     if (msbCall.waitTimer) { clearTimeout(msbCall.waitTimer); msbCall.waitTimer = null; }
     if (msbCall.discTimer) { clearTimeout(msbCall.discTimer); msbCall.discTimer = null; }
+    if (msbCall.statsTimer) { clearInterval(msbCall.statsTimer); msbCall.statsTimer = null; }
   if (notifyRemote && prevPartner && me) {
       var endObj = { type: 'call_end', from: me, to: prevPartner, reason: reason || 'hangup' };
       sendMsbCallWS(endObj);

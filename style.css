@@ -2812,22 +2812,24 @@ body.theme-cosmic #messenger-modal .friend-call-mini {
         transform: scale(1.04) rotate(-4deg);
     }
 }
-
 .call-action-chip.audio,
 #messenger-modal .chat-header .call-header-btn.audio,
 body.theme-military #messenger-modal .chat-header .call-header-btn.audio,
 body.theme-rocket #messenger-modal .chat-header .call-header-btn.audio,
 body.theme-cosmic #messenger-modal .chat-header .call-header-btn.audio,
-#messenger-modal .friend-item .friend-call-mini:first-of-type,
-body.theme-military #messenger-modal .friend-item .friend-call-mini:first-of-type,
-body.theme-rocket #messenger-modal .friend-item .friend-call-mini:first-of-type,
-body.theme-cosmic #messenger-modal .friend-item .friend-call-mini:first-of-type,
 .call-live-green {
     background: linear-gradient(135deg, #22c55e 0%, #16a34a 55%, #15803d 100%) !important;
     border: 1.5px solid #86efac !important;
     color: #ffffff !important;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5) !important;
     animation: msbGreenPhonePulse 2.4s ease-in-out infinite !important;
+}
+
+#messenger-modal .friend-item .friend-call-mini:first-of-type {
+    background: linear-gradient(135deg, #22c55e 0%, #16a34a 55%, #15803d 100%) !important;
+    border: 1.5px solid #86efac !important;
+    color: #ffffff !important;
+    animation: none !important;
 }
 
 /* === КАРТОЧКА «ПОДЕЛИТЬСЯ КОНТАКТОМ» В ЧАТЕ === */
