@@ -737,14 +737,24 @@ window.handleIncomingChatWS = function(packet) {
             }
         }
 
-        // Если открыт другой чат на активном экране — даём только мягкий звук (сам пуш в шторку пришлёт сервер 1 раз!)
         var isFromOther = String(msg.sender || '').trim().toLowerCase() !== chatUser.toLowerCase();
-        var isWatchingThisChat = isModalOpen && (currentRoomId === packet.room) && (document.visibilityState === 'visible');
-        if (isFromOther && !isWatchingThisChat && document.visibilityState === 'visible') {
+        var isWinFocused = (document.visibilityState === 'visible') && (typeof document.hasFocus !== 'function' || document.hasFocus());
+        var isWatchingThisChat = isModalOpen && (currentRoomId === packet.room) && isWinFocused;
+
+        if (isFromOther && !isWatchingThisChat) {
             if (typeof playSoundById === 'function' && !window.MsbNative) {
                 playSoundById('nice1', true);
             }
+            if (window.MsbDesktop && typeof window.MsbDesktop.notify === 'function') {
+                var previewTxt = msg.type === 'audio' ? '🎙️ Голосовое сообщение' :
+                                 msg.type === 'video' ? '🎥 Видео-кружок' :
+                                 msg.type === 'file'  ? '📎 Файл' :
+                                 msg.type === 'gif'   ? '🎬 GIF' :
+                                 msg.type === 'contact' ? '👤 Контакт' : (msg.text || 'Новое сообщение');
+                window.MsbDesktop.notify('💬 ' + (msg.sender || 'МСБ-55115'), previewTxt, 'chat-' + msg.id);
+            }
         }
+
 
 
         loadFriendsAndRequests(true);

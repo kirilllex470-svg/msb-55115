@@ -2083,7 +2083,15 @@ function sendLocalNotification(target, text, sender, notifId) {
         } catch (e) {}
     }
 
+    if (window.MsbDesktop && typeof window.MsbDesktop.notify === 'function') {
+        try {
+            window.MsbDesktop.notify(title, body, String(notifId || dedupKey));
+            return;
+        } catch (e) {}
+    }
+
     if ('serviceWorker' in navigator) {
+
         createCleanBigAvatarIcon(callStr, meta.id, function(bigAvatarDataUrl) {
             navigator.serviceWorker.ready.then(function(reg) {
                 reg.showNotification(title, {
@@ -3986,6 +3994,9 @@ window.handleMsbAudioCallWS = async function(msg) {
         msbCall.speaker = true;
         syncMsbCallControls();
         showMsbCallModal(msg.from, '📲 Входящий аудиозвонок...', true);
+        if (window.MsbDesktop && typeof window.MsbDesktop.notify === 'function') {
+            window.MsbDesktop.notify('📞 ВХОДЯЩИЙ ЗВОНОК', 'Звонит: ' + msg.from + ' (нажмите, чтобы ответить)', 'call-' + (msg.callId || Date.now()));
+        }
         var isHiddenApk = Boolean(window.MsbNative) && document.visibilityState !== 'visible';
         if (!isHiddenApk) {
             startMsbRing(true);
