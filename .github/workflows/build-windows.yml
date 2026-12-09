@@ -30,7 +30,7 @@ jobs:
               f.write(html)
           '
 
-      - name: Создание electron-preload.js и electron-main.js с уведомлениями Windows
+      - name: Создание electron-preload.js и electron-main.js с треем, автозапуском и уведомлениями
         run: |
           @'
           const { contextBridge, ipcRenderer } = require('electron');
@@ -47,14 +47,69 @@ jobs:
           '@ | Set-Content -Path "electron-preload.js" -Encoding UTF8
 
           @'
-          const { app, BrowserWindow, session, ipcMain, Notification } = require('electron');
+          const { app, BrowserWindow, session, ipcMain, Notification, Tray, Menu, nativeImage } = require('electron');
           const path = require('path');
           const fs = require('fs');
 
           app.setAppUserModelId('com.msb55115.desktop');
 
+          // Защита от запуска двух копий программы одновременно
+          const gotLock = app.requestSingleInstanceLock();
+          if (!gotLock) {
+            app.quit();
+            process.exit(0);
+          }
+
           let mainWin = null;
+          let tray = null;
           let appIconPath = undefined;
+          let isQuitting = false;
+
+          function showMainWindow() {
+            if (!mainWin) return;
+            if (mainWin.isMinimized()) mainWin.restore();
+            mainWin.show();
+            mainWin.focus();
+          }
+
+          function createTray() {
+            let trayIcon = nativeImage.createEmpty();
+            if (appIconPath && fs.existsSync(appIconPath)) {
+              trayIcon = nativeImage.createFromPath(appIconPath).resize({ width: 16, height: 16 });
+            }
+            tray = new Tray(trayIcon);
+            tray.setToolTip('МСБ-55115 — Связь активна');
+
+            const contextMenu = Menu.buildFromTemplate([
+              {
+                label: '📂 Открыть МСБ-55115',
+                click: () => showMainWindow()
+              },
+              {
+                type: 'checkbox',
+                label: '🚀 Запускать вместе с Windows',
+                checked: app.getLoginItemSettings().openAtLogin,
+                click: (menuItem) => {
+                  app.setLoginItemSettings({
+                    openAtLogin: menuItem.checked,
+                    args: ['--hidden']
+                  });
+                }
+              },
+              { type: 'separator' },
+              {
+                label: '❌ Выйти полностью',
+                click: () => {
+                  isQuitting = true;
+                  app.quit();
+                }
+              }
+            ]);
+
+            tray.setContextMenu(contextMenu);
+            tray.on('click', () => showMainWindow());
+            tray.on('double-click', () => showMainWindow());
+          }
 
           function createWindow() {
             const iconCandidates = ['logo.png', 'logo.jpg', 'logo.jpeg'];
@@ -62,11 +117,14 @@ jobs:
               .map(f => path.join(__dirname, f))
               .find(p => fs.existsSync(p));
 
+            const startHidden = process.argv.includes('--hidden');
+
             mainWin = new BrowserWindow({
               width: 1280,
               height: 820,
               minWidth: 900,
               minHeight: 600,
+              show: !startHidden,
               title: 'МСБ-55115',
               backgroundColor: '#0f172a',
               autoHideMenuBar: true,
@@ -83,8 +141,20 @@ jobs:
               callback(true);
             });
 
+            // При нажатии на крестик X прячем окно в трей вместо полного закрытия
+            mainWin.on('close', (event) => {
+              if (!isQuitting) {
+                event.preventDefault();
+                mainWin.hide();
+              }
+            });
+
             mainWin.loadFile(path.join(__dirname, 'index.html'));
           }
+
+          app.on('second-instance', () => {
+            showMainWindow();
+          });
 
           ipcMain.on('msb-win-notify', (event, payload) => {
             if (!payload || !Notification.isSupported()) return;
@@ -94,31 +164,29 @@ jobs:
               icon: appIconPath || undefined,
               silent: false
             });
-            n.on('click', () => {
-              if (mainWin) {
-                if (mainWin.isMinimized()) mainWin.restore();
-                mainWin.show();
-                mainWin.focus();
-              }
-            });
+            n.on('click', () => showMainWindow());
             n.show();
             if (mainWin && !mainWin.isFocused()) {
               mainWin.flashFrame(true);
             }
           });
 
-          ipcMain.on('msb-win-focus', () => {
-            if (mainWin) {
-              if (mainWin.isMinimized()) mainWin.restore();
-              mainWin.show();
-              mainWin.focus();
+          ipcMain.on('msb-win-focus', () => showMainWindow());
+
+          app.whenReady().then(() => {
+            // Включаем автозапуск в фоне при входе в Windows по умолчанию
+            if (app.isPackaged) {
+              app.setLoginItemSettings({
+                openAtLogin: true,
+                args: ['--hidden']
+              });
             }
+            createWindow();
+            createTray();
           });
 
-          app.whenReady().then(createWindow);
-
-          app.on('window-all-closed', () => {
-            if (process.platform !== 'darwin') app.quit();
+          app.on('before-quit', () => {
+            isQuitting = true;
           });
           '@ | Set-Content -Path "electron-main.js" -Encoding UTF8
 
@@ -129,7 +197,7 @@ jobs:
 
           pkg = {
               "name": "msb-55115-desktop",
-              "version": "1.0.3",
+              "version": "1.0.4",
               "description": "МСБ-55115 Desktop Client",
               "main": "electron-main.js",
               "build": {
