@@ -1453,69 +1453,21 @@ function flushOutboxQueue() {
                     quoteSender: item.quoteSender || null,
                     forwardedFrom: item.forwardedFrom || null
                 }));
+                item._wsFallbackTimer = setTimeout(function() {
+                    if (msbOutboxQueue.some(function(x) { return x && x.lid === item.lid; })) {
+                        sendTextHttpOnly(item, textTimeoutMs);
+                    }
+                }, 1500);
+                return;
             } catch (e) {}
         } else if (typeof connectWS === 'function') {
             connectWS(true);
         }
-
-        var isShortText = (payloadObj.type === 'text') &&
-            !payloadObj.forwardedFrom &&
-            (payloadObj.text.length > 0 && payloadObj.text.length <= 500);
-
-        var controller = new AbortController();
-        var timer = setTimeout(function() { controller.abort(); }, textTimeoutMs);
-        var reqPromise;
-        if (isShortText) {
-            var qs = '/api/fast-txt?c=' + encodeURIComponent(item.lid) +
-                '&s=' + encodeURIComponent(item.sender) +
-                '&r=' + encodeURIComponent(item.room) +
-                '&t=' + encodeURIComponent(item.text) +
-                (item.quoteId ? ('&qid=' + encodeURIComponent(item.quoteId) +
-                                 '&qt=' + encodeURIComponent(item.quoteText || '') +
-                                 '&qs=' + encodeURIComponent(item.quoteSender || '')) : '');
-            reqPromise = fetch(qs, {
-                method: 'GET',
-                cache: 'no-store',
-                signal: controller.signal
-            });
-        } else {
-            reqPromise = fetch('/api/send', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payloadObj),
-                signal: controller.signal
-            });
-        }
-
-        reqPromise
-        .then(function(res) {
-            clearTimeout(timer);
-            if (!res.ok) throw new Error('HTTP');
-            return res.json().catch(function() { return { ok: true }; });
-        })
-        .then(function(respData) {
-            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
-            removePendingBackupRecord(item.lid);
-            saveTextOutboxToStorage();
-            removeOutboxItemFromIDB(item.lid);
-            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
-            if (tempEl) tempEl.remove();
-            renderedMsgIds.delete(item.lid);
-            if (respData && respData.msg && typeof window.handleIncomingChatWS === 'function') {
-                window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: respData.msg });
-            }
-            clearNetworkErrorBanner();
-        })
-        .catch(function() {
-            clearTimeout(timer);
-            item._inFlight = 0;
-            updatePendingBubbleProgress(item.lid, 10);
-            if (typeof connectWS === 'function') connectWS(true);
-            setTimeout(function() { flushOutboxQueue(); }, 3000);
-        });
+        sendTextHttpOnly(item, textTimeoutMs);
     });
 
     if (msbIsFlushing) return;
+
     var mediaItem = msbOutboxQueue.find(function(it) { return it && it.blob; });
     if (!mediaItem) return;
 
@@ -1598,11 +1550,78 @@ function flushOutboxQueue() {
             if (msbOutboxQueue.some(function(x) { return x && x.blob; })) {
                 setTimeout(flushOutboxQueue, 100);
             }
-        } catch (err) {
+         } catch (err) {
             msbIsFlushing = false;
             updatePendingBubbleProgress(item.lid, 0);
         }
     })(mediaItem);
+}
+
+function completeOutboxDelivery(lid, room, serverMsg) {
+    var existing = msbOutboxQueue.find(function(x) { return x && x.lid === lid; });
+    if (existing && existing._wsFallbackTimer) {
+        clearTimeout(existing._wsFallbackTimer);
+    }
+    msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== lid; });
+    removePendingBackupRecord(lid);
+    saveTextOutboxToStorage();
+    removeOutboxItemFromIDB(lid);
+    var tempEl = document.querySelector('.msb-pending-row[data-lid="' + lid + '"]');
+    if (tempEl) tempEl.remove();
+    renderedMsgIds.delete(lid);
+    if (serverMsg && typeof window.handleIncomingChatWS === 'function') {
+        window.handleIncomingChatWS({ type: 'chat_new_msg', room: room, msg: serverMsg });
+    }
+}
+
+function sendTextHttpOnly(item, textTimeoutMs) {
+    var payloadObj = {
+        clientMsgId: item.lid,
+        sender: item.sender,
+        room: item.room,
+        type: item.type || 'text',
+        text: item.text || '',
+        quoteId: item.quoteId || null,
+        quoteText: item.quoteText || null,
+        quoteSender: item.quoteSender || null,
+        forwardedFrom: item.forwardedFrom || null
+    };
+    var isShortText = (payloadObj.type === 'text') && !payloadObj.forwardedFrom &&
+        (payloadObj.text.length > 0 && payloadObj.text.length <= 500);
+    var controller = new AbortController();
+    var timer = setTimeout(function() { controller.abort(); }, textTimeoutMs);
+    var reqPromise = isShortText
+        ? fetch('/api/fast-txt?c=' + encodeURIComponent(item.lid) +
+            '&s=' + encodeURIComponent(item.sender) +
+            '&r=' + encodeURIComponent(item.room) +
+            '&t=' + encodeURIComponent(item.text) +
+            (item.quoteId ? ('&qid=' + encodeURIComponent(item.quoteId) +
+                             '&qt=' + encodeURIComponent(item.quoteText || '') +
+                             '&qs=' + encodeURIComponent(item.quoteSender || '')) : ''),
+            { method: 'GET', cache: 'no-store', signal: controller.signal })
+        : fetch('/api/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payloadObj),
+            signal: controller.signal
+        });
+
+    reqPromise
+        .then(function(res) {
+            clearTimeout(timer);
+            if (!res.ok) throw new Error('HTTP');
+            return res.json().catch(function() { return { ok: true }; });
+        })
+        .then(function(respData) {
+            completeOutboxDelivery(item.lid, item.room, respData && respData.msg);
+            clearNetworkErrorBanner();
+        })
+        .catch(function() {
+            clearTimeout(timer);
+            item._inFlight = 0;
+            if (typeof connectWS === 'function') connectWS(true);
+            setTimeout(function() { flushOutboxQueue(); }, 2500);
+        });
 }
 
 function flushRetryQueue() {
@@ -4235,10 +4254,14 @@ function fetchMessages() {
         } catch (e) {}
     }
 
-    if (isFetchingMessages) return;
-
+    if (isFetchingMessages && (Date.now() - (window._msbFetchStartedAt || 0) < 5000)) return;
+    if (msgFetchAbortCtrl) {
+        try { msgFetchAbortCtrl.abort(); } catch (e) {}
+    }
     isFetchingMessages = true;
+    window._msbFetchStartedAt = Date.now();
     msgFetchAbortCtrl = new AbortController();
+
     fetch('/api/messages?room=' + encodeURIComponent(requestedRoom) + '&user=' + encodeURIComponent(chatUser) + '&t=' + Date.now(), {
         signal: msgFetchAbortCtrl.signal
     })

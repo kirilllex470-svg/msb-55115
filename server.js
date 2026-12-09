@@ -263,17 +263,50 @@ function atomicWriteFileSync(filePath, contentStr) {
 }
 
 const writeTimers = {};
+const writeInProgress = {};
+const writePending = {};
+
+function flushFileAsync(filePath, data) {
+    if (writeInProgress[filePath]) {
+        writePending[filePath] = data;
+        return;
+    }
+    writeInProgress[filePath] = true;
+    const tmpFile = filePath + '.tmp_' + process.pid + '_' + Date.now();
+    const contentStr = JSON.stringify(data);
+    fs.writeFile(tmpFile, contentStr, 'utf-8', function(err) {
+        if (!err) {
+            fs.rename(tmpFile, filePath, function() {
+                writeInProgress[filePath] = false;
+                if (writePending[filePath]) {
+                    const nextData = writePending[filePath];
+                    delete writePending[filePath];
+                    flushFileAsync(filePath, nextData);
+                }
+            });
+        } else {
+            try { fs.unlink(tmpFile, function() {}); } catch (e) {}
+            writeInProgress[filePath] = false;
+        }
+    });
+}
+
 function writeJSON(filePath, data, immediate) {
     if (immediate) {
-        atomicWriteFileSync(filePath, JSON.stringify(data));
+        if (writeTimers[filePath]) {
+            clearTimeout(writeTimers[filePath]);
+            delete writeTimers[filePath];
+        }
+        flushFileAsync(filePath, data);
         return;
     }
     if (writeTimers[filePath]) return;
     writeTimers[filePath] = setTimeout(function() {
         delete writeTimers[filePath];
-        atomicWriteFileSync(filePath, JSON.stringify(data));
-    }, 1500);
+        flushFileAsync(filePath, data);
+    }, 500);
 }
+
 function sendJsonCompressed(req, res, statusCode, payloadObj, cacheHeader) {
     const jsonStr = JSON.stringify(payloadObj);
     const headers = {
@@ -2430,8 +2463,7 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
     };
     roomsDB[room].push(newMsgObj);
     if (roomsDB[room].length > 150) roomsDB[room].shift();
-    writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
-
+    writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
     broadcastWS({ type: 'chat_new_msg', room: room, msg: newMsgObj });
     notifyJournalFromMessenger(room, sender, finalContent, type, timeStr);
     if (res) {

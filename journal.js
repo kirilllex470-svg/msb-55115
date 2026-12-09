@@ -1121,6 +1121,11 @@ function handleWsIncomingEvent(event) {
         return;
     }
 
+    if (msg.type === 'chat_ack' && msg.clientMsgId && typeof completeOutboxDelivery === 'function') {
+        completeOutboxDelivery(msg.clientMsgId, msg.room, null);
+        return;
+    }
+
     if ((msg.type === 'room_history' || msg.type === 'chat_new_msg' || msg.type === 'chat_msg_deleted' || msg.type === 'chat_msg_edited' || msg.type === 'chat_room_read' || msg.type === 'chat_room_cleared' || msg.type === 'avatar_updated') && typeof window.handleIncomingChatWS === 'function') {
         window.handleIncomingChatWS(msg);
         return;
