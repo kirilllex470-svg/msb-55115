@@ -7315,14 +7315,26 @@ window.toggleMsbStreamFullscreen = function () {
 };
 
 var STREAM_TIERS = [
-  { maxBitrate: 650000, scaleDown: 1.0,  maxFps: 20, label: 'HD Оптимум' },
-  { maxBitrate: 420000, scaleDown: 1.25, maxFps: 16, label: 'Стандарт 16fps' },
-  { maxBitrate: 250000, scaleDown: 1.5,  maxFps: 12, label: 'Эконом 12fps' },
-  { maxBitrate: 130000, scaleDown: 2.0,  maxFps: 10, label: 'Слабая сеть 10fps' }
+  { maxBitrate: 3200000, minBitrate: 1200000, scaleDown: 1.0,  maxFps: 30, deg: 'maintain-framerate', label: 'Ultra HD 30fps' },
+  { maxBitrate: 2000000, minBitrate: 800000,  scaleDown: 1.0,  maxFps: 25, deg: 'maintain-framerate', label: 'Full HD 25fps' },
+  { maxBitrate: 1100000, minBitrate: 450000,  scaleDown: 1.25, maxFps: 20, deg: 'balanced',           label: 'HD Оптимум 20fps' },
+  { maxBitrate: 550000,  minBitrate: 220000,  scaleDown: 1.5,  maxFps: 15, deg: 'balanced',           label: 'Стандарт 15fps' },
+  { maxBitrate: 220000,  minBitrate: 90000,   scaleDown: 2.0,  maxFps: 10, deg: 'maintain-framerate', label: 'Слабая сеть 10fps' }
 ];
 
+function getInitialStreamTierIndex() {
+  var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (!conn) return 1;
+  var eff = String(conn.effectiveType || '').toLowerCase();
+  var dl = Number(conn.downlink || 10);
+  if (eff === 'slow-2g' || eff === '2g' || (dl > 0 && dl <= 0.35)) return 4;
+  if (eff === '3g' || (dl > 0 && dl <= 1.5)) return 3;
+  if (dl >= 5) return 0;
+  return 1;
+}
+
 function applyAdaptiveTier(pc, tierIdx) {
-  var p = STREAM_TIERS[tierIdx] || STREAM_TIERS[0];
+  var p = STREAM_TIERS[tierIdx] || STREAM_TIERS[1];
   try {
     pc.getSenders().forEach(function (sender) {
       if (sender.track && sender.track.kind === 'video') {
@@ -7330,9 +7342,12 @@ function applyAdaptiveTier(pc, tierIdx) {
         var params = sender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
         params.encodings[0].maxBitrate = p.maxBitrate;
+        if (p.minBitrate) params.encodings[0].minBitrate = p.minBitrate;
         params.encodings[0].maxFramerate = p.maxFps;
         params.encodings[0].scaleResolutionDownBy = p.scaleDown;
-        params.degradationPreference = 'maintain-resolution';
+        params.encodings[0].networkPriority = 'high';
+        params.encodings[0].priority = 'high';
+        params.degradationPreference = p.deg || 'balanced';
         sender.setParameters(params).catch(function () {});
       }
     });
@@ -7343,7 +7358,7 @@ function startPeerStatsLoop(vKey) {
   var entry = msbStreamHub.peers[vKey];
   if (!entry || !entry.pc) return;
   if (entry.statsTimer) clearInterval(entry.statsTimer);
-  entry.tier = 1;
+  if (typeof entry.tier !== 'number') entry.tier = getInitialStreamTierIndex();
   entry.goodStreak = 0;
   entry.prevSent = 0;
   entry.prevLost = 0;
@@ -7376,15 +7391,20 @@ function startPeerStatsLoop(vKey) {
 
       var lossRate = (dSent + dLost) > 0 ? (dLost / (dSent + dLost)) : 0;
       var curMax = STREAM_TIERS[entry.tier].maxBitrate;
-      var badNet = (lossRate > 0.04) || (rtt > 0.35) || (availOut > 0 && availOut < curMax * 0.72);
+      var severeDrop = (lossRate > 0.08) || (rtt > 0.55);
+      var badNet = (lossRate > 0.03) || (rtt > 0.28) || (availOut > 0 && availOut < curMax * 0.68);
 
-      if (badNet && entry.tier < STREAM_TIERS.length - 1) {
+      if (severeDrop && entry.tier < STREAM_TIERS.length - 1) {
+        entry.tier = Math.min(STREAM_TIERS.length - 1, entry.tier + 2);
+        entry.goodStreak = 0;
+        applyAdaptiveTier(pc, entry.tier);
+      } else if (badNet && entry.tier < STREAM_TIERS.length - 1) {
         entry.tier++;
         entry.goodStreak = 0;
         applyAdaptiveTier(pc, entry.tier);
       } else if (!badNet && entry.tier > 0) {
         entry.goodStreak++;
-        if (entry.goodStreak >= 4) {
+        if (entry.goodStreak >= 3) {
           entry.tier--;
           entry.goodStreak = 0;
           applyAdaptiveTier(pc, entry.tier);
@@ -7400,7 +7420,7 @@ function startPeerStatsLoop(vKey) {
         stBar.textContent = '🟢 WebRTC эфир (' + lbl + ') • Зрителей: ' + cnt;
       }
     } catch (e) {}
-  }, 2000);
+  }, 1500);
 }
 
 function closeAllStreamRtcPeers() {
@@ -7418,6 +7438,7 @@ function closeAllStreamRtcPeers() {
   msbStreamHub._lastOfferTs = 0;
   msbStreamHub.viewerIceQueue = [];
 }
+
 async function createBroadcasterOfferForViewer(viewerName) {
   if (msbStreamHub.nativeCaptureActive) return;
   if (!msbStreamHub.isBroadcaster || !msbStreamHub.localScreenStream || !msbStreamHub.currentRoom) return;
@@ -7430,10 +7451,12 @@ async function createBroadcasterOfferForViewer(viewerName) {
     try { if (msbStreamHub.peers[vKey].pc) msbStreamHub.peers[vKey].pc.close(); } catch (e) {}
   }
 
+  var initTier = getInitialStreamTierIndex();
   var pc = new RTCPeerConnection(MSB_SROOM_RTC_CFG);
-  msbStreamHub.peers[vKey] = { pc: pc, iceQueue: [], tier: 1, statsTimer: null };
+  msbStreamHub.peers[vKey] = { pc: pc, iceQueue: [], tier: initTier, statsTimer: null };
 
   msbStreamHub.localScreenStream.getTracks().forEach(function (track) {
+    if (track.kind === 'video' && 'contentHint' in track) track.contentHint = 'detail';
     pc.addTrack(track, msbStreamHub.localScreenStream);
   });
 
@@ -7451,7 +7474,7 @@ async function createBroadcasterOfferForViewer(viewerName) {
 
   pc.oniceconnectionstatechange = function () {
     if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-      applyAdaptiveTier(pc, 1);
+      applyAdaptiveTier(pc, initTier);
       startPeerStatsLoop(vKey);
     } else if (pc.iceConnectionState === 'failed') {
       try { pc.restartIce(); } catch (e) {}
@@ -7464,7 +7487,7 @@ async function createBroadcasterOfferForViewer(viewerName) {
       offerToReceiveAudio: false
     });
     await pc.setLocalDescription(offer);
-    applyAdaptiveTier(pc, 1);
+    applyAdaptiveTier(pc, initTier);
     sendMsbStreamWS({
       type: 'sroom_webrtc_sig',
       roomId: msbStreamHub.currentRoom.id,
@@ -7482,7 +7505,7 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
   var nowTs = Date.now();
   var oldPc = msbStreamHub.viewerPc;
 
-  if (oldPc && msbStreamHub._lastOfferTs && (nowTs - msbStreamHub._lastOfferTs) < 5000) {
+  if (oldPc && msbStreamHub._lastOfferTs && (nowTs - msbStreamHub._lastOfferTs) < 4000) {
     if (oldPc.iceConnectionState === 'connected' || oldPc.iceConnectionState === 'completed') {
       return;
     }
@@ -7504,10 +7527,17 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     if (!sb) return;
     var st = pc.iceConnectionState;
     if (st === 'checking') sb.textContent = '🔄 Пробиваем канал (TURN 130.49.211.32)...';
-    else if (st === 'connected' || st === 'completed') sb.textContent = '🟢 Канал WebRTC есть, ждём видеокадры...';
-    else if (st === 'disconnected') sb.textContent = '⏳ Обрыв связи, ждём...';
-    else if (st === 'failed') {
-      sb.textContent = '⚠️ Ошибка ICE (failed), переподключение...';
+    else if (st === 'connected' || st === 'completed') sb.textContent = '🟢 Канал WebRTC установлен, запуск HD видео...';
+    else if (st === 'disconnected') {
+      sb.textContent = '⏳ Перестроение канала под сеть...';
+      setTimeout(function () {
+        if (msbStreamHub.viewerPc === pc && pc.iceConnectionState === 'disconnected' && msbStreamHub.currentRoom) {
+          msbStreamHub._lastOfferTs = 0;
+          sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
+        }
+      }, 3500);
+    } else if (st === 'failed') {
+      sb.textContent = '⚠️ Восстановление эфира...';
       msbStreamHub._lastOfferTs = 0;
       sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
     }
@@ -7767,7 +7797,7 @@ window.toggleStreamRoomScreenShare = async function () {
   }
   try {
     var stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { cursor: 'always', width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 24, max: 30 } },
+      video: { cursor: 'always', width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 30, max: 30 } },
       audio: true
     });
     activateLocalBroadcastStream(stream, me);
