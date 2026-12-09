@@ -146,7 +146,7 @@ jobs:
             sed -i 's/dependencies {/dependencies {\n        classpath "com.google.gms:google-services:4.4.2"/' android/build.gradle
           fi
           if ! grep -q "abiFilters" android/app/build.gradle; then
-            sed -i 's/defaultConfig {/defaultConfig {\n        ndk { abiFilters "arm64-v8a", "armeabi-v7a" }/' android/app/build.gradle
+            sed -i 's/defaultConfig {/defaultConfig {\n        minSdkVersion 24\n        targetSdkVersion 34\n        multiDexEnabled true\n        ndk { abiFilters "arm64-v8a", "armeabi-v7a" }/' android/app/build.gradle
           fi
           if ! grep -q "firebase-messaging" android/app/build.gradle; then
 
@@ -998,16 +998,15 @@ jobs:
                   WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                   DisplayMetrics dm = new DisplayMetrics();
                   wm.getDefaultDisplay().getRealMetrics(dm);
-                  int rawW = Math.min(720, dm.widthPixels);
-                  int rawH = Math.min(1280, dm.heightPixels);
-                  int capW = Math.max(320, (rawW / 16) * 16);
-                  int capH = Math.max(480, (rawH / 16) * 16);
+                  int rawW = Math.min(1080, dm.widthPixels);
+                  int rawH = Math.min(1920, dm.heightPixels);
+                  int capW = Math.max(480, (rawW / 16) * 16);
+                  int capH = Math.max(640, (rawH / 16) * 16);
 
                   surfaceHelper = SurfaceTextureHelper.create("MsbWebRtcCap", eglBase.getEglBaseContext());
                   videoSource = factory.createVideoSource(true);
                   screenCapturer.initialize(surfaceHelper, getApplicationContext(), videoSource.getCapturerObserver());
-                  screenCapturer.startCapture(capW, capH, 20);
-
+                  screenCapturer.startCapture(capW, capH, 30);
                   localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
                   localVideoTrack.setEnabled(true);
 
@@ -1148,11 +1147,12 @@ jobs:
                   if (localVideoTrack != null) {
                       RtpSender vSender = pc.addTrack(localVideoTrack, ids);
                       RtpParameters params = vSender.getParameters();
-                      if (!params.encodings.isEmpty()) {
+                       if (!params.encodings.isEmpty()) {
                           RtpParameters.Encoding enc = params.encodings.get(0);
-                          enc.minBitrateBps = 180_000;
-                          enc.maxBitrateBps = 1_380_000;
-                          enc.maxFramerate = 24;
+                          enc.minBitrateBps = 350_000;
+                          enc.maxBitrateBps = 3_200_000;
+                          enc.maxFramerate = 30;
+                          params.degradationPreference = RtpParameters.DegradationPreference.BALANCED;
                           vSender.setParameters(params);
                       }
                   }
@@ -1429,34 +1429,39 @@ jobs:
 
 
                       WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+                      final int[] prevImeBottom = {0};
                       ViewCompat.setOnApplyWindowInsetsListener(getWindow().getDecorView(), (v, windowInsets) -> {
                           Insets sysBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
                           Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
                           int bottomPad = Math.max(sysBars.bottom, ime.bottom);
                           if (v.getPaddingBottom() != bottomPad || v.getPaddingTop() != sysBars.top) {
                               v.setPadding(sysBars.left, sysBars.top, sysBars.right, bottomPad);
-                              if (ime.bottom > 0) {
-                                  wv.post(() -> wv.evaluateJavascript(
-                                      "var m=document.getElementById('messages');if(m)m.scrollTop=m.scrollHeight;", null
-                                  ));
-                              }
                           }
+                          if (ime.bottom > 0 && prevImeBottom[0] == 0) {
+                              wv.postDelayed(() -> wv.evaluateJavascript(
+                                  "var m=document.getElementById('messages');if(m)m.scrollTop=m.scrollHeight;", null
+                              ), 120);
+                          }
+                          prevImeBottom[0] = ime.bottom;
                           return WindowInsetsCompat.CONSUMED;
                       });
-
-
 
                       WebSettings ws = wv.getSettings();
                       ws.setJavaScriptEnabled(true);
                       ws.setDomStorageEnabled(true);
                       ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                       ws.setMediaPlaybackRequiresUserGesture(false);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                      }
                       wv.setWebChromeClient(new com.getcapacitor.BridgeWebChromeClient(getBridge()) {
                           @Override
                           public void onPermissionRequest(final android.webkit.PermissionRequest request) {
                               runOnUiThread(() -> {
                                   try {
-                                      if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                      boolean hasMic = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+                                      boolean hasCam = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+                                      if (!hasMic || !hasCam) {
                                           pendingWebRtcPerm = request;
                                           ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 102);
                                       } else {
