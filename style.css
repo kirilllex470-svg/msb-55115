@@ -3426,7 +3426,7 @@ html body.theme-ocean #messenger-modal #messages,
 html body.theme-sunset #messages,
 html body.theme-sunset #messenger-modal #messages {
     background-size: 240px 160px, 100% 100% !important;
-    animation: msbLightWatermarkFloat 14s linear infinite !important;
+    animation: none !important;
 }
 
 #messenger-modal #messages.is-scrolling {

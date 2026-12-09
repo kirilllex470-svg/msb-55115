@@ -4017,14 +4017,9 @@ function createMsbPeer(partnerName) {
                 msbCall._gainNode.gain.value = msbCall.speaker ? 2.4 : 1.15;
             } else {
                 var srcNode = audioCtx.createMediaStreamSource(remStream);
-                var compNode = audioCtx.createDynamicsCompressor();
-                compNode.threshold.value = -18;
-                compNode.knee.value = 12;
-                compNode.ratio.value = 4;
                 var gainNode = audioCtx.createGain();
-                gainNode.gain.value = msbCall.speaker ? 2.4 : 1.15;
-                srcNode.connect(compNode);
-                compNode.connect(gainNode);
+                gainNode.gain.value = msbCall.speaker ? 2.2 : 1.15;
+                srcNode.connect(gainNode);
                 gainNode.connect(audioCtx.destination);
                 msbCall._gainNode = gainNode;
                 a.muted = true; // звук идёт через усиленный канал AudioContext без дублирования

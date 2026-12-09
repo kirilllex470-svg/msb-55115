@@ -7316,11 +7316,11 @@ window.toggleMsbStreamFullscreen = function () {
 };
 
 var STREAM_TIERS = [
-  { maxBitrate: 3200000, minBitrate: 1200000, scaleDown: 1.0,  maxFps: 30, deg: 'maintain-framerate', label: 'Ultra HD 30fps' },
-  { maxBitrate: 2000000, minBitrate: 800000,  scaleDown: 1.0,  maxFps: 25, deg: 'maintain-framerate', label: 'Full HD 25fps' },
-  { maxBitrate: 1100000, minBitrate: 450000,  scaleDown: 1.25, maxFps: 20, deg: 'balanced',           label: 'HD Оптимум 20fps' },
-  { maxBitrate: 550000,  minBitrate: 220000,  scaleDown: 1.5,  maxFps: 15, deg: 'balanced',           label: 'Стандарт 15fps' },
-  { maxBitrate: 220000,  minBitrate: 90000,   scaleDown: 2.0,  maxFps: 10, deg: 'maintain-framerate', label: 'Слабая сеть 10fps' }
+  { maxBitrate: 1850000, minBitrate: 700000, scaleDown: 1.0,  maxFps: 24, deg: 'maintain-framerate', label: 'HD Плавный 24fps' },
+  { maxBitrate: 1200000, minBitrate: 450000, scaleDown: 1.0,  maxFps: 24, deg: 'maintain-framerate', label: 'HD Стандарт 24fps' },
+  { maxBitrate: 750000,  minBitrate: 300000, scaleDown: 1.25, maxFps: 20, deg: 'maintain-framerate', label: 'Оптимум 20fps' },
+  { maxBitrate: 420000,  minBitrate: 180000, scaleDown: 1.5,  maxFps: 15, deg: 'maintain-framerate', label: 'Эконом 15fps' },
+  { maxBitrate: 180000,  minBitrate: 80000,  scaleDown: 2.0,  maxFps: 12, deg: 'maintain-framerate', label: 'Слабая сеть 12fps' }
 ];
 
 function getInitialStreamTierIndex() {
@@ -7330,9 +7330,9 @@ function getInitialStreamTierIndex() {
   var dl = Number(conn.downlink || 10);
   if (eff === 'slow-2g' || eff === '2g' || (dl > 0 && dl <= 0.35)) return 4;
   if (eff === '3g' || (dl > 0 && dl <= 1.5)) return 3;
-  if (dl >= 5) return 0;
   return 1;
 }
+
 
 function applyAdaptiveTier(pc, tierIdx) {
   var p = STREAM_TIERS[tierIdx] || STREAM_TIERS[1];
