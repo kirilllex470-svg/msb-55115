@@ -1,0 +1,99 @@
+name: Сборка Windows EXE (МСБ-55115)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'electron-main.js'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Скачивание кода проекта
+        uses: actions/checkout@v4
+
+      - name: Установка Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Подготовка иконки и конфигурации Electron
+        run: |
+          python -c "
+          import json, os
+          from PIL import Image, ImageDraw, ImageOps
+
+          os.makedirs('build_win', exist_ok=True)
+          jpg_candidates = ['logo.jpg', 'logo.jpeg', 'logo.JPG', 'logo.png']
+          logo_path = next((f for f in jpg_candidates if os.path.exists(f)), None)
+
+          if logo_path:
+              img = Image.open(logo_path).convert('RGBA')
+              img = ImageOps.fit(img, (256, 256), Image.Resampling.LANCZOS)
+          else:
+              img = Image.new('RGBA', (256, 256), (15, 23, 42, 255))
+              d = ImageDraw.Draw(img)
+              d.ellipse((12, 12, 244, 244), fill=(22, 163, 74, 255))
+
+          img.save('build_win/icon.ico', format='ICO', sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
+          img.save('logo.png', format='PNG')
+
+          pkg = {
+              'name': 'msb-55115-desktop',
+              'version': '1.0.' + os.environ.get('GITHUB_RUN_NUMBER', '1'),
+              'description': 'МСБ-55115 — Десктопный клиент связи и управления',
+              'main': 'electron-main.js',
+              'author': 'MSB-55115',
+              'build': {
+                  'appId': 'ru.msb55115.desktop',
+                  'productName': 'MSB-55115',
+                  'directories': {
+                      'output': 'dist_win'
+                  },
+                  'files': [
+                      'electron-main.js',
+                      'logo.png',
+                      'logo.jpg',
+                      'logo.jpeg'
+                  ],
+                  'win': {
+                      'target': [
+                          {
+                              'target': 'nsis',
+                              'arch': ['x64']
+                          },
+                          {
+                              'target': 'portable',
+                              'arch': ['x64']
+                          }
+                      ],
+                      'icon': 'build_win/icon.ico'
+                  },
+                  'nsis': {
+                      'oneClick': False,
+                      'allowToChangeInstallationDirectory': True,
+                      'createDesktopShortcut': True,
+                      'createStartMenuShortcut': True,
+                      'shortcutName': 'МСБ-55115'
+                  }
+              }
+          }
+          with open('package.json', 'w', encoding='utf-8') as f:
+              json.dump(pkg, f, ensure_ascii=False, indent=2)
+          "
+
+      - name: Установка Electron и Electron Builder
+        run: npm install --save-dev electron@33 electron-builder@25
+
+      - name: Сборка EXE для Windows (установщик и портативная версия)
+        run: npx electron-builder --win
+
+      - name: Выгрузка готовых EXE в Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSB55115-Windows-EXE
+          path: |
+            dist_win/*.exe
