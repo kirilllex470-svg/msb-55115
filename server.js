@@ -1764,36 +1764,52 @@ const server = http.createServer(function(req, res) {
                 else if (ext === '.gif') contentType = 'image/gif';
                 else if (ext === '.pdf') contentType = 'application/pdf';
             }
+            // Отключаем таймаут обрыва для больших файлов на медленной связи
+            if (req.socket) req.socket.setTimeout(0);
+            res.setTimeout(0);
+
+            const safeAsciiName = String(customName || 'file.bin').replace(/[^a-zA-Z0-9._-]/g, '_') || 'file.bin';
+            const dispHeader = isDownload
+                ? ('attachment; filename="' + safeAsciiName + '"; filename*=UTF-8\'\'' + encodeURIComponent(customName))
+                : '';
+
             const range = req.headers.range;
-            if (range && !isDownload) {
+            if (range) {
                 const parts = range.replace(/bytes=/, "").split("-");
                 const start = parseInt(parts.at(0), 10);
                 const end = parts.at(1) ? parseInt(parts.at(1), 10) : stat.size - 1;
-                if (start >= stat.size) {
+                if (isNaN(start) || start >= stat.size || end >= stat.size) {
                     res.writeHead(416, { 'Content-Range': 'bytes */' + stat.size });
                     return res.end();
                 }
-                res.writeHead(206, {
+                const rangeHeaders = {
                     'Content-Range': 'bytes ' + start + '-' + end + '/' + stat.size,
                     'Accept-Ranges': 'bytes',
                     'Content-Length': (end - start) + 1,
                     'Content-Type': contentType,
-                    'Cache-Control': 'public, max-age=604800, immutable'
-                });
-                fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
+                    'Cache-Control': 'public, max-age=604800'
+                };
+                if (dispHeader) rangeHeaders['Content-Disposition'] = dispHeader;
+
+                res.writeHead(206, rangeHeaders);
+                const rStream = fs.createReadStream(filePath, { start: start, end: end, highWaterMark: 64 * 1024 });
+                rStream.on('error', function() { try { res.end(); } catch (e) {} });
+                req.on('close', function() { rStream.destroy(); });
+                rStream.pipe(res);
             } else {
                 const headers = {
                     'Content-Length': stat.size,
                     'Content-Type': contentType,
                     'Accept-Ranges': 'bytes',
-                    'Cache-Control': isDownload ? 'no-store' : 'public, max-age=604800, immutable'
+                    'Cache-Control': 'public, max-age=604800'
                 };
+                if (dispHeader) headers['Content-Disposition'] = dispHeader;
 
-                if (isDownload) {
-                    headers['Content-Disposition'] = "attachment; filename*=UTF-8''" + encodeURIComponent(customName);
-                }
                 res.writeHead(200, headers);
-                fs.createReadStream(filePath).pipe(res);
+                const fStream = fs.createReadStream(filePath, { highWaterMark: 64 * 1024 });
+                fStream.on('error', function() { try { res.end(); } catch (e) {} });
+                req.on('close', function() { fStream.destroy(); });
+                fStream.pipe(res);
             }
         });
         return;
@@ -3588,3 +3604,6 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, '0.0.0.0', function() {
     console.log('🚀 ЕДИНЫЙ СЕРВЕР МСБ-55115 ЗАПУЩЕН НА ПОРТУ ' + PORT + ' | СБОРКА: ' + SERVER_BOOT_TIME);
 });
+server.timeout = 0;
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 70000;
