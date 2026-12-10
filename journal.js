@@ -1321,7 +1321,8 @@ setInterval(function() {
             ws.send(JSON.stringify({
                 type: 'ping',
                 user: currentUser || '',
-                callsign: currentCallsign || ''
+                callsign: currentCallsign || '',
+                hidden: document.visibilityState === 'hidden'
             }));
         } catch (e) {}
     } else if (navigator.onLine !== false) {
@@ -3768,12 +3769,9 @@ function startMsbRing(isIncoming) {
                 .then(function(st) {
                     if (st && st.ok && st.ringing === false) {
                         missCount++;
-                        // Завершаем только если 2 проверки подряд подтвердили сброс и разговор ещё не начался
-// Внутри startMsbRing:
-if (missCount >= 3 && (msbCall.state === 'calling' || msbCall.state === 'incoming') && (!msbCall.pc || (!msbCall.pc.remoteDescription && msbCall.pc.signalingState === 'stable'))) {
-    window.endMsbAudioCall(false, 'ended');
-}
-
+                        if (missCount >= 4 && (msbCall.state === 'calling' || msbCall.state === 'incoming') && !msbCall.answerReceived && (!msbCall.pc || !msbCall.pc.remoteDescription)) {
+                            window.endMsbAudioCall(false, 'ended');
+                        }
                     } else {
                         missCount = 0;
                     }
@@ -4521,6 +4519,7 @@ window.toggleMsbCallSpeaker = function() {
 
 window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     msbCall._startingLock = 0;
+    msbCall.answerReceived = false;
     var me = getMsbCallerName();
     var prevPartner = msbCall.partner;
     stopMsbRing();
@@ -4630,17 +4629,15 @@ window.handleMsbAudioCallWS = async function(msg) {
         if (window.MsbDesktop && typeof window.MsbDesktop.notify === 'function') {
             window.MsbDesktop.notify('📞 ВХОДЯЩИЙ ЗВОНОК', 'Звонит: ' + msg.from + ' (нажмите, чтобы ответить)', 'call-' + (msg.callId || Date.now()));
         }
-        var isHiddenApk = Boolean(window.MsbNative) && document.visibilityState !== 'visible';
-        if (!isHiddenApk) {
+        var isAppVisible = (document.visibilityState === 'visible');
+        if (isAppVisible) {
             startMsbRing(true);
-            // Гасим дублирующий системный звонок FCM, если мы уже видим экран вызова в открытом APK
             if (window.MsbNative && typeof window.MsbNative.stopNativeRingtone === 'function') {
-                setTimeout(function() { if (msbCall.state === 'incoming') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 500);
-                setTimeout(function() { if (msbCall.state === 'incoming') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 1400);
+                setTimeout(function() { if (msbCall.state === 'incoming' && document.visibilityState === 'visible') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 450);
+                setTimeout(function() { if (msbCall.state === 'incoming' && document.visibilityState === 'visible') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 1300);
             }
         }
         return;
-
     }
 
     if (msg.type === 'call_renegotiate' && msbCall.pc && msg.sdp) {
@@ -4658,6 +4655,7 @@ window.handleMsbAudioCallWS = async function(msg) {
     }
 
     if (msg.type === 'call_answer' && msbCall.state === 'calling') {
+        msbCall.answerReceived = true;
         stopMsbRing();
         var stWait = document.getElementById('msb-call-status');
         if (stWait) stWait.textContent = '🔄 Установка канала...';

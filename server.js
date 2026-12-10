@@ -3430,26 +3430,25 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
     }
 
     const rawPacket = JSON.stringify(msg);
-    let deliveredViaLiveVisibleWs = false;
 
     wss.clients.forEach(function(client) {
         if (client.readyState === WebSocket.OPEN && client.userIdentity === targetKey) {
             try {
                 client.send(rawPacket);
-                if (!client.isAway) deliveredViaLiveVisibleWs = true;
             } catch (e) {}
         }
-        if ((msg.type === 'call_answer' || msg.type === 'call_end') && client !== ws && client.readyState === WebSocket.OPEN && (client.userIdentity === fromKey || client.userIdentity === targetKey)) {
+        // Гасим вызов ТОЛЬКО на других вкладках самого отвечающего (fromKey), но НИКОГДА у звонящего (targetKey)!
+        if ((msg.type === 'call_answer' || msg.type === 'call_end') && client !== ws && client.readyState === WebSocket.OPEN && client.userIdentity === fromKey) {
             try {
-                client.send(JSON.stringify({ type: 'call_end', from: fromUser, to: targetKey, callId: msg.callId || '', reason: msg.reason || 'ended' }));
+                client.send(JSON.stringify({ type: 'call_end', from: targetKey, to: fromKey, callId: msg.callId || '', reason: 'answered_elsewhere' }));
             } catch (e) {}
         }
     });
 
     if (msg.type === 'call_offer') {
-        if (!deliveredViaLiveVisibleWs) {
-            sendIncomingCallFcm(fromUser, targetKey, msg.callId || '', Boolean(msg.isVideo));
-        }
+        // Всегда отправляем FCM-пуш для пробуждения телефона и шторки звонка;
+        // если экран приложения открыт, сам клиент сразу погасит дублирующий системный рингтон.
+        sendIncomingCallFcm(fromUser, targetKey, msg.callId || '', Boolean(msg.isVideo));
     } else if (msg.type === 'call_end' || msg.type === 'call_answer') {
         sendCancelCallFcm(fromUser, targetKey);
         sendCancelCallFcm(targetKey, fromUser);
