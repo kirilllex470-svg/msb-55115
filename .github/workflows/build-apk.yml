@@ -130,11 +130,11 @@ jobs:
               print("Successfully replaced onCreateInputConnection in:", p)
 
           import os
-          mirror = "maven { url \"https://googleapis.com\" }\n        "
+          mirror = "google()\n        "
           for fname in ["android/build.gradle", "android/settings.gradle"]:
               if os.path.exists(fname):
                   txt = open(fname, encoding="utf-8").read()
-                  if "mavenCentral()" in txt and "://googleapis.com" not in txt:
+                  if "mavenCentral()" in txt and "google()" not in txt:
                       txt = txt.replace("mavenCentral()", mirror + "mavenCentral()")
                       open(fname, "w", encoding="utf-8").write(txt)
                       print("Добавлено зеркало Maven в:", fname)
@@ -1046,9 +1046,20 @@ jobs:
                       @Override public void onMessage(WebSocket ws, String text) { handleWsMessage(text); }
                       @Override public void onClosed(WebSocket ws, int c, String r) {
                           directWs = null;
-                          if (isRunning) connectSignalingWs();
+                          if (isRunning) {
+                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                  if (isRunning && directWs == null) connectSignalingWs();
+                              }, 2000);
+                          }
                       }
-                      @Override public void onFailure(WebSocket ws, Throwable t, Response r) { directWs = null; }
+                      @Override public void onFailure(WebSocket ws, Throwable t, Response r) {
+                          directWs = null;
+                          if (isRunning) {
+                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                  if (isRunning && directWs == null) connectSignalingWs();
+                              }, 2500);
+                          }
+                      }
                   });
               }
 
@@ -1129,7 +1140,13 @@ jobs:
                               sendJson(directWs, "sroom_webrtc_sig", viewerName, null, cJson);
                           } catch (Exception ignored) {}
                       }
-                      @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {}
+                                            @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
+                          if (s == PeerConnection.IceConnectionState.FAILED && isRunning) {
+                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                  if (isRunning) createOfferForViewer(viewerName);
+                              }, 1500);
+                          }
+                      }
                       @Override public void onSignalingChange(PeerConnection.SignalingState s) {}
                       @Override public void onIceConnectionReceivingChange(boolean b) {}
                       @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s) {}
