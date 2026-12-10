@@ -7071,5 +7071,51 @@ html body.theme-sunset #messenger-modal #messages {
     z-index: 5;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
 }
+/* === КНОПКИ В ЕДИНОМ SVG-СТИЛЕ === */
+.msb-svg-icon-btn {
+    background: transparent !important;
+    border: none !important;
+    padding: 4px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.2s ease, filter 0.2s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.msb-svg-icon-btn:active {
+    transform: scale(0.9);
+}
+
+/* Медленное плавное мигание кнопки паузы во время записи */
+@keyframes msbVoicePauseSlowBlink {
+    0%, 100% {
+        opacity: 1;
+        filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.95));
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.35;
+        filter: drop-shadow(0 0 2px rgba(250, 204, 21, 0.25));
+        transform: scale(0.95);
+    }
+}
+
+.msb-voice-pause-blinking {
+    animation: msbVoicePauseSlowBlink 2.2s ease-in-out infinite;
+}
+
+/* Когда паузу нажали — мигание останавливается */
+.msb-voice-pause-blinking.is-paused,
+.tg-above-pause-btn.msb-pause-blinking.is-paused {
+    animation: none !important;
+    opacity: 1 !important;
+    filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.8)) !important;
+}
+.tg-above-pause-btn.msb-pause-blinking {
+    animation: msbVoicePauseSlowBlink 2.2s ease-in-out infinite !important;
+}
+
 
 

@@ -829,11 +829,11 @@ function ensureCleanMessengerTopbar() {
         '<span class="back-arrow-icon">‹</span><span>‹</span>',
         '</button>',
         '<button type="button" id="msb-top-freq-btn" class="msb-top-freq-btn" style="display:none;" onclick="openFriendRequestsConfirmModal()" title="Входящая заявка в друзья">',
-        '<span class="msb-freq-ico">👤</span>',
+        '<span class="msb-freq-ico"><svg width="20" height="20" viewBox="0 0 32 32" fill="none"><circle cx="13" cy="10" r="4.5" stroke="#4ade80" stroke-width="2.4"/><path d="M5 25 C5 20 8.5 17.5 13 17.5 C17.5 17.5 21 20 21 25" stroke="#4ade80" stroke-width="2.4" stroke-linecap="round"/><line x1="25" y1="11" x2="25" y2="19" stroke="#86efac" stroke-width="2.6" stroke-linecap="round"/><line x1="21" y1="15" x2="29" y2="15" stroke="#86efac" stroke-width="2.6" stroke-linecap="round"/></svg></span>',
         '<span id="msb-top-freq-count" class="msb-freq-badge">1</span>',
         '</button>',
         '<button type="button" id="msb-top-update-btn" class="msb-top-update-btn" style="display:none;" onclick="applyPendingInterfaceUpdate()" title="Обновите интерфейс МСБ-55115">',
-        '<span class="msb-upd-triangle">⚠️</span>',
+        '<span class="msb-upd-triangle"><svg width="21" height="21" viewBox="0 0 32 32" fill="none"><path d="M16 4 L27 23 H9" stroke="#facc15" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 26 H5 L13.5 11" stroke="#fde047" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><polyline points="12,3.5 16.5,4 15,8.5" stroke="#facc15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><polyline points="20,23 23.5,26 20,29" stroke="#fde047" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>',
         '<span id="msb-top-update-count" class="msb-upd-badge">1</span>',
         '</button>',
         '<div id="msb-top-partner-bar" class="msb-top-partner-bar" style="display:none;"></div>',
@@ -2232,7 +2232,7 @@ function setupSidebarSearchAndDotsMenu() {
     var insidePlusBtn = document.createElement('button');
     insidePlusBtn.type = 'button';
     insidePlusBtn.className = 'msb-friend-inside-plus';
-    insidePlusBtn.textContent = '+';
+    insidePlusBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 32 32" fill="none"><circle cx="13" cy="10" r="4.5" stroke="currentColor" stroke-width="2.4"/><path d="M5 25 C5 20 8.5 17.5 13 17.5 C17.5 17.5 21 20 21 25" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><line x1="25" y1="11" x2="25" y2="19" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><line x1="21" y1="15" x2="29" y2="15" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
     insidePlusBtn.title = 'Отправить заявку в друзья';
     insidePlusBtn.onclick = function(e) {
         e.stopPropagation();
@@ -3442,7 +3442,9 @@ function showInlineComposerRecordUI(show) {
                 '<span id="tg-rec-live-dot" class="voice-rec-dot"></span>' +
                 '<span id="voice-rec-clock" class="voice-rec-clock">0:00</span>' +
             '</div>' +
-            '<button type="button" id="tg-rec-center-cancel" class="tg-rec-center-cancel">✖</button>';
+            '<button type="button" id="tg-rec-center-cancel" class="tg-rec-center-cancel" title="Отменить запись">' +
+                '<svg width="20" height="20" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13" stroke="#fecaca" stroke-width="2.3"/><line x1="11.5" y1="11.5" x2="20.5" y2="20.5" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/><line x1="20.5" y1="11.5" x2="11.5" y2="20.5" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/></svg>' +
+            '</button>';
         capsule.insertBefore(inlineRec, sendBtn || null);
 
         document.getElementById('tg-rec-center-cancel').onclick = function(e) {
@@ -3459,7 +3461,9 @@ function showInlineComposerRecordUI(show) {
         pauseDock.id = 'tg-above-send-dock';
         pauseDock.className = 'tg-above-send-dock';
         pauseDock.innerHTML =
-            '<button type="button" id="tg-above-pause-btn" class="tg-above-pause-btn">⏸</button>';
+            '<button type="button" id="tg-above-pause-btn" class="tg-above-pause-btn msb-pause-blinking" title="Пауза записи">' +
+                '<svg width="22" height="22" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13" stroke="#fde047" stroke-width="2.2"/><rect x="12" y="10.5" width="3" height="11" rx="1.5" fill="#ffffff"/><rect x="17" y="10.5" width="3" height="11" rx="1.5" fill="#ffffff"/></svg>' +
+            '</button>';
         inputContainer.appendChild(pauseDock);
 
         document.getElementById('tg-above-pause-btn').onclick = function(e) {
@@ -3512,8 +3516,9 @@ function showInlineComposerRecordUI(show) {
         voiceRecAccMs = 0;
         var pBtn = document.getElementById('tg-above-pause-btn');
         if (pBtn) {
-            pBtn.textContent = '⏸';
+            pBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13" stroke="#fde047" stroke-width="2.2"/><rect x="12" y="10.5" width="3" height="11" rx="1.5" fill="#ffffff"/><rect x="17" y="10.5" width="3" height="11" rx="1.5" fill="#ffffff"/></svg>';
             pBtn.classList.remove('is-paused');
+            pBtn.classList.add('msb-pause-blinking');
         }
         var dot = document.getElementById('tg-rec-live-dot');
         if (dot) dot.classList.remove('paused');
@@ -3555,18 +3560,21 @@ function toggleActiveRecordingPause() {
     var dot = document.getElementById('tg-rec-live-dot');
     tgRecLockedOrPaused = true;
 
+    var svgPauseIcon = '<svg width="22" height="22" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13" stroke="#fde047" stroke-width="2.2"/><rect x="12" y="10.5" width="3" height="11" rx="1.5" fill="#ffffff"/><rect x="17" y="10.5" width="3" height="11" rx="1.5" fill="#ffffff"/></svg>';
+    var svgPlayIcon = '<svg width="22" height="22" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13" stroke="#7dd3fc" stroke-width="2.2"/><polygon points="13,10.5 22,16 13,21.5" fill="#ffffff"/></svg>';
+
     if (audioRecorder && audioRecorder.state !== 'inactive') {
         if (audioRecorder.state === 'recording') {
             try { audioRecorder.pause(); } catch (e) {}
             voiceRecAccMs += (Date.now() - voiceRecStartTs);
             voiceRecPaused = true;
-            if (pBtn) { pBtn.textContent = '▶️'; pBtn.classList.add('is-paused'); }
+            if (pBtn) { pBtn.innerHTML = svgPlayIcon; pBtn.classList.add('is-paused'); }
             if (dot) dot.classList.add('paused');
         } else if (audioRecorder.state === 'paused') {
             try { audioRecorder.resume(); } catch (e) {}
             voiceRecStartTs = Date.now();
             voiceRecPaused = false;
-            if (pBtn) { pBtn.textContent = '⏸'; pBtn.classList.remove('is-paused'); }
+            if (pBtn) { pBtn.innerHTML = svgPauseIcon; pBtn.classList.remove('is-paused'); }
             if (dot) dot.classList.remove('paused');
         }
         syncSendOrMicButton();
@@ -3577,7 +3585,7 @@ function toggleActiveRecordingPause() {
         toggleRoundPausePlay();
         var isVidPaused = roundRecPaused;
         if (pBtn) {
-            pBtn.textContent = isVidPaused ? '▶️' : '⏸';
+            pBtn.innerHTML = isVidPaused ? svgPlayIcon : svgPauseIcon;
             pBtn.classList.toggle('is-paused', isVidPaused);
         }
         if (dot) dot.classList.toggle('paused', isVidPaused);
