@@ -3742,22 +3742,22 @@ function startMsbRing(isIncoming) {
     stopMsbRing();
     var ringStartedAt = Date.now();
     var missCount = 0;
+    var isApkEnv = Boolean(window.MsbNative);
 
     var beep = function() {
-        if (msbCall.state !== 'calling' && msbCall.state !== 'incoming') {
+        if ((msbCall.state !== 'calling' && msbCall.state !== 'incoming') || (Date.now() - ringStartedAt > 46000)) {
             stopMsbRing();
             return;
         }
         if (isIncoming) {
-            playSoundById('nice1', true);
+            if (!isApkEnv) {
+                playSoundById('nice1', true);
+            }
         } else {
-            // Классический чистый телефонный гудок (425 Гц, 1 секунда)
             playToneNotes([
                 { f: 425, t: 0.00, d: 1.0, v: 0.55, type: 'sine' }
             ]);
         }
-
-
 
         // Начинаем проверять статус на сервере только через 5 секунд после старта набора (когда call_offer точно ушёл)
         if (Date.now() - ringStartedAt < 5000) return;
@@ -4629,14 +4629,7 @@ window.handleMsbAudioCallWS = async function(msg) {
         if (window.MsbDesktop && typeof window.MsbDesktop.notify === 'function') {
             window.MsbDesktop.notify('📞 ВХОДЯЩИЙ ЗВОНОК', 'Звонит: ' + msg.from + ' (нажмите, чтобы ответить)', 'call-' + (msg.callId || Date.now()));
         }
-        var isAppVisible = (document.visibilityState === 'visible');
-        if (isAppVisible) {
-            startMsbRing(true);
-            if (window.MsbNative && typeof window.MsbNative.stopNativeRingtone === 'function') {
-                setTimeout(function() { if (msbCall.state === 'incoming' && document.visibilityState === 'visible') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 450);
-                setTimeout(function() { if (msbCall.state === 'incoming' && document.visibilityState === 'visible') try { window.MsbNative.stopNativeRingtone(); } catch (e) {} }, 1300);
-            }
-        }
+        startMsbRing(true);
         return;
     }
 
