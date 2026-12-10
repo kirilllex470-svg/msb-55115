@@ -1640,6 +1640,9 @@ function initApp() {
         currentUser = savedUser;
         currentCallsign = savedCall || savedUser;
         userColor = savedColor || '#fff';
+        if (window.MsbDesktop && typeof window.MsbDesktop.setUser === 'function') {
+            try { window.MsbDesktop.setUser(currentCallsign || currentUser); } catch (e) {}
+        }
         applyUserUI();
     }
     fetchMapsFromServer(false);
@@ -1959,6 +1962,12 @@ function adminUserAction(userKey, action) {
 }
 
 function logoutUser() {
+    if (window.MsbDesktop && typeof window.MsbDesktop.setUser === 'function') {
+        try { window.MsbDesktop.setUser(''); } catch (e) {}
+    }
+    if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify({ type: 'user_logout' })); } catch (e) {}
+    }
     if (typeof closeWorkNewWindow === 'function') closeWorkNewWindow();
     if (typeof closeMessengerWindow === 'function') closeMessengerWindow();
     const tok = localStorage.getItem('msb_fcm_token');

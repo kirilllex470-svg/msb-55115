@@ -3372,6 +3372,12 @@ if (msg.type === 'ping') {
     return;
 }
 
+            if (msg.type === 'user_logout') {
+                ws.userIdentity = null;
+                ws.isAway = true;
+                return;
+            }
+
             if (msg.type === 'user_away') {
                 ws.isAway = true;
                 const rawName = msg.callsign || (msg.user === 'АДМИН' ? 'муравей' : msg.user) || ws.userIdentity;

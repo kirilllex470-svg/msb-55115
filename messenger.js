@@ -1666,6 +1666,9 @@ function syncMessengerAuth() {
     ensureCleanMessengerTopbar();
     chatUser = getActiveChatIdentity();
     if (!chatUser) return;
+    if (window.MsbDesktop && typeof window.MsbDesktop.setUser === 'function') {
+        window.MsbDesktop.setUser(chatUser);
+    }
 
     var nameEl = document.getElementById('msg-my-name');
     var avEl = document.getElementById('my-avatar');
@@ -4625,13 +4628,13 @@ function buildMsbVoicePlayerHTML(audioUrl, msgId) {
         '    </div>',
         '    <div class="msb-voice-meta">',
         '      <span class="msb-voice-timer">' + initialLabel + '</span>',
-        '      <span class="msb-voice-badge">🎙️ Голосовое</span>',
+        '      <button type="button" class="msb-voice-transcribe-btn" onclick="transcribeMsbVoiceCard(event, this)">Текст</button>',
         '    </div>',
+        '    <div class="msb-voice-transcript-box"></div>',
         '  </div>',
         '</div>'
     ).join('');
 }
-
 function stopActiveMsbAudio() {
     if (msbAudioRaf) {
         cancelAnimationFrame(msbAudioRaf);
@@ -8770,6 +8773,116 @@ window.handleMsbHardwareBack = function() {
         }
     }, { passive: true });
 })();
+/* === ПЕРЕВОД ГОЛОСОВОГО СООБЩЕНИЯ В ТЕКСТ === */
+var msbVoiceTranscriptCache = {};
+try {
+    msbVoiceTranscriptCache = JSON.parse(localStorage.getItem('msb_voice_txt_cache_v1') || '{}') || {};
+} catch (e) { msbVoiceTranscriptCache = {}; }
+
+window.transcribeMsbVoiceCard = async function(ev, btnEl) {
+    if (ev) ev.stopPropagation();
+    var card = btnEl && btnEl.closest('.msb-voice-card');
+    if (!card) return;
+    var rawUrl = card.getAttribute('data-audio-url') || '';
+    var textBox = card.querySelector('.msb-voice-transcript-box');
+    if (!rawUrl || !textBox) return;
+
+    // Если текст уже открыт — сворачиваем/разворачиваем по клику
+    if (textBox.getAttribute('data-loaded') === '1') {
+        textBox.style.display = (textBox.style.display === 'none') ? 'block' : 'none';
+        return;
+    }
+
+    if (msbVoiceTranscriptCache[rawUrl]) {
+        textBox.textContent = msbVoiceTranscriptCache[rawUrl];
+        textBox.style.display = 'block';
+        textBox.setAttribute('data-loaded', '1');
+        btnEl.classList.add('done');
+        return;
+    }
+
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳...';
+    textBox.style.display = 'block';
+    textBox.textContent = '⏳ Переводим голос в текст...';
+
+    try {
+        // 1. Сначала пробуем серверную расшифровку (если на сервере подключён Whisper)
+        var apiRes = await fetch('/api/voice/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ audioUrl: rawUrl })
+        }).then(function(r) { return r.json(); }).catch(function() { return null; });
+
+        if (apiRes && apiRes.ok && apiRes.text) {
+            msbVoiceTranscriptCache[rawUrl] = apiRes.text;
+            scheduleNonBlockingStorageSet('msb_voice_txt_cache_v1', msbVoiceTranscriptCache);
+            textBox.textContent = apiRes.text;
+            textBox.setAttribute('data-loaded', '1');
+            btnEl.textContent = 'Текст';
+            btnEl.classList.add('done');
+            btnEl.disabled = false;
+            return;
+        }
+
+        // 2. Встроенное распознавание речи устройства (Web Speech API) при проигрывании аудио
+        var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {
+            throw new Error('На этом устройстве не поддерживается офлайн-распознавание речи');
+        }
+
+        var audio = getSharedVoiceAudio(rawUrl);
+        var rec = new SpeechRec();
+        rec.lang = 'ru-RU';
+        rec.continuous = true;
+        rec.interimResults = true;
+
+        var finalTranscript = '';
+        var latestTranscript = '';
+
+        rec.onresult = function(event) {
+            var interim = '';
+            for (var i = event.resultIndex; i < event.results.length; i++) {
+                var tr = event.results[i][0].transcript;
+                if (event.results[i].isFinal) finalTranscript += tr + ' ';
+                else interim += tr;
+            }
+            latestTranscript = (finalTranscript + interim).trim();
+            if (latestTranscript) {
+                textBox.textContent = latestTranscript;
+            }
+        };
+
+        rec.onerror = function() {};
+        rec.start();
+
+        audio.currentTime = 0;
+        audio.muted = false;
+        await audio.play();
+
+        audio.onended = function() {
+            setTimeout(function() {
+                try { rec.stop(); } catch (e) {}
+                var resultText = (finalTranscript || latestTranscript).trim();
+                if (resultText) {
+                    msbVoiceTranscriptCache[rawUrl] = resultText;
+                    scheduleNonBlockingStorageSet('msb_voice_txt_cache_v1', msbVoiceTranscriptCache);
+                    textBox.textContent = resultText;
+                    textBox.setAttribute('data-loaded', '1');
+                    btnEl.classList.add('done');
+                } else {
+                    textBox.textContent = 'Не удалось разобрать речь (попробуйте громче включить динамик)';
+                }
+                btnEl.textContent = 'Текст';
+                btnEl.disabled = false;
+            }, 600);
+        };
+    } catch (err) {
+        textBox.textContent = '⚠️ ' + (err && err.message ? err.message : 'Ошибка перевода в текст');
+        btnEl.textContent = 'Текст';
+        btnEl.disabled = false;
+    }
+};
 
 
 
