@@ -1164,12 +1164,10 @@ function handleWsIncomingEvent(event) {
         return;
     }
 
-    if ((msg.type === 'room_history' || msg.type === 'chat_new_msg' || msg.type === 'chat_msg_deleted' || msg.type === 'chat_msg_edited' || msg.type === 'chat_room_read' || msg.type === 'chat_room_cleared' || msg.type === 'avatar_updated') && typeof window.handleIncomingChatWS === 'function') {
+    if ((msg.type === 'room_history' || msg.type === 'chat_new_msg' || msg.type === 'chat_msg_deleted' || msg.type === 'chat_msg_edited' || msg.type === 'chat_msg_reacted' || msg.type === 'chat_room_read' || msg.type === 'chat_room_cleared' || msg.type === 'avatar_updated') && typeof window.handleIncomingChatWS === 'function') {
         window.handleIncomingChatWS(msg);
         return;
     }
-
-
 
     if (msg.type === 'init') {
         const tbody = document.getElementById('table-body');
@@ -3817,12 +3815,13 @@ window.toggleMsbCallControlsPanel = function(collapse) {
     if (vidHub) vidHub.style.display = 'flex';
     if (miniFlipBtn) miniFlipBtn.style.display = isVid ? 'flex' : 'none';
 
+    if (cardBox) cardBox.classList.toggle('is-audio-call-mode', !isVid);
     if (!isVid) {
         if (cardBox) {
             cardBox.style.maxWidth = '360px';
             cardBox.style.width = '94vw';
             cardBox.style.height = 'auto';
-            cardBox.style.padding = '24px 18px 66px 18px';
+            cardBox.style.padding = '24px 20px 96px 20px';
             cardBox.style.position = 'relative';
         }
         if (badgeEl) badgeEl.style.display = 'inline-block';
@@ -3903,9 +3902,9 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
         msbCall.controlsCollapsed = true;
         window.toggleMsbCallControlsPanel(true);
     } else {
-
         var cardBox = document.getElementById('msb-call-card-box');
         if (cardBox) {
+            cardBox.classList.remove('is-audio-call-mode');
             cardBox.style.maxWidth = '';
             cardBox.style.width = '';
             cardBox.style.height = '';
@@ -4337,7 +4336,8 @@ window.startMsbAudioCall = async function(targetName, isVideoCall) {
     var me = getMsbCallerName();
     if (!me) return alert('Сначала войдите под своим позывным!');
     if (msbCall.state !== 'idle') return;
-
+    if (msbCall._startingLock && (Date.now() - msbCall._startingLock < 2000)) return;
+    msbCall._startingLock = Date.now();
     var partner = String(targetName || '').trim();
     if (!partner && typeof isCurrentGroup !== 'undefined' && !isCurrentGroup && typeof currentPartner !== 'undefined' && currentPartner) {
         partner = currentPartner;
@@ -4520,9 +4520,14 @@ window.toggleMsbCallSpeaker = function() {
 };
 
 window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
+    msbCall._startingLock = 0;
     var me = getMsbCallerName();
     var prevPartner = msbCall.partner;
     stopMsbRing();
+    if (window.MsbNative && typeof window.MsbNative.stopNativeRingtone === 'function') {
+        try { window.MsbNative.stopNativeRingtone(); } catch (e) {}
+    }
+
     if (msbCall.timer) { clearInterval(msbCall.timer); msbCall.timer = null; }
     if (msbCall.waitTimer) { clearTimeout(msbCall.waitTimer); msbCall.waitTimer = null; }
     if (msbCall.discTimer) { clearTimeout(msbCall.discTimer); msbCall.discTimer = null; }
@@ -4677,18 +4682,22 @@ window.handleMsbAudioCallWS = async function(msg) {
         return;
     }
 
-  if (msg.type === 'call_end') {
-      var fromLow = String(msg.from || '').trim().toLowerCase();
-      var partLow = String(msbCall.partner || '').trim().toLowerCase();
-      if (msbCall.state !== 'idle' && (!partLow || !fromLow || partLow === fromLow)) {
+    if (msg.type === 'call_end') {
+        stopMsbRing();
+        if (msbCall.state !== 'idle') {
             var stEl = document.getElementById('msb-call-status');
             if (stEl) {
                 stEl.textContent = (msg.reason === 'busy') ? '⛔ Абонент занят' :
                                    (msg.reason === 'declined') ? '❌ Вызов отклонён' : '☎️ Звонок завершён';
             }
-             stopMsbRing();
-            setTimeout(function() { window.endMsbAudioCall(false); }, 900);
+            setTimeout(function() {
+                if (msbCall.state !== 'idle') window.endMsbAudioCall(false);
+            }, 650);
+        } else {
+            var modalHide = document.getElementById('msb-audio-call-modal');
+            if (modalHide) modalHide.style.display = 'none';
         }
+        return;
     }
 };
 

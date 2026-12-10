@@ -1546,6 +1546,27 @@ const server = http.createServer(function(req, res) {
         });
     }
 
+    if (urlPath === '/api/messages/react' && req.method === 'POST') {
+        return readBodyJSON(req, function(err, data) {
+            const roomKey = data && data.room ? String(data.room).trim().toLowerCase() : '';
+            const uKey = data && data.user ? String(data.user).trim() : '';
+            const emoji = data && data.emoji ? String(data.emoji).trim() : '';
+            if (!err && roomKey && data.messageId && uKey && emoji && Array.isArray(roomsDB[roomKey])) {
+                const msg = roomsDB[roomKey].find(function(m) { return String(m.id) === String(data.messageId); });
+                if (msg) {
+                    if (!msg.reactions || typeof msg.reactions !== 'object') msg.reactions = {};
+                    if (!Array.isArray(msg.reactions[emoji])) msg.reactions[emoji] = [];
+                    const idx = msg.reactions[emoji].findIndex(function(x) { return String(x).toLowerCase() === uKey.toLowerCase(); });
+                    if (idx === -1) msg.reactions[emoji].push(uKey);
+                    else msg.reactions[emoji].splice(idx, 1);
+                    if (msg.reactions[emoji].length === 0) delete msg.reactions[emoji];
+                    writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
+                    broadcastWS({ type: 'chat_msg_reacted', room: roomKey, messageId: msg.id, reactions: msg.reactions });
+                }
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true });
+        });
+    }
 
 
     if (urlPath === '/api/typing' && req.method === 'POST') {
@@ -3381,8 +3402,11 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
     msg.to = targetKey;
     markUserOnline(fromUser, ws);
 
-
     if (msg.type === 'call_offer') {
+        const existing = pendingCalls[targetKey];
+        if (existing && existing.offerMsg && existing.offerMsg.callId === msg.callId && (Date.now() - existing.ts < 8000)) {
+            return;
+        }
         pendingCalls[targetKey] = {
             offerMsg: msg,
             iceList: [],
@@ -3405,33 +3429,33 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
         }
     }
 
-
-
     const rawPacket = JSON.stringify(msg);
+    let deliveredViaLiveVisibleWs = false;
+
     wss.clients.forEach(function(client) {
-        const isTarget = (client.userIdentity === targetKey);
-        if (client.readyState === WebSocket.OPEN && isTarget) {
-            try { client.send(rawPacket); } catch (e) {}
-        }
-        // Если ответили или сбросили на одном устройстве (например ПК) — гасим звонок на втором (телефоне)
-        if ((msg.type === 'call_answer' || msg.type === 'call_end') && client !== ws && client.readyState === WebSocket.OPEN && client.userIdentity === fromKey) {
+        if (client.readyState === WebSocket.OPEN && client.userIdentity === targetKey) {
             try {
-                client.send(JSON.stringify({ type: 'call_end', from: targetKey, to: fromKey, reason: 'answered_elsewhere' }));
+                client.send(rawPacket);
+                if (!client.isAway) deliveredViaLiveVisibleWs = true;
+            } catch (e) {}
+        }
+        if ((msg.type === 'call_answer' || msg.type === 'call_end') && client !== ws && client.readyState === WebSocket.OPEN && (client.userIdentity === fromKey || client.userIdentity === targetKey)) {
+            try {
+                client.send(JSON.stringify({ type: 'call_end', from: fromUser, to: targetKey, callId: msg.callId || '', reason: msg.reason || 'ended' }));
             } catch (e) {}
         }
     });
 
     if (msg.type === 'call_offer') {
-        sendIncomingCallFcm(fromUser, targetKey, msg.callId || '', Boolean(msg.isVideo));
+        if (!deliveredViaLiveVisibleWs) {
+            sendIncomingCallFcm(fromUser, targetKey, msg.callId || '', Boolean(msg.isVideo));
+        }
     } else if (msg.type === 'call_end' || msg.type === 'call_answer') {
         sendCancelCallFcm(fromUser, targetKey);
         sendCancelCallFcm(targetKey, fromUser);
     }
     return;
 }
-
-
-
 
                         if (msg.type === 'get_room_history' && msg.room) {
                 const rKey = String(msg.room).trim().toLowerCase();

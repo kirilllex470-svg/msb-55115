@@ -8248,18 +8248,499 @@ window.onNativeScreenShareReady = function (granted) {
 };
 
 // Обратная совместимость со старыми версиями APK (покадровая передача Base64)
-window.onNativeScreenFrame = function (b64) {
-  if (!b64 || !msbStreamHub.currentRoom) return;
-  var me = getActiveChatIdentity();
-  if (!me) return;
-  sendMsbStreamWS({
-    type: 'sroom_media_chunk',
-    roomId: msbStreamHub.currentRoom.id,
-    user: me,
-    chunk: b64
-  });
+/* === МОДУЛЬ ОБНОВЛЕНИЙ МСБ-55115 (ЧАСТЬ 1/5: КАСТОМНЫЕ SVG-СМАЙЛЫ) === */
+var MSB_COOL_SVG_EMOJIS = {
+    'radar': {
+        title: 'Радар МСБ',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><circle cx="32" cy="32" r="28" fill="#052e16" stroke="#22c55e" stroke-width="3"/><circle cx="32" cy="32" r="18" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="32" cy="32" r="8" fill="none" stroke="#4ade80" stroke-width="1.5"/><path d="M32 32 L56 18 A28 28 0 0 1 60 32 Z" fill="rgba(74,222,128,0.45)"><animateTransform attributeName="transform" type="rotate" from="0 32 32" to="360 32 32" dur="2.4s" repeatCount="indefinite"/></path><circle cx="42" cy="22" r="3.5" fill="#facc15"><animate attributeName="opacity" values="1;0.2;1" dur="1.2s" repeatCount="indefinite"/></circle></svg>'
+    },
+    'drone': {
+        title: 'БПЛА Дрон',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><line x1="16" y1="16" x2="48" y2="48" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/><line x1="48" y1="16" x2="16" y2="48" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/><rect x="24" y="24" width="16" height="16" rx="5" fill="#0284c7" stroke="#bae6fd" stroke-width="2"/><circle cx="32" cy="32" r="3.5" fill="#ef4444"><animate attributeName="r" values="2.5;4.5;2.5" dur="1s" repeatCount="indefinite"/></circle><circle cx="14" cy="14" r="8" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-dasharray="6 4"><animateTransform attributeName="transform" type="rotate" from="0 14 14" to="360 14 14" dur="0.5s" repeatCount="indefinite"/></circle><circle cx="50" cy="14" r="8" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-dasharray="6 4"><animateTransform attributeName="transform" type="rotate" from="0 50 14" to="360 50 14" dur="0.5s" repeatCount="indefinite"/></circle><circle cx="14" cy="50" r="8" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-dasharray="6 4"><animateTransform attributeName="transform" type="rotate" from="0 14 50" to="360 14 50" dur="0.5s" repeatCount="indefinite"/></circle><circle cx="50" cy="50" r="8" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-dasharray="6 4"><animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50" dur="0.5s" repeatCount="indefinite"/></circle></svg>'
+    },
+    'cool': {
+        title: 'Крутой боец',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><defs><linearGradient id="gCool" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fde047"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient></defs><circle cx="32" cy="34" r="24" fill="url(#gCool)" stroke="#b45309" stroke-width="2"/><path d="M10 26 Q32 8 54 26 L50 14 Q32 4 14 14 Z" fill="#15803d" stroke="#4ade80" stroke-width="1.5"/><rect x="13" y="27" width="16" height="10" rx="3" fill="#0f172a"/><rect x="35" y="27" width="16" height="10" rx="3" fill="#0f172a"/><line x1="29" y1="31" x2="35" y2="31" stroke="#0f172a" stroke-width="3"/><path d="M22 45 Q32 52 43 44" fill="none" stroke="#78350f" stroke-width="3.2" stroke-linecap="round"/></svg>'
+    },
+    'fire': {
+        title: 'Огонь!',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><path d="M32 6 C44 20 52 30 50 44 C48 54 40 60 32 60 C24 60 14 54 14 42 C14 33 20 26 24 22 C23 28 27 30 28 26 C28 18 28 12 32 6 Z" fill="#f97316" stroke="#fde047" stroke-width="2"><animateTransform attributeName="transform" type="scale" values="1 1;1.05 0.96;1 1" dur="0.9s" repeatCount="indefinite" additive="sum"/></path><path d="M32 26 C38 34 41 40 39 48 C38 53 35 56 32 56 C28 56 24 52 25 46 C26 40 30 35 32 26 Z" fill="#fde047"/></svg>'
+    },
+    'rocket': {
+        title: 'Пуск ракеты',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><g><animateTransform attributeName="transform" type="translate" values="0,1; 1,-2; 0,1" dur="0.8s" repeatCount="indefinite"/><path d="M48 16 C36 16 24 26 20 38 L26 44 C38 40 48 28 48 16 Z" fill="#e2e8f0" stroke="#38bdf8" stroke-width="2.2"/><circle cx="36" cy="28" r="4.5" fill="#0ea5e9"/><path d="M20 38 L12 40 L16 48 L24 52 L26 44 Z" fill="#ef4444"/><path d="M15 47 L6 58 L17 49 Z" fill="#facc15" stroke="#f97316" stroke-width="2"/></g></svg>'
+    },
+    'heart': {
+        title: 'Братское сердце',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><path d="M32 54 C32 54 10 40 10 23 C10 14 17 9 24 9 C28 9 31 12 32 15 C33 12 36 9 40 9 C47 9 54 14 54 23 C54 40 32 54 32 54 Z" fill="#ef4444" stroke="#fca5a5" stroke-width="2"><animateTransform attributeName="transform" type="scale" values="1;1.1;1" dur="1.1s" repeatCount="indefinite" additive="sum"/></path></svg>'
+    },
+    'shield': {
+        title: 'Щит МСБ-55115',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><path d="M32 6 L54 14 V30 C54 45 44 54 32 59 C20 54 10 45 10 30 V14 Z" fill="#064e3b" stroke="#4ade80" stroke-width="3"/><polygon points="32,16 35,25 45,25 37,31 40,41 32,35 24,41 27,31 19,25 29,25" fill="#facc15"/></svg>'
+    },
+    'zap': {
+        title: 'Молния связи',
+        svg: '<svg viewBox="0 0 64 64" class="msb-custom-svg-sticker"><polygon points="36,4 14,36 30,36 26,60 50,26 34,26" fill="#facc15" stroke="#f97316" stroke-width="2.5"><animate attributeName="opacity" values="1;0.65;1" dur="0.9s" repeatCount="indefinite"/></polygon></svg>'
+    }
 };
 
-msbEnsureStreamStyles();
+var _origRenderMsgEmojis = window.renderMessageTextWithLiveEmojis || renderMessageTextWithLiveEmojis;
+renderMessageTextWithLiveEmojis = function(rawText) {
+    var str = String(rawText || '');
+    var trimmed = str.trim();
+    var isSoloSvg = /^\[svg:[a-z0-9_]+\]$/i.test(trimmed);
+    var html = _origRenderMsgEmojis(str);
+    html = html.replace(/\[svg:([a-z0-9_]+)\]/gi, function(full, key) {
+        var item = MSB_COOL_SVG_EMOJIS[String(key).toLowerCase()];
+        if (!item) return full;
+        return isSoloSvg
+            ? item.svg.replace('msb-custom-svg-sticker', 'msb-custom-svg-sticker solo-big')
+            : item.svg;
+    });
+    return html;
+};
+window.renderMessageTextWithLiveEmojis = renderMessageTextWithLiveEmojis;
+
+function injectCoolSvgEmojiSection() {
+    var scrollArea = document.getElementById('tg-emoji-scroll-area');
+    var tabsBar = document.querySelector('.tg-emoji-tabs-bar');
+    if (!scrollArea || !tabsBar || document.getElementById('tg-ecat-svgpack')) return;
+
+    var tabBtn = document.createElement('button');
+    tabBtn.type = 'button';
+    tabBtn.className = 'tg-emoji-tab';
+    tabBtn.setAttribute('data-cat', 'svgpack');
+    tabBtn.title = 'SVG Стикеры МСБ';
+    tabBtn.innerHTML = '⚡';
+    tabBtn.onclick = function() { scrollToEmojiCat('svgpack'); };
+    tabsBar.insertBefore(tabBtn, tabsBar.firstChild);
+
+    var titleDiv = document.createElement('div');
+    titleDiv.className = 'tg-emoji-cat-title';
+    titleDiv.id = 'tg-ecat-svgpack';
+    titleDiv.textContent = '⚡ SVG-СМАЙЛЫ МСБ-55115';
+
+    var gridDiv = document.createElement('div');
+    gridDiv.className = 'tg-emoji-grid';
+    gridDiv.style.gridTemplateColumns = 'repeat(4, 1fr)';
+
+    Object.keys(MSB_COOL_SVG_EMOJIS).forEach(function(k) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tg-emoji-item';
+        btn.style.height = '52px';
+        btn.title = MSB_COOL_SVG_EMOJIS[k].title;
+        btn.innerHTML = MSB_COOL_SVG_EMOJIS[k].svg;
+        btn.onclick = function() {
+            var inp = document.getElementById('text-input');
+            if (inp && !inp.disabled && inp.value.trim().length > 0) {
+                insertTgEmoji(' [svg:' + k + '] ');
+            } else if (currentRoomId && getActiveChatIdentity()) {
+                enqueueChatPayload({
+                    sender: getActiveChatIdentity(), room: currentRoomId, type: 'text', text: '[svg:' + k + ']',
+                    quoteId: quotedMessageId || null, quoteText: quotedMessageText || null, quoteSender: quotedMessageSender || null
+                });
+                cancelReply();
+                toggleTgEmojiDrawer(false);
+            }
+        };
+        gridDiv.appendChild(btn);
+    });
+    scrollArea.insertBefore(gridDiv, scrollArea.firstChild);
+    scrollArea.insertBefore(titleDiv, gridDiv);
+}
+var _origToggleEmoji = window.toggleTgEmojiDrawer;
+window.toggleTgEmojiDrawer = function(forceState) {
+    _origToggleEmoji(forceState);
+    injectCoolSvgEmojiSection();
+};
+/* === МОДУЛЬ ОБНОВЛЕНИЙ МСБ-55115 (ЧАСТЬ 2/5: КЛИК ПО ЦИТАТЕ И РЕАКЦИИ) === */
+window.jumpToQuotedMessage = function(quoteMsgId) {
+    if (!quoteMsgId) return;
+    var mDiv = getMessagesDiv();
+    if (!mDiv) return;
+    var targetRow = mDiv.querySelector('.message-row[data-msg-id="' + quoteMsgId + '"]');
+    if (targetRow) {
+        targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetRow.classList.remove('msb-quote-jumped');
+        void targetRow.offsetWidth;
+        targetRow.classList.add('msb-quote-jumped');
+        setTimeout(function() { targetRow.classList.remove('msb-quote-jumped'); }, 1900);
+    }
+};
+
+document.addEventListener('click', function(e) {
+    var qBlock = e.target && e.target.closest ? e.target.closest('.msg-quote-block') : null;
+    if (qBlock) {
+        var qId = qBlock.getAttribute('data-quote-id');
+        if (qId) {
+            e.stopPropagation();
+            window.jumpToQuotedMessage(qId);
+        }
+    }
+    var popup = document.getElementById('msb-active-react-popup');
+    if (popup && (!e.target.closest || !e.target.closest('#msb-active-react-popup'))) {
+        popup.remove();
+    }
+});
+
+var MSB_QUICK_REACTIONS = ['👍', '🔥', '❤️', '😂', '🤝', '⚡', '💯'];
+
+function renderReactionsBarOnRow(rowEl, msgId, reactionsObj) {
+    if (!rowEl) return;
+    var bubble = rowEl.querySelector('.bubble');
+    if (!bubble) return;
+    var oldBar = bubble.querySelector('.msb-msg-reactions-bar');
+    if (oldBar) oldBar.remove();
+    if (!reactionsObj || typeof reactionsObj !== 'object') return;
+
+    var keys = Object.keys(reactionsObj).filter(function(em) {
+        return Array.isArray(reactionsObj[em]) && reactionsObj[em].length > 0;
+    });
+    if (keys.length === 0) return;
+
+    var meLow = String(getActiveChatIdentity() || '').trim().toLowerCase();
+    var bar = document.createElement('div');
+    bar.className = 'msb-msg-reactions-bar';
+    keys.forEach(function(em) {
+        var users = reactionsObj[em];
+        var isMine = meLow && users.some(function(u) { return String(u).toLowerCase() === meLow; });
+        var chip = document.createElement('span');
+        chip.className = 'msb-reaction-chip' + (isMine ? ' mine' : '');
+        chip.textContent = em + ' ' + users.length;
+        chip.title = users.join(', ');
+        chip.onclick = function(ev) {
+            ev.stopPropagation();
+            sendMessageReaction(msgId, em);
+        };
+        bar.appendChild(chip);
+    });
+    var timeEl = bubble.querySelector('.msg-time');
+    if (timeEl) bubble.insertBefore(bar, timeEl);
+    else bubble.appendChild(bar);
+}
+
+function sendMessageReaction(msgId, emoji) {
+    var me = getActiveChatIdentity();
+    if (!me || !currentRoomId || !msgId) return;
+    var popup = document.getElementById('msb-active-react-popup');
+    if (popup) popup.remove();
+    var sheet = document.getElementById('msb-msg-action-sheet');
+    if (sheet) sheet.style.display = 'none';
+
+    fetch('/api/messages/react', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room: currentRoomId, messageId: msgId, user: me, emoji: emoji })
+    }).catch(function() {});
+}
+window.sendMessageReaction = sendMessageReaction;
+/* === МОДУЛЬ ОБНОВЛЕНИЙ МСБ-55115 (ЧАСТЬ 3/5: ПЛАШКА РЕАКЦИЙ И БАЗА ТЕЛЕФОНА) === */
+function showQuickReactionsUnderMessage(msgId) {
+    var old = document.getElementById('msb-active-react-popup');
+    if (old) old.remove();
+    var row = document.querySelector('.message-row[data-msg-id="' + msgId + '"]');
+    if (!row) return;
+    var wrap = row.querySelector('.swipe-container') || row;
+    wrap.style.flexDirection = 'column';
+    wrap.style.alignItems = row.classList.contains('my-msg') ? 'flex-end' : 'flex-start';
+
+    var pop = document.createElement('div');
+    pop.id = 'msb-active-react-popup';
+    pop.className = 'msb-inline-react-popup';
+    MSB_QUICK_REACTIONS.forEach(function(em) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = em;
+        b.onclick = function(ev) {
+            ev.stopPropagation();
+            sendMessageReaction(msgId, em);
+        };
+        pop.appendChild(b);
+    });
+    wrap.appendChild(pop);
+}
+
+var _origOpenMsgActionSheet = openMessageActionSheet;
+openMessageActionSheet = function(msgId, text, msgType, isMy) {
+    _origOpenMsgActionSheet(msgId, text, msgType, isMy);
+    showQuickReactionsUnderMessage(msgId);
+    var sheet = document.getElementById('msb-msg-action-sheet');
+    if (sheet) {
+        var box = sheet.querySelector('.login-box');
+        if (box && !box.querySelector('.msb-sheet-react-row')) {
+            var rRow = document.createElement('div');
+            rRow.className = 'msb-sheet-react-row';
+            rRow.style.cssText = 'display:flex;justify-content:space-around;gap:4px;padding:8px 4px;margin-bottom:10px;background:rgba(15,23,42,0.7);border-radius:14px;border:1px solid rgba(56,189,248,0.3);';
+            MSB_QUICK_REACTIONS.forEach(function(em) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.style.cssText = 'background:transparent!important;border:none!important;box-shadow:none!important;width:auto!important;padding:4px!important;font-size:22px;cursor:pointer;';
+                btn.textContent = em;
+                btn.onclick = function() { sendMessageReaction(msgId, em); };
+                rRow.appendChild(btn);
+            });
+            box.insertBefore(rRow, box.firstChild);
+        }
+    }
+};
+
+var _origRenderSingleRow = renderSingleRow;
+renderSingleRow = function(parentContainer, msg, isMy, checkIcon) {
+    _origRenderSingleRow(parentContainer, msg, isMy, checkIcon);
+    var addedRow = parentContainer.lastElementChild;
+    if (addedRow && msg) {
+        if (msg.quoteId) {
+            var qEl = addedRow.querySelector('.msg-quote-block');
+            if (qEl) qEl.setAttribute('data-quote-id', String(msg.quoteId));
+        }
+        if (msg.reactions) {
+            renderReactionsBarOnRow(addedRow, msg.id, msg.reactions);
+        }
+    }
+};
+
+var MSB_HISTORY_DB = 'msb55115_chat_history_v1';
+var MSB_HISTORY_STORE = 'rooms';
+var msbHistoryMemCache = {};
+
+function openMsbChatHistoryIDB() {
+    return new Promise(function(resolve) {
+        if (!window.indexedDB) return resolve(null);
+        try {
+            var req = indexedDB.open(MSB_HISTORY_DB, 1);
+            req.onupgradeneeded = function(e) {
+                var db = e.target.result;
+                if (!db.objectStoreNames.contains(MSB_HISTORY_STORE)) {
+                    db.createObjectStore(MSB_HISTORY_STORE, { keyPath: 'room' });
+                }
+            };
+            req.onsuccess = function(e) { resolve(e.target.result); };
+            req.onerror = function() { resolve(null); };
+        } catch (e) { resolve(null); }
+    });
+}
+/* === МОДУЛЬ ОБНОВЛЕНИЙ МСБ-55115 (ЧАСТЬ 4/5: ЛОКАЛЬНАЯ ИСТОРИЯ И DELTA-ДОГРУЗКА) === */
+function loadRoomMessagesFromPhone(roomKey) {
+    var rk = String(roomKey || '').trim().toLowerCase();
+    return new Promise(function(resolve) {
+        if (Array.isArray(msbHistoryMemCache[rk]) && msbHistoryMemCache[rk].length > 0) {
+            return resolve(msbHistoryMemCache[rk]);
+        }
+        openMsbChatHistoryIDB().then(function(db) {
+            if (!db) {
+                try {
+                    var raw = localStorage.getItem('msb_cache_room_' + rk);
+                    return resolve(raw ? JSON.parse(raw) : []);
+                } catch (e) { return resolve([]); }
+            }
+            try {
+                var tx = db.transaction(MSB_HISTORY_STORE, 'readonly');
+                var g = tx.objectStore(MSB_HISTORY_STORE).get(rk);
+                g.onsuccess = function() {
+                    var msgs = (g.result && Array.isArray(g.result.messages)) ? g.result.messages : [];
+                    if (msgs.length === 0) {
+                        try {
+                            var rawLs = localStorage.getItem('msb_cache_room_' + rk);
+                            if (rawLs) msgs = JSON.parse(rawLs) || [];
+                        } catch (e) {}
+                    }
+                    msbHistoryMemCache[rk] = msgs;
+                    resolve(msgs);
+                };
+                g.onerror = function() { resolve([]); };
+            } catch (e) { resolve([]); }
+        });
+    });
+}
+
+function saveRoomMessagesToPhone(roomKey, messagesList) {
+    var rk = String(roomKey || '').trim().toLowerCase();
+    if (!rk || !Array.isArray(messagesList)) return;
+    var trimmed = messagesList.slice(-400);
+    msbHistoryMemCache[rk] = trimmed;
+    scheduleNonBlockingStorageSet('msb_cache_room_' + rk, trimmed.slice(-120));
+    openMsbChatHistoryIDB().then(function(db) {
+        if (!db) return;
+        try {
+            var tx = db.transaction(MSB_HISTORY_STORE, 'readwrite');
+            tx.objectStore(MSB_HISTORY_STORE).put({ room: rk, messages: trimmed, updatedAt: Date.now() });
+        } catch (e) {}
+    });
+}
+
+fetchMessages = function() {
+    chatUser = getActiveChatIdentity();
+    var mDiv = getMessagesDiv();
+    if (!chatUser || !currentRoomId || !mDiv) return;
+    var requestedRoom = String(currentRoomId).trim().toLowerCase();
+    var modal = document.getElementById('messenger-modal');
+    var isModalOpen = modal && modal.style.display === 'flex';
+
+    loadRoomMessagesFromPhone(requestedRoom).then(function(phoneMsgs) {
+        if (String(currentRoomId || '').trim().toLowerCase() !== requestedRoom) return;
+        if (renderedMsgIds.size === 0 && phoneMsgs.length > 0) {
+            applyMessagesToDOM(mDiv, injectPendingIntoMessagesList(requestedRoom, phoneMsgs), isModalOpen);
+        }
+
+        var lastTs = 0;
+        phoneMsgs.forEach(function(m) {
+            var t = Number(m && m.timestamp ? m.timestamp : 0);
+            if (!m._isPendingRow && t > lastTs) lastTs = t;
+        });
+
+        if (isFetchingMessages && (Date.now() - (window._msbFetchStartedAt || 0) < 4000)) return;
+        if (msgFetchAbortCtrl) { try { msgFetchAbortCtrl.abort(); } catch (e) {} }
+        isFetchingMessages = true;
+        window._msbFetchStartedAt = Date.now();
+        msgFetchAbortCtrl = new AbortController();
+
+        var url = '/api/messages?room=' + encodeURIComponent(requestedRoom) +
+            '&user=' + encodeURIComponent(chatUser) +
+            (lastTs > 0 ? ('&since=' + (lastTs - 1000)) : '') + '&t=' + Date.now();
+
+        fetch(url, { signal: msgFetchAbortCtrl.signal })
+            .then(function(r) { return r.json(); })
+            .then(function(resp) {
+                isFetchingMessages = false;
+                if (String(currentRoomId || '').trim().toLowerCase() !== requestedRoom) return;
+                var incoming = Array.isArray(resp) ? resp : (resp && Array.isArray(resp.messages) ? resp.messages : []);
+                var totalServerCount = (resp && typeof resp.totalCount === 'number') ? resp.totalCount : incoming.length;
+
+                if (lastTs > 0 && totalServerCount < phoneMsgs.length) {
+                    msbHistoryMemCache[requestedRoom] = [];
+                    openMsbChatHistoryIDB().then(function(db) {
+                        if (db) { try { db.transaction(MSB_HISTORY_STORE, 'readwrite').objectStore(MSB_HISTORY_STORE).delete(requestedRoom); } catch (e) {} }
+                    });
+                    renderedMsgIds.clear();
+                    mDiv.innerHTML = '';
+                    fetchMessages();
+                    return;
+                }
+
+                var byId = {};
+                phoneMsgs.forEach(function(m) {
+                    if (m && m.id && !m._isPendingRow && String(m.id).indexOf('c_') !== 0) byId[m.id] = m;
+                });
+                incoming.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
+
+                var merged = Object.values(byId).sort(function(a, b) {
+                    return Number(a.timestamp || 0) - Number(b.timestamp || 0);
+                });
+                saveRoomMessagesToPhone(requestedRoom, merged);
+
+                var partnerOnline = (resp && typeof resp.partnerOnline === 'boolean') ? resp.partnerOnline : false;
+                if (resp && typeof resp.partnerLastSeen === 'string' && resp.partnerLastSeen) partnerLastSeenCache = resp.partnerLastSeen;
+                var typingUsers = (resp && Array.isArray(resp.typingUsers)) ? resp.typingUsers : [];
+                if (currentPartner) renderPartnerPresenceHeader(partnerOnline, partnerLastSeenCache, typingUsers);
+
+                applyMessagesToDOM(mDiv, injectPendingIntoMessagesList(requestedRoom, merged), isModalOpen);
+            })
+            .catch(function() { isFetchingMessages = false; });
+    });
+};
+window.fetchMessages = fetchMessages;
+/* === МОДУЛЬ ОБНОВЛЕНИЙ МСБ-55115 (ЧАСТЬ 5/5: WS-СИНХРОНИЗАЦИЯ И СВАЙП НАЗАД) === */
+var _prevHandleIncomingWS = window.handleIncomingChatWS;
+window.handleIncomingChatWS = function(packet) {
+    if (packet && packet.type === 'chat_msg_reacted' && packet.room && packet.messageId) {
+        var rKey = String(packet.room).trim().toLowerCase();
+        loadRoomMessagesFromPhone(rKey).then(function(arr) {
+            arr.forEach(function(m) { if (String(m.id) === String(packet.messageId)) m.reactions = packet.reactions; });
+            saveRoomMessagesToPhone(rKey, arr);
+        });
+        if (currentRoomId && String(currentRoomId).trim().toLowerCase() === rKey) {
+            var rowEl = document.querySelector('.message-row[data-msg-id="' + packet.messageId + '"]');
+            if (rowEl) renderReactionsBarOnRow(rowEl, packet.messageId, packet.reactions);
+        }
+        return;
+    }
+    if (packet && packet.type === 'chat_new_msg' && packet.room && packet.msg) {
+        var rkNew = String(packet.room).trim().toLowerCase();
+        loadRoomMessagesFromPhone(rkNew).then(function(arr) {
+            if (!arr.some(function(x) { return x && x.id === packet.msg.id; })) {
+                arr.push(packet.msg);
+                saveRoomMessagesToPhone(rkNew, arr);
+            }
+        });
+    }
+    if (packet && packet.type === 'chat_msg_deleted' && packet.room && packet.messageId) {
+        var rkDel = String(packet.room).trim().toLowerCase();
+        loadRoomMessagesFromPhone(rkDel).then(function(arr) {
+            saveRoomMessagesToPhone(rkDel, arr.filter(function(x) { return x && x.id !== packet.messageId; }));
+        });
+    }
+    if (packet && packet.type === 'chat_room_cleared' && packet.room) {
+        var rkClr = String(packet.room).trim().toLowerCase();
+        msbHistoryMemCache[rkClr] = [];
+        openMsbChatHistoryIDB().then(function(db) {
+            if (db) { try { db.transaction(MSB_HISTORY_STORE, 'readwrite').objectStore(MSB_HISTORY_STORE).delete(rkClr); } catch (e) {} }
+        });
+    }
+    if (typeof _prevHandleIncomingWS === 'function') _prevHandleIncomingWS(packet);
+};
+
+window.handleMsbHardwareBack = function() {
+    var overlays = [
+        { id: 'msb-msg-action-sheet', fn: function(el) { el.style.display = 'none'; var p = document.getElementById('msb-active-react-popup'); if (p) p.remove(); } },
+        { id: 'msb-wallpaper-sheet', fn: function(el) { el.style.display = 'none'; } },
+        { id: 'msg-photo-viewer-modal', fn: function() { closeMsgPhotoViewer(); } },
+        { id: 'photo-lightbox', fn: function() { if (typeof closePhotoLightbox === 'function') closePhotoLightbox(); } },
+        { id: 'msb-video-round-backdrop', fn: function() { closeBigVideoRoundOverlay(); } },
+        { id: 'forward-modal', fn: function() { closeForwardModal(); } },
+        { id: 'group-modal', fn: function() { closeGroupModal(); } },
+        { id: 'msb-share-contact-modal', fn: function(el) { el.style.display = 'none'; } },
+        { id: 'msb-channels-modal', fn: function() { closeMsbChannelsModal(); } },
+        { id: 'msb-dev-tab-modal', fn: function() { closeMsbDevTab(); } },
+        { id: 'msb-user-profile-modal', fn: function() { closeUserProfileModal(); } },
+        { id: 'msb-system-directory-modal', fn: function() { handleSpaceTopCloseBtn(); } },
+        { id: 'msb-work-window-modal', fn: function() { closeWorkNewWindow(); } },
+        { id: 'archive-page', fn: function() { if (typeof closeArchivePage === 'function') closeArchivePage(); } },
+        { id: 'stream-page', fn: function() { if (typeof closeStreamPage === 'function') closeStreamPage(); } }
+    ];
+    for (var i = 0; i < overlays.length; i++) {
+        var el = document.getElementById(overlays[i].id);
+        if (el && el.style.display && el.style.display !== 'none') {
+            overlays[i].fn(el);
+            return true;
+        }
+    }
+    var emDrawer = document.getElementById('tg-emoji-drawer');
+    if (emDrawer && emDrawer.style.display === 'flex') { toggleTgEmojiDrawer(false); return true; }
+    if (msbToolbarExpanded) { toggleMsbRadialToolbar(false); return true; }
+
+    var callModal = document.getElementById('msb-audio-call-modal');
+    if (callModal && callModal.style.display === 'flex' && typeof msbCall !== 'undefined' && msbCall.state === 'connected') {
+        window.toggleMsbCallMinimize(true);
+        return true;
+    }
+    var sb = document.getElementById('app-sidebar');
+    if (currentRoomId || (sb && sb.classList.contains('hidden'))) {
+        handleUnifiedMessengerBack();
+        return true;
+    }
+    return true;
+};
+
+(function initEdgeSwipeRightBack() {
+    var sx = 0, sy = 0, tracking = false;
+    document.addEventListener('touchstart', function(e) {
+        var t = e.touches && e.touches[0];
+        if (!t) return;
+        sx = t.clientX;
+        sy = t.clientY;
+        tracking = (sx <= 38) || (window.innerWidth - sx <= 38);
+    }, { passive: true });
+    document.addEventListener('touchend', function(e) {
+        if (!tracking) return;
+        tracking = false;
+        var t = e.changedTouches && e.changedTouches[0];
+        if (!t) return;
+        if (Math.abs(t.clientX - sx) > 68 && Math.abs(t.clientY - sy) < 55) {
+            window.handleMsbHardwareBack();
+        }
+    }, { passive: true });
+})();
+
 
 

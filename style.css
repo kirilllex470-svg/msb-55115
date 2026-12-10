@@ -6758,9 +6758,10 @@ body.theme-sunset .msb-pin-support-themed-btn {
     contain-intrinsic-size: 0 74px;
 }
 
-#messenger-modal .message-row:not(.msb-pending-row) {
-    content-visibility: auto;
-    contain-intrinsic-size: 0 62px;
+#messenger-modal .message-row {
+    content-visibility: visible !important;
+    contain-intrinsic-size: auto !important;
+    contain: layout style !important;
 }
 
 .notifications-list .notif-item {
@@ -6864,6 +6865,138 @@ body.theme-sunset #messenger-modal .msb-hub-item.video {
     background: linear-gradient(135deg, var(--accent, #0284c7), rgba(15, 23, 42, 0.92)) !important;
     border-color: var(--accent, #38bdf8) !important;
     color: #ffffff !important;
+}
+
+/* === ВОССТАНОВЛЕНИЕ ЖИВОЙ АНИМАЦИИ ФОНА 3 ТЕМ (НЕОН, ОКЕАН, ЗАКАТ) === */
+html body.theme-neon #messages,
+html body.theme-neon #messenger-modal #messages {
+    background-size: 240px 160px, 200% 200% !important;
+    animation: msbLiveChatBg 21s linear infinite !important;
+}
+html body.theme-ocean #messages,
+html body.theme-ocean #messenger-modal #messages {
+    background-size: 240px 160px, 200% 200% !important;
+    animation: msbLiveChatBg 20s linear infinite !important;
+}
+html body.theme-sunset #messages,
+html body.theme-sunset #messenger-modal #messages {
+    background-size: 240px 160px, 200% 200% !important;
+    animation: msbLiveChatBg 19s linear infinite !important;
+}
+#messenger-modal #messages.is-scrolling {
+    animation-play-state: paused !important;
+}
+
+/* === ПАНЕЛЬ АУДИОЗВОНКА ВНИЗУ (ВИДНЫ И ПОЗЫВНОЙ, И ВРЕМЯ ЗВОНКА) === */
+#msb-call-card-box.is-audio-call-mode {
+    padding: 24px 20px 96px 20px !important;
+    min-height: 330px !important;
+    justify-content: flex-start !important;
+}
+#msb-call-card-box.is-audio-call-mode #msb-call-name {
+    display: block !important;
+    font-size: 20px !important;
+    font-weight: 900 !important;
+    color: #f8fafc !important;
+    margin: 6px 0 6px 0 !important;
+    z-index: 5;
+}
+#msb-call-card-box.is-audio-call-mode #msb-call-status {
+    display: block !important;
+    font-size: 16px !important;
+    font-weight: 800 !important;
+    color: #facc15 !important;
+    margin-bottom: 18px !important;
+    z-index: 5;
+}
+#msb-call-card-box.is-audio-call-mode #msb-video-bottom-hub {
+    bottom: 14px !important;
+}
+/* === КЛИКАБЕЛЬНАЯ ЦИТАТА И ПОДСВЕТКА ИСХОДНОГО СООБЩЕНИЯ === */
+.msg-quote-block {
+    cursor: pointer !important;
+    transition: background 0.2s ease, transform 0.15s ease;
+}
+.msg-quote-block:active {
+    transform: scale(0.98);
+    background: rgba(56, 189, 248, 0.25) !important;
+}
+@keyframes msbQuoteHighlightFlash {
+    0%, 100% { box-shadow: none; transform: scale(1); }
+    25%, 65% { box-shadow: 0 0 0 3px #facc15, 0 0 24px rgba(250, 204, 21, 0.85) !important; transform: scale(1.02); }
+}
+.message-row.msb-quote-jumped .bubble {
+    animation: msbQuoteHighlightFlash 1.8s ease-in-out;
+}
+
+/* === РЕАКЦИИ ПОД СООБЩЕНИЕМ И ПАНЕЛЬ БЫСТРЫХ СМАЙЛОВ ПРИ ЗАЖАТИИ === */
+.msb-msg-reactions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 6px;
+}
+.msb-reaction-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #f8fafc;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+}
+.msb-reaction-chip.mine {
+    background: rgba(34, 197, 94, 0.35);
+    border-color: #4ade80;
+}
+.msb-inline-react-popup {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1.5px solid var(--accent, #38bdf8);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.75);
+    z-index: 90;
+    animation: alertPopIn 0.16s ease-out;
+    width: max-content;
+}
+.msb-inline-react-popup button {
+    background: transparent;
+    border: none;
+    font-size: 22px;
+    line-height: 1;
+    padding: 3px;
+    cursor: pointer;
+    transition: transform 0.14s ease;
+}
+.msb-inline-react-popup button:active {
+    transform: scale(1.35);
+}
+
+/* === КАСТОМНЫЕ ПРИКОЛЬНЫЕ SVG-СМАЙЛЫ В ЧАТЕ И ПАНЕЛИ === */
+.msb-custom-svg-sticker {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    vertical-align: middle;
+    margin: 0 2px;
+}
+.msb-custom-svg-sticker.solo-big {
+    width: 68px;
+    height: 68px;
+    margin: 4px;
+}
+.tg-emoji-item .msb-custom-svg-sticker {
+    width: 30px;
+    height: 30px;
 }
 
 
