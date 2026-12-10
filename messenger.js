@@ -34,18 +34,52 @@ var lastRequestsRenderSig = '';
 var avatarLocalMem = {};
 var avatarFetchingSet = {};
 
+var MSB_UI_SVGS = {
+    phone: '<svg class="msb-svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+    video: '<svg class="msb-svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>',
+    trash: '<svg class="msb-svg-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+    mic: '<svg class="msb-svg-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+    send: '<svg class="msb-svg-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+    smile: '<svg class="msb-svg-ico" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>',
+    plus: '<svg class="msb-svg-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    close: '<svg class="msb-svg-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    clip: '<svg class="msb-svg-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>',
+    user: '<svg class="msb-svg-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+    palette: '<svg class="msb-svg-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>',
+    play: '<svg class="msb-svg-ico" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+    pause: '<svg class="msb-svg-ico" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
+    camFlip: '<svg class="msb-svg-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-2H9L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M15 13a3 3 0 1 1-2.83-2.99"/><polyline points="15 8 15 11 12 11"/></svg>'
+};
+
 try {
     var savedAvMap = localStorage.getItem('msb_avatars_map_v1');
     if (savedAvMap) avatarLocalMem = JSON.parse(savedAvMap) || {};
 } catch (e) { avatarLocalMem = {}; }
 
+var msbIdleStorageTimers = {};
+function scheduleNonBlockingStorageSet(key, valueObj) {
+    if (msbIdleStorageTimers[key]) clearTimeout(msbIdleStorageTimers[key]);
+    msbIdleStorageTimers[key] = setTimeout(function() {
+        delete msbIdleStorageTimers[key];
+        var writer = function() {
+            try {
+                var str = (typeof valueObj === 'string') ? valueObj : JSON.stringify(valueObj);
+                localStorage.setItem(key, str);
+            } catch (e) {}
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(writer, { timeout: 1200 });
+        } else {
+            setTimeout(writer, 16);
+        }
+    }, 350);
+}
+
 function saveAvatarToLocalMem(userKey, hashStr, dataUrl) {
     if (!userKey || !dataUrl) return;
     var k = String(userKey).trim().toLowerCase();
     avatarLocalMem[k] = { h: hashStr || String(dataUrl.length), d: dataUrl };
-    try {
-        localStorage.setItem('msb_avatars_map_v1', JSON.stringify(avatarLocalMem));
-    } catch (e) {}
+    scheduleNonBlockingStorageSet('msb_avatars_map_v1', avatarLocalMem);
 }
 
 function getCachedUserAvatar(userKey, expectedHash) {
@@ -711,7 +745,7 @@ window.handleIncomingChatWS = function(packet) {
             if (!listRoom.some(function(x) { return x.id === msg.id; })) {
                 listRoom.push(msg);
                 if (listRoom.length > 150) listRoom.shift();
-                localStorage.setItem('msb_cache_room_' + packet.room, JSON.stringify(listRoom));
+                scheduleNonBlockingStorageSet('msb_cache_room_' + packet.room, listRoom);
             }
         } catch (e) {}
 
@@ -3006,8 +3040,8 @@ function renderFriends() {
         var safeNameJs = String(friend.name || '').replace(/'/g, "\\'");
         var callBtnsHTML =
             '<div class="friend-calls-row">' +
-                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Аудиозвонок\', \'' + safeNameJs + '\')" title="Аудиозвонок">📞</button>' +
-                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Видеозвонок\', \'' + safeNameJs + '\')" title="Видеозвонок">🎥</button>' +
+                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Аудиозвонок\', \'' + safeNameJs + '\')" title="Аудиозвонок">' + MSB_UI_SVGS.phone + '</button>' +
+                '<button class="friend-call-mini" onclick="event.stopPropagation(); triggerCallInDev(\'Видеозвонок\', \'' + safeNameJs + '\')" title="Видеозвонок">' + MSB_UI_SVGS.video + '</button>' +
             '</div>';
         var delBtnHTML = '<button class="delete-friend-btn" onclick="deleteFriend(' + friendDataEscaped + ', event)">&times;</button>';
 
@@ -3540,7 +3574,7 @@ function cancelVoiceRecord() {
     var btn = document.getElementById('voice-btn');
         if (btn) {
             btn.classList.remove('recording');
-            btn.textContent = '🎙️';
+            btn.innerHTML = MSB_UI_SVGS.mic;
         }
         syncSendOrMicButton();
     if (audioRecorder && audioRecorder.state === 'recording') {
@@ -3564,7 +3598,7 @@ function toggleVoiceRecord() {
         audioRecorder.stop();
         if (btn) {
             btn.classList.remove('recording');
-            btn.textContent = '🎙️';
+            btn.innerHTML = MSB_UI_SVGS.mic;
         }
         syncSendOrMicButton();
     } else {
@@ -3751,7 +3785,7 @@ function discardRoundRecording() {
     var btn = document.getElementById('video-btn');
     if (btn) {
         btn.classList.remove('recording');
-        btn.textContent = '🎥';
+        btn.innerHTML = MSB_UI_SVGS.video;
     }
     if (videoRecorder && videoRecorder.state !== 'inactive') {
         try { videoRecorder.stop(); } catch (e) {}
@@ -3879,10 +3913,10 @@ function toggleVideoRecord() {
 
     if (videoRecorder && videoRecorder.state !== 'inactive') {
         try { videoRecorder.stop(); } catch (e) {}
-        if (btn) {
-            btn.classList.remove('recording');
-            btn.textContent = '🎥';
-        }
+    if (btn) {
+        btn.classList.remove('recording');
+        btn.innerHTML = MSB_UI_SVGS.video;
+    }
         cleanupRoundRecordingUI();
         return;
     }
@@ -4284,7 +4318,7 @@ function fetchMessages() {
                 var combined = Object.values(byId).sort(function(a, b) {
                     return Number(a.timestamp || 0) - Number(b.timestamp || 0);
                 }).slice(-100);
-                localStorage.setItem('msb_cache_room_' + requestedRoom, JSON.stringify(combined));
+                                scheduleNonBlockingStorageSet('msb_cache_room_' + requestedRoom, combined);
             } catch (e) {}
         }, 50);
 
@@ -5332,7 +5366,7 @@ function syncSendOrMicButton(forceStopUi) {
     var isRecAny = isRecAudio || isRecVideo;
 
     if (hasText && !isRecAny) {
-        sendBtn.textContent = '➤';
+        sendBtn.innerHTML = MSB_UI_SVGS.send;
         sendBtn.dataset.mode = 'send';
         sendBtn.classList.remove('is-mic-mode', 'recording', 'ready-send-rec');
     } else {
@@ -5340,15 +5374,11 @@ function syncSendOrMicButton(forceStopUi) {
         sendBtn.classList.add('is-mic-mode');
         sendBtn.classList.toggle('recording', isRecAny);
         if (isRecAny) {
-            sendBtn.textContent = '➤';
+            sendBtn.innerHTML = MSB_UI_SVGS.send;
             sendBtn.classList.add('ready-send-rec');
         } else {
             sendBtn.classList.remove('ready-send-rec');
-            if (tgRecordMediaMode === 'video') {
-                sendBtn.textContent = '🎥';
-            } else {
-                sendBtn.textContent = '🎙️';
-            }
+            sendBtn.innerHTML = (tgRecordMediaMode === 'video') ? MSB_UI_SVGS.video : MSB_UI_SVGS.mic;
         }
     }
 }
@@ -5373,13 +5403,13 @@ function buildTelegramComposerLayout() {
         var fileInput = toolsRow.querySelector('input[type="file"]');
         toolsRow.innerHTML =
             '<div class="msb-wing msb-wing-left" id="msb-wing-left">' +
-                '<button type="button" class="media-btn" onclick="document.getElementById(\'msb-radial-file-input\').click()" title="Прикрепить файл">📎</button>' +
-                '<button type="button" class="media-btn" onclick="openShareContactModal()" title="Поделиться контактом">👤</button>' +
+                '<button type="button" class="media-btn" onclick="document.getElementById(\'msb-radial-file-input\').click()" title="Прикрепить файл">' + MSB_UI_SVGS.clip + '</button>' +
+                '<button type="button" class="media-btn" onclick="openShareContactModal()" title="Поделиться контактом">' + MSB_UI_SVGS.user + '</button>' +
             '</div>' +
-            '<button type="button" id="msb-center-toggle-btn" class="media-btn msb-center-plus-btn" onclick="toggleMsbRadialToolbar(false)" title="Свернуть панель">✖</button>' +
+            '<button type="button" id="msb-center-toggle-btn" class="media-btn msb-center-plus-btn" onclick="toggleMsbRadialToolbar(false)" title="Свернуть панель">' + MSB_UI_SVGS.close + '</button>' +
             '<div class="msb-wing msb-wing-right" id="msb-wing-right">' +
-                '<button type="button" class="media-btn" onclick="openThemeSettingsModal()" title="Темы и Гифки">🎨</button>' +
-                '<button type="button" id="msb-plus-menu-btn" class="media-btn" onclick="event.stopPropagation(); toggleMsbPlusDropdown()" title="Разделы МСБ-55115">➕</button>' +
+                '<button type="button" class="media-btn" onclick="openThemeSettingsModal()" title="Темы и Гифки">' + MSB_UI_SVGS.palette + '</button>' +
+                '<button type="button" id="msb-plus-menu-btn" class="media-btn" onclick="event.stopPropagation(); toggleMsbPlusDropdown()" title="Разделы МСБ-55115">' + MSB_UI_SVGS.plus + '</button>' +
             '</div>';
 
         if (fileInput) {
@@ -5444,7 +5474,7 @@ function buildTelegramComposerLayout() {
         smileBtn.type = 'button';
         smileBtn.id = 'tg-smile-btn';
         smileBtn.className = 'tg-inside-btn tg-smile-btn';
-        smileBtn.textContent = '😊';
+        smileBtn.innerHTML = MSB_UI_SVGS.smile;
         smileBtn.title = 'Смайлики';
         smileBtn.onpointerdown = function(e) {
             e.preventDefault();
@@ -5456,7 +5486,7 @@ function buildTelegramComposerLayout() {
         plusBtn.type = 'button';
         plusBtn.id = 'tg-inside-plus-btn';
         plusBtn.className = 'tg-inside-btn tg-plus-btn';
-        plusBtn.textContent = '➕';
+        plusBtn.innerHTML = MSB_UI_SVGS.plus;
         plusBtn.title = 'Инструменты';
               plusBtn.onpointerdown = function(e) {
             e.preventDefault();
@@ -6404,19 +6434,19 @@ function ensureChatClearTrashBtn() {
         hub.innerHTML = [
             '<button type="button" id="msb-chat-hub-btn" class="msb-chat-hub-btn">',
             '  <span class="hub-mini-trio">',
-            '    <span class="hm-ico hm-call">📞</span>',
-            '    <span class="hm-ico hm-vid">🎥</span>',
-            '    <span class="hm-ico hm-del">🗑️</span>',
+            '    <span class="hm-ico hm-call">' + MSB_UI_SVGS.phone + '</span>',
+            '    <span class="hm-ico hm-vid">' + MSB_UI_SVGS.video + '</span>',
+            '    <span class="hm-ico hm-del">' + MSB_UI_SVGS.trash + '</span>',
             '  </span>',
             '  <span class="hub-caret">▾</span>',
             '</button>',
             '<div id="msb-chat-hub-menu" class="msb-chat-hub-menu">',
-            '  <button type="button" class="msb-hub-item call" id="msb-hub-act-audio">📞</button>',
-            '  <button type="button" class="msb-hub-item video" id="msb-hub-act-video">🎥</button>',
-            '  <button type="button" class="msb-hub-item trash" id="msb-hub-act-trash">🗑️</button>',
+            '  <button type="button" class="msb-hub-item call" id="msb-hub-act-audio" title="Аудиозвонок">' + MSB_UI_SVGS.phone + '</button>',
+            '  <button type="button" class="msb-hub-item video" id="msb-hub-act-video" title="Видеозвонок">' + MSB_UI_SVGS.video + '</button>',
+            '  <button type="button" class="msb-hub-item trash" id="msb-hub-act-trash" title="Очистить чат">' + MSB_UI_SVGS.trash + '</button>',
             '</div>'
-
         ].join('');
+
         targetContainer.appendChild(hub);
 
 
@@ -6566,7 +6596,7 @@ var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
 var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
 var MSB_SROOM_RTC_CFG = {
-  iceCandidatePoolSize: 2,
+  iceCandidatePoolSize: 4,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
   iceTransportPolicy: 'all',
@@ -6579,7 +6609,10 @@ var MSB_SROOM_RTC_CFG = {
       ],
       username: 'msb55115',
       credential: 'msb_pass_55115'
-    }
+    },
+        {
+            urls: 'stun:' + ['stun', 'l', 'google', 'com'].join('.') + ':19302'
+        }
   ]
 };
 
@@ -7316,11 +7349,11 @@ window.toggleMsbStreamFullscreen = function () {
 };
 
 var STREAM_TIERS = [
-  { maxBitrate: 1850000, minBitrate: 700000, scaleDown: 1.0,  maxFps: 24, deg: 'maintain-framerate', label: 'HD Плавный 24fps' },
-  { maxBitrate: 1200000, minBitrate: 450000, scaleDown: 1.0,  maxFps: 24, deg: 'maintain-framerate', label: 'HD Стандарт 24fps' },
-  { maxBitrate: 750000,  minBitrate: 300000, scaleDown: 1.25, maxFps: 20, deg: 'maintain-framerate', label: 'Оптимум 20fps' },
-  { maxBitrate: 420000,  minBitrate: 180000, scaleDown: 1.5,  maxFps: 15, deg: 'maintain-framerate', label: 'Эконом 15fps' },
-  { maxBitrate: 180000,  minBitrate: 80000,  scaleDown: 2.0,  maxFps: 12, deg: 'maintain-framerate', label: 'Слабая сеть 12fps' }
+  { maxBitrate: 1850000, minBitrate: 650000, scaleDown: 1.0,  maxFps: 24, deg: 'maintain-framerate', label: 'HD Плавный 24fps' },
+  { maxBitrate: 1150000, minBitrate: 420000, scaleDown: 1.0,  maxFps: 22, deg: 'maintain-framerate', label: 'HD Стандарт 22fps' },
+  { maxBitrate: 680000,  minBitrate: 260000, scaleDown: 1.25, maxFps: 18, deg: 'maintain-framerate', label: 'Оптимум 18fps' },
+  { maxBitrate: 360000,  minBitrate: 140000, scaleDown: 1.6,  maxFps: 15, deg: 'maintain-framerate', label: 'Эконом 15fps' },
+  { maxBitrate: 150000,  minBitrate: 65000,  scaleDown: 2.2,  maxFps: 10, deg: 'balanced',           label: 'Слабая сеть 10fps' }
 ];
 
 function getInitialStreamTierIndex() {
@@ -7560,6 +7593,9 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
     var player = document.getElementById('msb-sroom-player');
     var sb = document.getElementById('msb-sroom-status-bar');
     if (!player || !ev.track) return;
+    if (ev.receiver && typeof ev.receiver.playoutDelayHint !== 'undefined') {
+      ev.receiver.playoutDelayHint = 0.12;
+    }
 
     if (ev.track.kind === 'audio') {
       var aStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);

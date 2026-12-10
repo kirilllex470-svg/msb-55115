@@ -2682,7 +2682,11 @@ function sendCancelCallFcm(fromUser, targetKey) {
 }
 
 
-const wss = new WebSocket.Server({ server: server, maxPayload: 20 * 1024 * 1024 });
+const wss = new WebSocket.Server({
+    server: server,
+    maxPayload: 20 * 1024 * 1024,
+    perMessageDeflate: false
+});
 
 
 function broadcastWS(obj) {

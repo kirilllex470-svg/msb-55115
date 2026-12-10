@@ -3452,18 +3452,22 @@ var msbCall = {
 var DOT = String.fromCharCode(46);
 var MSB_TURN_IP = ['130', '49', '211', '32'].join(DOT);
 var MSB_RTC_CFG = {
-    iceCandidatePoolSize: 2,
+    iceCandidatePoolSize: 4,
     bundlePolicy: 'max-bundle',
     rtcpMuxPolicy: 'require',
     iceTransportPolicy: 'all',
     iceServers: [
         {
             urls: [
-                'turn:' + MSB_TURN_IP + ':443?transport=tcp',
-                'turn:' + MSB_TURN_IP + ':443?transport=udp'
+                'stun:' + MSB_TURN_IP + ':443',
+                'turn:' + MSB_TURN_IP + ':443?transport=udp',
+                'turn:' + MSB_TURN_IP + ':443?transport=tcp'
             ],
             username: 'msb55115',
             credential: 'msb_pass_55115'
+        },
+        {
+            urls: 'stun:' + ['stun', 'l', 'google', 'com'].join('.') + ':19302'
         }
     ]
 };
@@ -3537,13 +3541,13 @@ function ensureMsbCallModal() {
     var btnAcc = document.createElement('button');
     btnAcc.type = 'button';
     btnAcc.className = 'msb-call-btn accept';
-    btnAcc.textContent = '📞 Принять';
+    btnAcc.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:5px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Принять';
     btnAcc.onclick = function() { window.acceptMsbAudioCall(); };
 
     var btnDec = document.createElement('button');
     btnDec.type = 'button';
     btnDec.className = 'msb-call-btn hangup';
-    btnDec.textContent = '✖ Сброс';
+    btnDec.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="vertical-align:middle;margin-right:5px;"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>Сброс';
     btnDec.onclick = function() { window.endMsbAudioCall(true, 'declined'); };
 
     incRow.appendChild(btnAcc);
@@ -3803,61 +3807,63 @@ window.toggleMsbCallControlsPanel = function(collapse) {
     var dock = document.getElementById('msb-call-controls-dock');
     var vidHub = document.getElementById('msb-video-bottom-hub');
     var vidDrawer = document.getElementById('msb-vid-horizontal-drawer');
+    var miniFlipBtn = document.getElementById('msb-vid-mini-flip');
     var plusBtn = document.getElementById('msb-vid-plus-toggle');
     var badgeEl = document.getElementById('msb-call-badge');
     var nmEl = document.getElementById('msb-call-name');
     var stEl = document.getElementById('msb-call-status');
 
-    if (!isVid) {
-        if (cardBox) {
-            cardBox.style.maxWidth = '';
-            cardBox.style.width = '';
-            cardBox.style.height = '';
-            cardBox.style.padding = '';
-        }
-        if (nmEl) { nmEl.style.position = ''; nmEl.style.top = ''; nmEl.style.left = ''; nmEl.style.background = ''; nmEl.style.padding = ''; }
-        if (stEl) { stEl.style.position = ''; stEl.style.top = ''; stEl.style.left = ''; stEl.style.background = ''; stEl.style.padding = ''; }
-        if (dock) dock.style.display = 'flex';
-        if (vidHub) vidHub.style.display = 'none';
-        return;
-    }
-
-    if (cardBox) {
-        cardBox.style.maxWidth = '98vw';
-        cardBox.style.width = '98vw';
-        cardBox.style.height = '94vh';
-        cardBox.style.padding = '6px';
-        cardBox.style.position = 'relative';
-    }
-    if (vStage) {
-        vStage.style.height = 'calc(94vh - 58px)';
-        vStage.style.margin = '0 0 46px 0';
-    }
-    if (badgeEl) badgeEl.style.display = 'none';
-    if (nmEl) {
-        nmEl.style.display = 'block';
-        nmEl.style.position = 'absolute';
-        nmEl.style.top = '14px';
-        nmEl.style.left = '14px';
-        nmEl.style.zIndex = '22';
-        nmEl.style.background = 'rgba(9,13,22,0.72)';
-        nmEl.style.padding = '3px 10px';
-        nmEl.style.borderRadius = '10px';
-        nmEl.style.fontSize = '14px';
-    }
-    if (stEl) {
-        stEl.style.display = 'block';
-        stEl.style.position = 'absolute';
-        stEl.style.top = '42px';
-        stEl.style.left = '14px';
-        stEl.style.zIndex = '22';
-        stEl.style.background = 'rgba(9,13,22,0.72)';
-        stEl.style.padding = '2px 10px';
-        stEl.style.borderRadius = '10px';
-        stEl.style.fontSize = '12px';
-    }
     if (dock) dock.style.display = 'none';
     if (vidHub) vidHub.style.display = 'flex';
+    if (miniFlipBtn) miniFlipBtn.style.display = isVid ? 'flex' : 'none';
+
+    if (!isVid) {
+        if (cardBox) {
+            cardBox.style.maxWidth = '360px';
+            cardBox.style.width = '94vw';
+            cardBox.style.height = 'auto';
+            cardBox.style.padding = '24px 18px 66px 18px';
+            cardBox.style.position = 'relative';
+        }
+        if (badgeEl) badgeEl.style.display = 'inline-block';
+        if (nmEl) { nmEl.style.position = ''; nmEl.style.top = ''; nmEl.style.left = ''; nmEl.style.background = ''; nmEl.style.padding = ''; nmEl.style.fontSize = ''; }
+        if (stEl) { stEl.style.position = ''; stEl.style.top = ''; stEl.style.left = ''; stEl.style.background = ''; stEl.style.padding = ''; stEl.style.fontSize = ''; stEl.style.marginBottom = '10px'; }
+    } else {
+        if (cardBox) {
+            cardBox.style.maxWidth = '98vw';
+            cardBox.style.width = '98vw';
+            cardBox.style.height = '94vh';
+            cardBox.style.padding = '6px';
+            cardBox.style.position = 'relative';
+        }
+        if (vStage) {
+            vStage.style.height = 'calc(94vh - 58px)';
+            vStage.style.margin = '0 0 46px 0';
+        }
+        if (badgeEl) badgeEl.style.display = 'none';
+        if (nmEl) {
+            nmEl.style.display = 'block';
+            nmEl.style.position = 'absolute';
+            nmEl.style.top = '14px';
+            nmEl.style.left = '14px';
+            nmEl.style.zIndex = '22';
+            nmEl.style.background = 'rgba(9,13,22,0.72)';
+            nmEl.style.padding = '3px 10px';
+            nmEl.style.borderRadius = '10px';
+            nmEl.style.fontSize = '14px';
+        }
+        if (stEl) {
+            stEl.style.display = 'block';
+            stEl.style.position = 'absolute';
+            stEl.style.top = '42px';
+            stEl.style.left = '14px';
+            stEl.style.zIndex = '22';
+            stEl.style.background = 'rgba(9,13,22,0.72)';
+            stEl.style.padding = '2px 10px';
+            stEl.style.borderRadius = '10px';
+            stEl.style.fontSize = '12px';
+        }
+    }
 
     var expanded = !msbCall.controlsCollapsed;
     if (vidDrawer) vidDrawer.style.display = expanded ? 'flex' : 'none';
@@ -3865,6 +3871,7 @@ window.toggleMsbCallControlsPanel = function(collapse) {
         plusBtn.innerHTML = expanded ? window.MSB_CALL_SVGS.close : window.MSB_CALL_SVGS.plus;
     }
 };
+
 
 function showMsbCallModal(peerName, statusTxt, incomingWait) {
     var modal = ensureMsbCallModal();
@@ -3893,9 +3900,10 @@ function showMsbCallModal(peerName, statusTxt, incomingWait) {
     if (minBtn) minBtn.style.display = incomingWait ? 'none' : 'block';
 
     if (!incomingWait) {
-        if (isVid) msbCall.controlsCollapsed = true;
-        window.toggleMsbCallControlsPanel(Boolean(msbCall.controlsCollapsed));
+        msbCall.controlsCollapsed = true;
+        window.toggleMsbCallControlsPanel(true);
     } else {
+
         var cardBox = document.getElementById('msb-call-card-box');
         if (cardBox) {
             cardBox.style.maxWidth = '';
@@ -3990,6 +3998,9 @@ function createMsbPeer(partnerName) {
 
     pc.ontrack = function(ev) {
         ensureMsbCallModal();
+        if (ev.receiver && typeof ev.receiver.playoutDelayHint !== 'undefined') {
+            ev.receiver.playoutDelayHint = 0.08;
+        }
         var firstStream = (ev.streams && ev.streams.length > 0) ? ev.streams.at(0) : null;
         var remStream = firstStream || new MediaStream([ev.track]);
 
@@ -4039,6 +4050,30 @@ function createMsbPeer(partnerName) {
         }
     };
 
+    var triggerCallIceRestart = async function() {
+        if (!msbCall.pc || msbCall.pc !== pc || msbCall.state === 'idle') return;
+        var now = Date.now();
+        if (msbCall._lastIceRestart && (now - msbCall._lastIceRestart < 4000)) return;
+        msbCall._lastIceRestart = now;
+        try {
+            if (typeof pc.restartIce === 'function') pc.restartIce();
+            if (pc.signalingState === 'stable') {
+                var reOffer = await pc.createOffer({
+                    iceRestart: true,
+                    offerToReceiveAudio: true,
+                    offerToReceiveVideo: msbCall.isVideo
+                });
+                await pc.setLocalDescription(reOffer);
+                sendMsbCallWS({
+                    type: 'call_renegotiate',
+                    from: me,
+                    to: partnerName,
+                    sdp: pc.localDescription
+                });
+            }
+        } catch (e) {}
+    };
+
     pc.oniceconnectionstatechange = function() {
         if (!msbCall.pc) return;
         var ice = msbCall.pc.iceConnectionState;
@@ -4047,14 +4082,27 @@ function createMsbPeer(partnerName) {
             onMsbCallConnected();
             startMsbCallAdaptiveLoop(pc);
         } else if (ice === 'disconnected') {
+            var stEl = document.getElementById('msb-call-status');
+            if (stEl) stEl.textContent = '⏳ Слабая сеть, перестроение канала...';
+            setTimeout(function() {
+                if (msbCall.pc === pc && pc.iceConnectionState === 'disconnected') {
+                    triggerCallIceRestart();
+                }
+            }, 1800);
             if (msbCall.discTimer) clearTimeout(msbCall.discTimer);
             msbCall.discTimer = setTimeout(function() {
                 if (msbCall.pc && (msbCall.pc.iceConnectionState === 'disconnected' || msbCall.pc.iceConnectionState === 'failed')) {
                     window.endMsbAudioCall(true, 'network_fail');
                 }
-            }, 20000);
+            }, 25000);
         } else if (ice === 'failed') {
-            window.endMsbAudioCall(true, 'network_fail');
+            triggerCallIceRestart();
+            if (msbCall.discTimer) clearTimeout(msbCall.discTimer);
+            msbCall.discTimer = setTimeout(function() {
+                if (msbCall.pc === pc && pc.iceConnectionState === 'failed') {
+                    window.endMsbAudioCall(true, 'network_fail');
+                }
+            }, 12000);
         }
     };
 
@@ -4063,18 +4111,20 @@ function createMsbPeer(partnerName) {
         var st = msbCall.pc.connectionState;
         if (st === 'connected') {
             onMsbCallConnected();
-        } else if ((st === 'failed' || st === 'closed') && msbCall.state !== 'idle') {
+        } else if (st === 'closed' && msbCall.state !== 'idle') {
             window.endMsbAudioCall(true, 'network_fail');
         }
     };
+
     return pc;
 }
 
 var MSB_CALL_TIERS = [
-    { vBitrate: 1800000, vMin: 600000, aBitrate: 64000, scale: 1.0,  fps: 30 },
-    { vBitrate: 1000000, vMin: 350000, aBitrate: 48000, scale: 1.0,  fps: 24 },
-    { vBitrate: 520000,  vMin: 180000, aBitrate: 32000, scale: 1.35, fps: 18 },
-    { vBitrate: 220000,  vMin: 90000,  aBitrate: 24000, scale: 1.8,  fps: 12 }
+    { vBitrate: 1600000, vMin: 550000, aBitrate: 64000, scale: 1.0,  fps: 28 },
+    { vBitrate: 900000,  vMin: 320000, aBitrate: 48000, scale: 1.15, fps: 24 },
+    { vBitrate: 450000,  vMin: 160000, aBitrate: 32000, scale: 1.5,  fps: 18 },
+    { vBitrate: 200000,  vMin: 80000,  aBitrate: 24000, scale: 2.0,  fps: 14 },
+    { vBitrate: 95000,   vMin: 45000,  aBitrate: 18000, scale: 2.75, fps: 10 }
 ];
 
 function applyMsbCallTier(pc, tierIdx) {
@@ -4084,16 +4134,19 @@ function applyMsbCallTier(pc, tierIdx) {
             if (!sender.track) return;
             var params = sender.getParameters();
             if (!params.encodings || !params.encodings.length) params.encodings = [{}];
-            params.encodings[0].networkPriority = 'high';
-            params.encodings[0].priority = 'high';
             if (sender.track.kind === 'video') {
+                if ('contentHint' in sender.track) sender.track.contentHint = 'motion';
                 params.encodings[0].maxBitrate = t.vBitrate;
                 params.encodings[0].minBitrate = t.vMin;
                 params.encodings[0].maxFramerate = t.fps;
                 params.encodings[0].scaleResolutionDownBy = t.scale;
-                params.degradationPreference = 'balanced';
+                params.encodings[0].networkPriority = 'medium';
+                params.encodings[0].priority = 'medium';
+                params.degradationPreference = 'maintain-framerate';
             } else if (sender.track.kind === 'audio') {
                 params.encodings[0].maxBitrate = t.aBitrate;
+                params.encodings[0].networkPriority = 'high';
+                params.encodings[0].priority = 'high';
             }
             sender.setParameters(params).catch(function() {});
         });
@@ -4104,7 +4157,8 @@ function startMsbCallAdaptiveLoop(pc) {
     if (msbCall.statsTimer) clearInterval(msbCall.statsTimer);
     var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     var eff = conn ? String(conn.effectiveType || '').toLowerCase() : '';
-    var tier = (eff === '2g' || eff === 'slow-2g') ? 3 : (eff === '3g' ? 2 : 0);
+    var dl = conn ? Number(conn.downlink || 10) : 10;
+    var tier = (eff === '2g' || eff === 'slow-2g' || dl <= 0.3) ? 4 : ((eff === '3g' || dl <= 1.4) ? 2 : 1);
     var goodStreak = 0, prevSent = 0, prevLost = 0;
     applyMsbCallTier(pc, tier);
 
@@ -4116,29 +4170,38 @@ function startMsbCallAdaptiveLoop(pc) {
         }
         try {
             var stats = await pc.getStats();
-            var rtt = 0, sent = 0, lost = 0;
+            var rtt = 0, sent = 0, lost = 0, availOut = 0;
             stats.forEach(function(rep) {
                 if (rep.type === 'outbound-rtp') sent += (rep.packetsSent || 0);
                 if (rep.type === 'remote-inbound-rtp') {
                     lost += (rep.packetsLost || 0);
                     if (rep.roundTripTime) rtt = Math.max(rtt, rep.roundTripTime);
                 }
-                if (rep.type === 'candidate-pair' && rep.state === 'succeeded' && !rtt && rep.currentRoundTripTime) {
-                    rtt = rep.currentRoundTripTime;
+                if (rep.type === 'candidate-pair' && rep.state === 'succeeded') {
+                    availOut = rep.availableOutgoingBitrate || 0;
+                    if (!rtt && rep.currentRoundTripTime) rtt = rep.currentRoundTripTime;
                 }
             });
             var dSent = Math.max(0, sent - prevSent);
             var dLost = Math.max(0, lost - prevLost);
             prevSent = sent; prevLost = lost;
             var lossRate = (dSent + dLost) > 0 ? (dLost / (dSent + dLost)) : 0;
+            var curTarget = MSB_CALL_TIERS[tier].vBitrate;
 
-            if ((lossRate > 0.05 || rtt > 0.35) && tier < MSB_CALL_TIERS.length - 1) {
+            var severeCongestion = (lossRate > 0.09) || (rtt > 0.55);
+            var mildCongestion = (lossRate > 0.035) || (rtt > 0.30) || (msbCall.isVideo && availOut > 0 && availOut < curTarget * 0.72);
+
+            if (severeCongestion && tier < MSB_CALL_TIERS.length - 1) {
+                tier = Math.min(MSB_CALL_TIERS.length - 1, tier + 2);
+                goodStreak = 0;
+                applyMsbCallTier(pc, tier);
+            } else if (mildCongestion && tier < MSB_CALL_TIERS.length - 1) {
                 tier++;
                 goodStreak = 0;
                 applyMsbCallTier(pc, tier);
-            } else if (lossRate < 0.02 && (rtt === 0 || rtt < 0.22) && tier > 0) {
+            } else if (lossRate < 0.015 && (rtt === 0 || rtt < 0.22) && tier > 0) {
                 goodStreak++;
-                if (goodStreak >= 3) {
+                if (goodStreak >= 4) {
                     tier--;
                     goodStreak = 0;
                     applyMsbCallTier(pc, tier);
@@ -4416,8 +4479,8 @@ function syncMsbCallControls() {
         mBtn.classList.toggle('muted', msbCall.muted);
     }
     var miniMute = document.getElementById('msb-mini-pill-mute');
-    if (miniMute) {
-        miniMute.textContent = msbCall.muted ? '🔇' : '🎙️';
+    if (miniMute && window.MSB_CALL_SVGS) {
+        miniMute.innerHTML = msbCall.muted ? window.MSB_CALL_SVGS.micOff : window.MSB_CALL_SVGS.micOn;
         miniMute.style.background = msbCall.muted ? '#dc2626' : 'rgba(255,255,255,0.14)';
     }
     var vidMute = document.getElementById('msb-vid-mini-mute');
@@ -4573,6 +4636,20 @@ window.handleMsbAudioCallWS = async function(msg) {
         }
         return;
 
+    }
+
+    if (msg.type === 'call_renegotiate' && msbCall.pc && msg.sdp) {
+        try {
+            if (msg.sdp.type === 'offer') {
+                await msbCall.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+                var reAns = await msbCall.pc.createAnswer();
+                await msbCall.pc.setLocalDescription(reAns);
+                sendMsbCallWS({ type: 'call_renegotiate', from: me, to: msg.from, sdp: msbCall.pc.localDescription });
+            } else if (msg.sdp.type === 'answer') {
+                await msbCall.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            }
+        } catch (e) {}
+        return;
     }
 
     if (msg.type === 'call_answer' && msbCall.state === 'calling') {

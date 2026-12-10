@@ -6752,3 +6752,118 @@ body.theme-sunset .msb-pin-support-themed-btn {
     box-sizing: border-box !important;
 }
 
+/* === ФИНАЛЬНАЯ ОПТИМИЗАЦИЯ 60/120 FPS НА ВСЕХ ТЕЛЕФОНАХ (БЕЗ ИЗМЕНЕНИЯ ДИЗАЙНА) === */
+#messenger-modal .friend-item {
+    content-visibility: auto;
+    contain-intrinsic-size: 0 74px;
+}
+
+#messenger-modal .message-row:not(.msb-pending-row) {
+    content-visibility: auto;
+    contain-intrinsic-size: 0 62px;
+}
+
+.notifications-list .notif-item {
+    content-visibility: auto;
+    contain-intrinsic-size: 0 48px;
+}
+
+/* Авто-пауза всех GPU-анимаций, когда приложение свёрнуто или окно закрыто */
+body.msb-app-hidden *,
+body.msb-app-hidden *::before,
+body.msb-app-hidden *::after,
+#msb-system-directory-modal[style*="none"] *,
+#messenger-modal[style*="none"] * {
+    animation-play-state: paused !important;
+}
+
+/* Пауза мелких пульсаций во время быстрого скролла пальцем */
+#messages.is-scrolling .friend-avatar-online,
+#messages.is-scrolling .call-live-green,
+#messages.is-scrolling .msb-live-emoji {
+    animation-play-state: paused !important;
+}
+
+/* === ЕДИНЫЕ ВЕКТОРНЫЕ SVG-ИКОНКИ МЕССЕНДЖЕРА И ЗВОНКОВ ПОД ВСЕ 6 ТЕМ === */
+.msb-svg-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+/* Кнопки звонков в списке друзей и в выпадающем хабе под текущую тему */
+#messenger-modal .friend-call-mini,
+#messenger-modal .msb-chat-hub-btn,
+#messenger-modal .msb-hub-item.call,
+#messenger-modal .msb-hub-item.video {
+    background: linear-gradient(135deg, var(--accent, #22c55e), rgba(15, 23, 42, 0.9)) !important;
+    border: 1.5px solid var(--accent, #4ade80) !important;
+    color: #ffffff !important;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
+}
+
+body.theme-military #messenger-modal .friend-call-mini,
+body.theme-military #messenger-modal .msb-chat-hub-btn,
+body.theme-military #messenger-modal .msb-hub-item.call,
+body.theme-military #messenger-modal .msb-hub-item.video {
+    background: linear-gradient(135deg, #16a34a, #064e3b) !important;
+    border-color: #4ade80 !important;
+}
+
+body.theme-rocket #messenger-modal .friend-call-mini,
+body.theme-rocket #messenger-modal .msb-chat-hub-btn,
+body.theme-rocket #messenger-modal .msb-hub-item.call,
+body.theme-rocket #messenger-modal .msb-hub-item.video {
+    background: linear-gradient(135deg, #ea580c, #7c2d12) !important;
+    border-color: #fb923c !important;
+}
+
+body.theme-cosmic #messenger-modal .friend-call-mini,
+body.theme-cosmic #messenger-modal .msb-chat-hub-btn,
+body.theme-cosmic #messenger-modal .msb-hub-item.call,
+body.theme-cosmic #messenger-modal .msb-hub-item.video {
+    background: linear-gradient(135deg, #7c3aed, #312e81) !important;
+    border-color: #c084fc !important;
+}
+
+body.theme-neon #messenger-modal .friend-call-mini,
+body.theme-neon #messenger-modal .msb-chat-hub-btn,
+body.theme-neon #messenger-modal .msb-hub-item.call,
+body.theme-neon #messenger-modal .msb-hub-item.video {
+    background: linear-gradient(135deg, #ec4899, #7e22ce) !important;
+    border-color: #f472b6 !important;
+}
+
+body.theme-ocean #messenger-modal .friend-call-mini,
+body.theme-ocean #messenger-modal .msb-chat-hub-btn,
+body.theme-ocean #messenger-modal .msb-hub-item.call,
+body.theme-ocean #messenger-modal .msb-hub-item.video {
+    background: linear-gradient(135deg, #06b6d4, #0369a1) !important;
+    border-color: #67e8f9 !important;
+}
+
+body.theme-sunset #messenger-modal .friend-call-mini,
+body.theme-sunset #messenger-modal .msb-chat-hub-btn,
+body.theme-sunset #messenger-modal .msb-hub-item.call,
+body.theme-sunset #messenger-modal .msb-hub-item.video {
+    background: linear-gradient(135deg, #f59e0b, #be123c) !important;
+    border-color: #fde68a !important;
+}
+
+/* Нижняя капсула управления звонком (аудио и видео) под цвет активной темы */
+#msb-video-bottom-hub {
+    border-color: var(--accent, #38bdf8) !important;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.85), 0 0 16px rgba(56, 189, 248, 0.25) !important;
+}
+
+#msb-vid-plus-toggle,
+#msb-vid-mini-chat {
+    background: linear-gradient(135deg, var(--accent, #0284c7), rgba(15, 23, 42, 0.92)) !important;
+    border-color: var(--accent, #38bdf8) !important;
+    color: #ffffff !important;
+}
+
+
