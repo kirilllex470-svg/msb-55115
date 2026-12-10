@@ -1396,10 +1396,22 @@ jobs:
               private volatile boolean isJsFrameInFlight = false;
 
               @Override
+              public void onBackPressed() {
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      getBridge().getWebView().evaluateJavascript(
+                          "(function(){ return window.handleMsbHardwareBack ? window.handleMsbHardwareBack() : false; })()",
+                          result -> {}
+                      );
+                      return;
+                  }
+              }
+
+              @Override
               public void onPause() {
                   super.onPause();
                   keepWebViewAliveForStream();
               }
+
 
               @Override
               public void onStop() {
