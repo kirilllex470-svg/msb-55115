@@ -3750,3 +3750,12 @@ async function transcribeAudioOfflineWhisper(inputAudioPath) {
         try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch (e) {}
     }
 }
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, '0.0.0.0', function() {
+    console.log('🚀 ЕДИНЫЙ СЕРВЕР МСБ-55115 ЗАПУЩЕН НА ПОРТУ ' + PORT + ' | СБОРКА: ' + SERVER_BOOT_TIME);
+});
+server.timeout = 0;
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 70000;
+
