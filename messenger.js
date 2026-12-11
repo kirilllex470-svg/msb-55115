@@ -8359,7 +8359,7 @@ window.handleMsbStreamRoomWS = async function (msg) {
         }
       });
     }
-    if (!msbLiveKitRoom && msbStreamHub.currentRoom) {
+    if (!msbLiveKitRoom && !msbStreamHub.nativeCaptureActive && msbStreamHub.currentRoom) {
       connectToLiveKitSfu(msbStreamHub.currentRoom.id, me).catch(function () {});
     }
 
@@ -8604,14 +8604,19 @@ window.onNativeScreenShareReady = function (granted) {
     if (stBar) stBar.textContent = '❌ Запись экрана отклонена.';
     return;
   }
+  if (msbLiveKitRoom) {
+    try { msbLiveKitRoom.disconnect(); } catch (e) {}
+    msbLiveKitRoom = null;
+  }
   msbStreamHub.nativeCaptureActive = true;
   msbStreamHub.isBroadcaster = true;
   if (window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
     window.MsbNative.setStreamMicMuted(Boolean(msbStreamHub.voiceMuted));
   }
   if (btn) btn.textContent = '⏹ Стоп';
-  if (stBar) stBar.textContent = '🟢 Нативный эфир активен!';
+  if (stBar) stBar.textContent = '🟢 Захват экрана запущен (Selectel SFU)!';
 };
+
 
 // Обратная совместимость со старыми версиями APK (покадровая передача Base64)
 /* === МОДУЛЬ ОБНОВЛЕНИЙ МСБ-55115 (ЧАСТЬ 1/5: КАСТОМНЫЕ SVG-СМАЙЛЫ) === */
