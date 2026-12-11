@@ -178,9 +178,9 @@ function openMsbOutboxIDB() {
 }
 
 function saveOutboxItemToIDB(item) {
-    if (!item || !item.lid) return;
+    if (!item || !item.lid) return Promise.resolve();
     var storeItem = function(bufferData, mimeStr) {
-        openMsbOutboxIDB().then(function(db) {
+        return openMsbOutboxIDB().then(function(db) {
             if (!db) return;
             try {
                 var clean = Object.assign({}, item);
@@ -188,7 +188,7 @@ function saveOutboxItemToIDB(item) {
                 delete clean._wsFallbackTimer;
                 if (bufferData) {
                     clean.blobBuffer = bufferData;
-                    clean.blobMime = mimeStr || 'application/octet-stream';
+                    clean.blobMime = mimeStr || 'audio/webm';
                     delete clean.blob;
                 }
                 var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
@@ -197,17 +197,26 @@ function saveOutboxItemToIDB(item) {
         });
     };
 
-    if (item.blob && typeof item.blob.arrayBuffer === 'function') {
-        var mime = item.blob.type || 'application/octet-stream';
-        item.blob.arrayBuffer().then(function(ab) {
-            storeItem(ab, mime);
-        }).catch(function() {
-            storeItem(null, '');
+    if (item.blob && item.blob.size > 0) {
+        var mime = (item.blob.type || 'audio/webm').split(';')[0];
+        return new Promise(function(resolve) {
+            try {
+                var fr = new FileReader();
+                fr.onload = function() {
+                    storeItem(fr.result, mime).then(resolve);
+                };
+                fr.onerror = function() {
+                    storeItem(null, mime).then(resolve);
+                };
+                fr.readAsArrayBuffer(item.blob);
+            } catch (e) {
+                storeItem(null, mime).then(resolve);
+            }
         });
-    } else {
-        storeItem(null, '');
     }
+    return storeItem(null, '');
 }
+
 
 function removeOutboxItemFromIDB(lid) {
     if (!lid) return;
@@ -256,10 +265,13 @@ function restoreFullOutboxFromIDB(onDone) {
                     }
                 });
 
+                // Удаляем осиротевшие медиа ТОЛЬКО если им больше 30 секунд (чтобы не стереть свежезаписанное голосовое во время записи в IDB)
+                var nowMs = Date.now();
                 msbOutboxQueue = msbOutboxQueue.filter(function(q) {
                     if (!q || !q.lid) return false;
                     var isMediaType = (q.type === 'audio' || q.type === 'video' || q.type === 'file');
-                    if (isMediaType && (!q.blob || !q.blob.size) && !idbLids.has(q.lid)) {
+                    var ageMs = nowMs - Number(q.ts || nowMs);
+                    if (isMediaType && (!q.blob || !q.blob.size) && !idbLids.has(q.lid) && ageMs > 30000) {
                         removePendingBackupRecord(q.lid);
                         return false;
                     }
@@ -268,6 +280,12 @@ function restoreFullOutboxFromIDB(onDone) {
 
                 saveTextOutboxToStorage();
                 renderPendingBubbles();
+                if (currentRoomId) {
+                    var mDivNow = getMessagesDiv();
+                    if (mDivNow && mDivNow.querySelectorAll('.message-row').length === 0) {
+                        renderPendingBubbles();
+                    }
+                }
                 if (added || msbOutboxQueue.length > 0) flushOutboxQueue();
                 if (typeof onDone === 'function') onDone();
             };
@@ -1389,7 +1407,9 @@ function getMergedPendingForRoom(roomLow) {
     var targetRoom = String(roomLow || '').trim().toLowerCase();
     if (!targetRoom) return [];
 
-    // 1. Читаем из неубиваемого словаря msb_pending_forever_v1
+  
+    // 1. Читаем из неубиваемого словаря msb_pending_forever_v1 (для медиа подтягиваем сам файл из IDB!)
+    var needIdbReload = false;
     try {
         var rawForever = localStorage.getItem('msb_pending_forever_v1');
         var mapForever = rawForever ? JSON.parse(rawForever) : {};
@@ -1397,13 +1417,19 @@ function getMergedPendingForRoom(roomLow) {
             var it = mapForever[k];
             if (it && it.lid) {
                 it.room = String(it.room || '').trim().toLowerCase();
+                var isMedia = (it.type === 'audio' || it.type === 'video' || it.type === 'file');
                 if (!msbOutboxQueue.some(function(q) { return q && q.lid === it.lid; })) {
                     it._inFlight = 0;
                     msbOutboxQueue.push(it);
+                    if (isMedia) needIdbReload = true;
                 }
             }
         });
     } catch (e) {}
+    if (needIdbReload && typeof restoreFullOutboxFromIDB === 'function') {
+        restoreFullOutboxFromIDB();
+    }
+
 
     // 2. Читаем из msb_edge_q
     try {
@@ -3766,9 +3792,11 @@ function toggleVoiceRecord() {
                     return;
                 }
                 var readyTranscript = '';
-                var mimeUsed = audioRecorder.mimeType || 'audio/webm';
-                var ext = mimeUsed.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
-                var blob = new Blob(audioChunks, { type: mimeUsed });
+                var rawMime = audioRecorder.mimeType || 'audio/webm';
+                var cleanMime = rawMime.indexOf('mp4') !== -1 ? 'audio/mp4' : 'audio/webm';
+                var ext = cleanMime === 'audio/mp4' ? 'mp4' : 'webm';
+                var blob = new Blob(audioChunks, { type: cleanMime });
+                if (!blob || blob.size < 100) return;
                 var qId = quotedMessageId || null, qTxt = quotedMessageText || null, qSnd = quotedMessageSender || null;
                 cancelReply();
 
@@ -3805,7 +3833,8 @@ function toggleVoiceRecord() {
             }, 250);
 
 
-                       audioRecorder.start();
+                                   audioRecorder.start(250);
+
 
             if (btn) {
                 btn.classList.add('recording');
@@ -6966,8 +6995,8 @@ window.openCreateStreamRoomModal = function () {
       '  <label style="font-size:12px; color:#94a3b8;">Название комнаты:</label>',
       '  <input type="text" id="msb-sroom-name-inp" placeholder="Например: Оперативный стрим">',
       '  <div id="msb-sroom-bpla-pin-box" style="display:none; margin-top:6px;">',
-      '    <label style="font-size:12px; color:#facc15; font-weight:bold;">🔐 Подтвердите 6-значный ПИН БПЛА:</label>',
-      '    <input type="password" id="msb-sroom-bpla-pin-inp" inputmode="numeric" maxlength="6" placeholder="Введите 6 цифр ПИН..." oninput="this.value=this.value.replace(/\\D/g,\'\').slice(0,6)">',
+      '    <label style="font-size:12px; color:#facc15; font-weight:bold;">🔐 Подтвердите 4-значный ПИН БПЛА:</label>',
+      '    <input type="password" id="msb-sroom-bpla-pin-inp" inputmode="numeric" maxlength="4" placeholder="Введите 4 цифры ПИН..." oninput="this.value=this.value.replace(/\\D/g,\'\').slice(0,4)">',
       '  </div>',
       '  <div style="margin: 10px 0;">',
       '    <div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">Доступ к комнате:</div>',
@@ -7023,11 +7052,10 @@ window.submitCreateStreamRoom = function () {
   var streamPin = '';
   if (isCurrentUserBplaOnly()) {
     streamPin = String((document.getElementById('msb-sroom-bpla-pin-inp') || {}).value || '').trim();
-    if (!/^\d{6}$/.test(streamPin)) {
-      return alert('❌ Введите 6-значный ПИН-код подразделения БПЛА для подтверждения!');
+    if (!/^\d{4}$/.test(streamPin)) {
+      return alert('❌ Введите 4-значный ПИН-код подразделения БПЛА для подтверждения!');
     }
   }
-
   var name = (document.getElementById('msb-sroom-name-inp').value || '').trim() || ('Стрим ' + me);
   var visEl = document.querySelector('input[name="msbSroomVis"]:checked');
   var visibility = visEl ? visEl.value : 'all';
@@ -8799,8 +8827,10 @@ fetchMessages = function() {
 
     loadRoomMessagesFromPhone(requestedRoom).then(function(phoneMsgs) {
         if (String(currentRoomId || '').trim().toLowerCase() !== requestedRoom) return;
-        if (renderedMsgIds.size === 0 && phoneMsgs.length > 0) {
-            applyMessagesToDOM(mDiv, injectPendingIntoMessagesList(requestedRoom, phoneMsgs), isModalOpen);
+        var initialWithPending = injectPendingIntoMessagesList(requestedRoom, phoneMsgs);
+        if (renderedMsgIds.size === 0) {
+            applyMessagesToDOM(mDiv, initialWithPending, isModalOpen);
+            renderPendingBubbles();
         }
 
         var lastTs = 0;
@@ -8856,7 +8886,14 @@ fetchMessages = function() {
 
                 applyMessagesToDOM(mDiv, injectPendingIntoMessagesList(requestedRoom, merged), isModalOpen);
             })
-            .catch(function() { isFetchingMessages = false; });
+            .catch(function() {
+                isFetchingMessages = false;
+                if (String(currentRoomId || '').trim().toLowerCase() === requestedRoom) {
+                    var offlineMerged = injectPendingIntoMessagesList(requestedRoom, phoneMsgs);
+                    applyMessagesToDOM(mDiv, offlineMerged, isModalOpen);
+                    renderPendingBubbles();
+                }
+            });
     });
 };
 window.fetchMessages = fetchMessages;

@@ -1686,11 +1686,11 @@ function ensureRegBplaPinInput() {
         pinInp.type = 'text';
         pinInp.id = 'reg-bpla-pin';
         pinInp.setAttribute('inputmode', 'numeric');
-        pinInp.maxLength = 6;
-        pinInp.placeholder = '🔐 ПИН БПЛА для трансляций (6 цифр)...';
+        pinInp.maxLength = 4;
+        pinInp.placeholder = '🔐 ПИН БПЛА для трансляций (4 цифры)...';
         pinInp.style.display = 'none';
         pinInp.oninput = function() {
-            this.value = this.value.replace(/\D/g, '').slice(0, 6);
+            this.value = this.value.replace(/\D/g, '').slice(0, 4);
         };
         passInp.insertAdjacentElement('afterend', pinInp);
     }
@@ -1731,9 +1731,9 @@ function submitRegistration() {
         msgEl.style.display = 'block';
         return;
     }
-    if (isBpla && !/^\d{6}$/.test(bplaPin)) {
+    if (isBpla && !/^\d{4}$/.test(bplaPin)) {
         msgEl.style.color = '#ef4444';
-        msgEl.innerText = '❌ Для подразделения БПЛА укажите 6-значный ПИН трансляций!';
+        msgEl.innerText = '❌ Для подразделения БПЛА укажите 4-значный ПИН трансляций!';
         msgEl.style.display = 'block';
         return;
     }

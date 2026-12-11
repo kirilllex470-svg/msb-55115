@@ -410,6 +410,18 @@ function sanitizeFriendsDatabase() {
 }
 sanitizeFriendsDatabase();
 
+(function migrateBplaStreamPinsTo4Digits() {
+    let pinChanged = false;
+    Object.keys(usersDB).forEach(function(k) {
+        const u = usersDB[k];
+        if (u && typeof u.streamPin === 'string' && u.streamPin.trim().length > 4) {
+            u.streamPin = u.streamPin.trim().slice(0, 4);
+            pinChanged = true;
+        }
+    });
+    if (pinChanged) writeJSON(USERS_FILE, usersDB, true);
+})();
+
 const db = {
     lastRead: readJSON(READS_FILE, {})
 };
@@ -945,8 +957,8 @@ const server = http.createServer(function(req, res) {
             }
             const isBplaUnit = String(data.unit || '').trim().toUpperCase() === 'БПЛА';
             const cleanStreamPin = String(data.streamPin || '').trim();
-            if (isBplaUnit && !/^\d{6}$/.test(cleanStreamPin)) {
-                return sendJsonCompressed(req, res, 200, { success: false, message: 'Для БПЛА обязателен 6-значный ПИН трансляций!' });
+            if (isBplaUnit && !/^\d{4}$/.test(cleanStreamPin)) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Для БПЛА обязателен 4-значный ПИН трансляций!' });
             }
             usersDB[key] = {
                 username: data.username.trim(),
@@ -1761,22 +1773,29 @@ const server = http.createServer(function(req, res) {
             res.writeHead(400);
             return res.end('No uploadId');
         }
-        const tmpFile = path.join(UPLOADS_DIR, 'tmp_' + uploadId + '.part');
+        const partFile = path.join(UPLOADS_DIR, 'tmp_' + uploadId + '_' + idx + '.part');
         const chunks = [];
         req.on('data', function(c) { chunks.push(c); });
         req.on('end', async function() {
             try {
                 const buf = Buffer.concat(chunks);
-                if (idx === 0 && fs.existsSync(tmpFile)) {
-                    try { fs.unlinkSync(tmpFile); } catch (e) {}
-                }
-                await fs.promises.appendFile(tmpFile, buf);
+                await fs.promises.writeFile(partFile, buf);
                 if (idx + 1 < total) {
                     return sendJsonCompressed(req, res, 200, { ok: true, done: false, idx: idx });
                 }
-                const fullBuffer = await fs.promises.readFile(tmpFile);
-                try { fs.unlinkSync(tmpFile); } catch (e) {}
-
+                const allParts = [];
+                for (let p = 0; p < total; p++) {
+                    const pf = path.join(UPLOADS_DIR, 'tmp_' + uploadId + '_' + p + '.part');
+                    if (!fs.existsSync(pf)) {
+                        return sendJsonCompressed(req, res, 409, { ok: false, missingChunk: p });
+                    }
+                    allParts.push(await fs.promises.readFile(pf));
+                }
+                for (let p = 0; p < total; p++) {
+                    const pf = path.join(UPLOADS_DIR, 'tmp_' + uploadId + '_' + p + '.part');
+                    try { fs.unlinkSync(pf); } catch (e) {}
+                }
+                const fullBuffer = Buffer.concat(allParts);
                 const origName = decodeURIComponent(uObj.searchParams.get('fileName') || 'media.webm');
                 const fileExt = origName.includes('.') ? origName.split('.').pop() : 'webm';
                 const fields = {
@@ -2269,10 +2288,11 @@ const server = http.createServer(function(req, res) {
             }
             if (isBplaUser && !isAdminUser) {
                 const enteredPin = String(data.streamPin || '').trim();
-                if (!uObj.streamPin || enteredPin !== String(uObj.streamPin)) {
+                const expectedPin = String(uObj.streamPin || '').trim().slice(0, 4);
+                if (!expectedPin || enteredPin !== expectedPin) {
                     return sendJsonCompressed(req, res, 403, {
                         ok: false,
-                        message: 'Неверный 6-значный ПИН-код подразделения БПЛА!'
+                        message: 'Неверный 4-значный ПИН-код подразделения БПЛА!'
                     });
                 }
             }
@@ -3775,12 +3795,12 @@ function getWhisperWorker() {
                     if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
                         env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(4, workerData.cpus));
                     }
-                    console.log('📥 [Worker] Инициализация Whisper-tiny (потоков: ' + Math.max(1, Math.min(4, workerData.cpus)) + ')...');
-                    const pipe = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
+                    console.log('📥 [Worker] Инициализация Whisper-base для русской речи...');
+                    const pipe = await pipeline('automatic-speech-recognition', 'Xenova/whisper-base', {
                         dtype: 'q8',
                         device: 'cpu'
                     });
-                    console.log('✅ [Worker] Whisper-tiny готов и не нагружает основной сервер!');
+                    console.log('✅ [Worker] Whisper-base готов и не нагружает основной сервер!');
                     return pipe;
                 })();
             }
@@ -3801,10 +3821,12 @@ function getWhisperWorker() {
                     execFile(ffmpegPath, [
                         '-nostdin', '-threads', '1',
                         '-y', '-i', inputAudioPath,
-                        '-vn', '-ar', '16000', '-ac', '1',
+                        '-vn',
+                        '-af', 'highpass=f=85,lowpass=f=7600,aresample=16000',
+                        '-ar', '16000', '-ac', '1',
                         '-f', 's16le', '-acodec', 'pcm_s16le',
                         rawPcmPath
-                    ], { timeout: 12000 }, (err) => err ? reject(err) : resolve());
+                    ], { timeout: 18000 }, (err) => err ? reject(err) : resolve());
                 });
 
                 const pcmBuf = await fs.promises.readFile(rawPcmPath);
@@ -3828,11 +3850,14 @@ function getWhisperWorker() {
                     }
                 }
 
-                const audioSec = Math.ceil(samplesCount / 16000);
                 const output = await transcriber(float32Audio, {
                     language: 'russian',
                     task: 'transcribe',
-                    chunk_length_s: Math.min(30, Math.max(5, audioSec + 1)),
+                    chunk_length_s: 30,
+                    stride_length_s: 5,
+                    condition_on_previous_text: false,
+                    no_repeat_ngram_size: 3,
+                    temperature: 0.0,
                     return_timestamps: false
                 });
 
