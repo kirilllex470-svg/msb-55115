@@ -1677,10 +1677,17 @@ function flushOutboxQueue(forceResetLock) {
                             signal: ctrl.signal
                         });
                         if (res.ok) {
-                            lastResp = await res.json().catch(function() { return { ok: true }; });
+                            var parsedChunkJson = await res.json().catch(function() { return null; });
                             clearTimeout(tmr);
-                            sentOk = true;
-                            break;
+                            if (parsedChunkJson && parsedChunkJson.ok === true) {
+                                // На последнем чанке сервер обязан вернуть сохранённый объект msg
+                                if ((idx + 1 === totalChunks) && (!parsedChunkJson.msg || !parsedChunkJson.msg.id)) {
+                                    throw new Error('NO_FINAL_MSG');
+                                }
+                                lastResp = parsedChunkJson;
+                                sentOk = true;
+                                break;
+                            }
                         }
                         clearTimeout(tmr);
                         if (res.status >= 400 && res.status < 500) {
@@ -1699,9 +1706,12 @@ function flushOutboxQueue(forceResetLock) {
                 updatePendingBubbleProgress(item.lid, pct);
             }
 
+            if (!lastResp || lastResp.ok !== true || !lastResp.msg || !lastResp.msg.id) {
+                throw new Error('FINAL_ACK_MISSING');
+            }
             delete msbActiveUploadIdMap[item.lid];
             updatePendingBubbleProgress(item.lid, 100);
-            completeOutboxDelivery(item.lid, item.room, lastResp && lastResp.msg);
+            completeOutboxDelivery(item.lid, item.room, lastResp.msg);
             clearNetworkErrorBanner();
             msbIsFlushing = false;
             msbMediaFlushStartedAt = 0;
@@ -1726,6 +1736,15 @@ function completeOutboxDelivery(lid, room, serverMsg) {
     if (existing && existing._wsFallbackTimer) {
         clearTimeout(existing._wsFallbackTimer);
     }
+
+    // Если пришёл только пустой chat_ack без самого объекта сообщения в DOM — ждём реальный объект сообщения!
+    if (!serverMsg) {
+        var alreadyInDom = document.querySelector('.message-row:not(.msb-pending-row)[data-client-id="' + lid + '"]');
+        if (!alreadyInDom) {
+            return;
+        }
+    }
+
     msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== lid; });
     removePendingBackupRecord(lid);
     saveTextOutboxToStorage();
@@ -1773,18 +1792,22 @@ function sendTextHttpOnly(item, textTimeoutMs) {
     reqPromise
         .then(function(res) {
             clearTimeout(timer);
-            if (!res.ok) throw new Error('HTTP');
-            return res.json().catch(function() { return { ok: true }; });
+            if (!res.ok) throw new Error('HTTP_' + res.status);
+            return res.json();
         })
         .then(function(respData) {
-            completeOutboxDelivery(item.lid, item.room, respData && respData.msg);
+            // Удаляем из очереди ТОЛЬКО если наш сервер реально подтвердил сохранение (ok: true и есть объект msg)!
+            if (!respData || respData.ok !== true || !respData.msg || !respData.msg.id) {
+                throw new Error('INVALID_SERVER_ACK');
+            }
+            completeOutboxDelivery(item.lid, item.room, respData.msg);
             clearNetworkErrorBanner();
         })
         .catch(function() {
             clearTimeout(timer);
             item._inFlight = 0;
-            if (typeof connectWS === 'function') connectWS(true);
-            setTimeout(function() { flushOutboxQueue(); }, 2500);
+            renderPendingBubbles();
+            setTimeout(function() { flushOutboxQueue(false); }, 3000);
         });
 }
 
@@ -4519,19 +4542,26 @@ var chatVisibleLimit = 45;
 
 function applyMessagesToDOM(mDiv, data, isModalOpen) {
     var curLow = String(currentRoomId || '').trim().toLowerCase();
-    data = injectPendingIntoMessagesList(curLow, data).slice().sort(function(a, b) {
+    var confirmedOnly = (Array.isArray(data) ? data : []).filter(function(x) {
+        return x && !x._isPendingRow;
+    }).sort(function(a, b) {
         return Number(a.timestamp || 0) - Number(b.timestamp || 0);
     }).slice(-60);
 
+    data = injectPendingIntoMessagesList(curLow, confirmedOnly);
+
     if (data.length === 0) {
-        if (renderedMsgIds.size > 0 || lastMessagesCount !== 0) {
-            renderedMsgIds.clear();
-            lastMessagesCount = 0;
-            mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
+        var hasAnyPending = getMergedPendingForRoom(curLow).length > 0 || mDiv.querySelector('.msb-pending-row');
+        if (!hasAnyPending) {
+            if (renderedMsgIds.size > 0 || lastMessagesCount !== 0 || !mDiv.querySelector('.chat-placeholder')) {
+                renderedMsgIds.clear();
+                lastMessagesCount = 0;
+                mDiv.innerHTML = '<div class="chat-placeholder">История сообщений пуста.</div>';
+            }
         }
+        renderPendingBubbles();
         return;
     }
-
     var placeholder = mDiv.querySelector('.chat-placeholder');
     if (placeholder) placeholder.remove();
     var addedNew = false, hasUnreadIncoming = false;
@@ -7038,13 +7068,22 @@ window.openCreateStreamRoomModal = function () {
   var pinInp = document.getElementById('msb-sroom-bpla-pin-inp');
   if (pinBox) pinBox.style.display = isCurrentUserBplaOnly() ? 'block' : 'none';
   if (pinInp) pinInp.value = '';
+  msbCreatingStreamLock = false;
+  var subBtnReset = m.querySelector('.msb-themed-btn');
+  if (subBtnReset) {
+    subBtnReset.disabled = false;
+    subBtnReset.textContent = '🚀 Создать и войти';
+  }
   document.getElementById('msb-sroom-name-inp').value = '';
   document.getElementById('msb-sroom-members-inp').value = '';
   renderStreamNotifyFriendsCheckboxes();
   m.style.display = 'flex';
 };
 
+var msbCreatingStreamLock = false;
+
 window.submitCreateStreamRoom = function () {
+  if (msbCreatingStreamLock) return;
   var me = getActiveChatIdentity();
   if (!me) return alert('Сначала войдите под своим позывным!');
   if (!canCurrentUserBroadcastStream()) return alert('Создавать трансляцию может только БПЛА или АДМИН!');
@@ -7077,6 +7116,21 @@ window.submitCreateStreamRoom = function () {
     return alert('Отметьте галочками друзей или укажите хотя бы одного участника для закрытой комнаты!');
   }
 
+  msbCreatingStreamLock = true;
+  var submitBtn = document.querySelector('#msb-sroom-create-modal .msb-themed-btn');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = '⏳ Создание комнаты...';
+  }
+
+  var unlockCreateBtn = function () {
+    msbCreatingStreamLock = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '🚀 Создать и войти';
+    }
+  };
+
   fetch('/api/stream-rooms/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -7091,6 +7145,7 @@ window.submitCreateStreamRoom = function () {
   })
     .then(function (r) { return r.json(); })
     .then(function (d) {
+      unlockCreateBtn();
       if (d && d.ok && d.room) {
         document.getElementById('msb-sroom-create-modal').style.display = 'none';
         joinMsbStreamRoom(d.room.id);
@@ -7098,7 +7153,10 @@ window.submitCreateStreamRoom = function () {
         alert('❌ ' + ((d && d.message) || 'Ошибка'));
       }
     })
-    .catch(function () { alert('❌ Ошибка связи с сервером'); });
+    .catch(function () {
+      unlockCreateBtn();
+      alert('❌ Ошибка связи с сервером');
+    });
 };
 
 window.landOnStreamPlanet = function () {
@@ -8857,15 +8915,13 @@ fetchMessages = function() {
                 var incoming = Array.isArray(resp) ? resp : (resp && Array.isArray(resp.messages) ? resp.messages : []);
                 var totalServerCount = (resp && typeof resp.totalCount === 'number') ? resp.totalCount : incoming.length;
 
-                if (lastTs > 0 && totalServerCount < phoneMsgs.length) {
+                if (lastTs > 0 && totalServerCount === 0 && phoneMsgs.length > 0 && !resp.isDelta) {
                     msbHistoryMemCache[requestedRoom] = [];
                     openMsbChatHistoryIDB().then(function(db) {
                         if (db) { try { db.transaction(MSB_HISTORY_STORE, 'readwrite').objectStore(MSB_HISTORY_STORE).delete(requestedRoom); } catch (e) {} }
                     });
                     renderedMsgIds.clear();
                     mDiv.innerHTML = '';
-                    fetchMessages();
-                    return;
                 }
 
                 var byId = {};

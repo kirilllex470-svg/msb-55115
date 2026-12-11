@@ -2314,10 +2314,24 @@ const server = http.createServer(function(req, res) {
                 });
             }
 
+            // Защита от дублей при двойном нажатии: если этот же автор создал комнату менее 5 секунд назад — возвращаем её же
+            const cleanRoomName = String(data.name).trim().slice(0, 80);
+            const nowCreateTs = Date.now();
+            const existingDup = Object.values(msbStreamRooms).find(function(existingRoom) {
+                return existingRoom &&
+                    String(existingRoom.creator || '').trim().toLowerCase() === creatorKey &&
+                    existingRoom.createdTs &&
+                    (nowCreateTs - existingRoom.createdTs < 5000);
+            });
+            if (existingDup) {
+                return sendJsonCompressed(req, res, 200, { ok: true, room: existingDup });
+            }
+
             const roomId = 'sroom_' + crypto.randomBytes(5).toString('hex');
             msbStreamRooms[roomId] = {
                 id: roomId,
-                name: String(data.name).trim().slice(0, 80),
+                name: cleanRoomName,
+                createdTs: nowCreateTs,
                 creator: creatorClean,
                 visibility: vis,
                 allowed: Array.from(allowedSet),
