@@ -829,6 +829,7 @@ jobs:
           import io.livekit.android.room.track.LocalAudioTrack;
           import io.livekit.android.room.track.LocalScreencastVideoTrack;
           import io.livekit.android.room.track.LocalVideoTrackOptions;
+          import io.livekit.android.room.track.Track;
           import io.livekit.android.room.track.VideoCaptureParameter;
           import java.util.concurrent.TimeUnit;
           import kotlin.Unit;
@@ -892,6 +893,10 @@ jobs:
                   serverOrigin = intent.getStringExtra("origin");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("stream_origin", "");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("origin", "");
+                  if (serverOrigin == null || serverOrigin.isEmpty() || serverOrigin.contains("msb55115.local") || serverOrigin.contains("localhost")) {
+                      serverOrigin = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUta2lyaWxsMDAwMDAwMDA3Lm1pYTAuYW12ZXJhLnRlY2g=", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+                  }
+                  if (serverOrigin.endsWith("/")) serverOrigin = serverOrigin.substring(0, serverOrigin.length() - 1);
 
                   try {
                       PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -934,9 +939,11 @@ jobs:
                           );
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
-                                  liveKitRoom.connect(sfuUrl, sfuToken, new ConnectOptions(), cont);
-                              } catch (Exception e) { stopSelf(); }
-                              return Unit.INSTANCE;
+                                  return liveKitRoom.connect(sfuUrl, sfuToken, new ConnectOptions(), cont);
+                              } catch (Exception e) {
+                                  stopSelf();
+                                  return Unit.INSTANCE;
+                              }
                           });
 
                           for (int i = 0; i < 40 && isRunning; i++) {
@@ -958,28 +965,36 @@ jobs:
                                   return Unit.INSTANCE;
                               }
                           );
+                                                    screenVideoTrack.startCapture();
                           screenVideoTrack.start();
+
 
                           micAudioTrack = liveKitRoom.getLocalParticipant().createAudioTrack("screen_mic", null);
                           micAudioTrack.setEnabled(false);
 
+                          VideoTrackPublishOptions pubOpts = new VideoTrackPublishOptions(
+                              null, null, false, "VP8", null, null, Track.Source.SCREEN_SHARE
+                          );
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
-                                  liveKitRoom.getLocalParticipant().publishVideoTrack(
-                                      screenVideoTrack, new VideoTrackPublishOptions(), null, cont
+                                  return liveKitRoom.getLocalParticipant().publishVideoTrack(
+                                      screenVideoTrack, pubOpts, null, cont
                                   );
-                              } catch (Exception ignored) {}
-                              return Unit.INSTANCE;
+                              } catch (Exception ignored) {
+                                  return Unit.INSTANCE;
+                              }
                           });
                           Thread.sleep(300);
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
-                                  liveKitRoom.getLocalParticipant().publishAudioTrack(
+                                  return liveKitRoom.getLocalParticipant().publishAudioTrack(
                                       micAudioTrack, new AudioTrackPublishOptions(), null, cont
                                   );
-                              } catch (Exception ignored) {}
-                              return Unit.INSTANCE;
+                              } catch (Exception ignored) {
+                                  return Unit.INSTANCE;
+                              }
                           });
+
 
                           notifyBroadcastStartedWs(http);
 
