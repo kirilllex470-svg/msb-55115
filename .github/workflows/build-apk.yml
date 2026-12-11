@@ -946,18 +946,34 @@ jobs:
                           if (liveKitRoom.getState() != Room.State.CONNECTED) { stopSelf(); return; }
 
                           LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
-                              true, null, null, new VideoCaptureParameter(1920, 1080, 30, true)
+                              true, null, null, new VideoCaptureParameter(1280, 720, 24, true)
                           );
                           screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
-                              "screen_video", permData, vOpts, null
+                              "screen_video",
+                              permData,
+                              vOpts,
+                              (mediaProjection) -> {
+                                  if (frameListener != null) frameListener.onProjectionStopped();
+                                  stopSelf();
+                                  return Unit.INSTANCE;
+                              }
                           );
+                          screenVideoTrack.start();
+
                           micAudioTrack = liveKitRoom.getLocalParticipant().createAudioTrack("screen_mic", null);
                           micAudioTrack.setEnabled(false);
+
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
                                   liveKitRoom.getLocalParticipant().publishVideoTrack(
                                       screenVideoTrack, new VideoTrackPublishOptions(), null, cont
                                   );
+                              } catch (Exception ignored) {}
+                              return Unit.INSTANCE;
+                          });
+                          Thread.sleep(300);
+                          BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
+                              try {
                                   liveKitRoom.getLocalParticipant().publishAudioTrack(
                                       micAudioTrack, new AudioTrackPublishOptions(), null, cont
                                   );
@@ -966,6 +982,7 @@ jobs:
                           });
 
                           notifyBroadcastStartedWs(http);
+
                       } catch (Exception e) { stopSelf(); }
                   }).start();
               }
