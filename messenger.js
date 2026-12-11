@@ -1543,6 +1543,9 @@ function flushOutboxQueue() {
                     if (item.forwardedFrom) {
                         qs += '&forwardedFrom=' + encodeURIComponent(item.forwardedFrom);
                     }
+                    if (item.transcript) {
+                        qs += '&transcript=' + encodeURIComponent(item.transcript);
+                    }
                 }
 
                 var sentOk = false;
@@ -3650,17 +3653,43 @@ function toggleVoiceRecord() {
             if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) options.mimeType = 'audio/webm;codecs=opus';
             else if (MediaRecorder.isTypeSupported('audio/mp4')) options.mimeType = 'audio/mp4';
 
+            var liveVoiceSpeechText = '';
+            var liveVoiceInterim = '';
+            var liveRecEngine = null;
+            try {
+                var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (SR) {
+                    liveRecEngine = new SR();
+                    liveRecEngine.lang = 'ru-RU';
+                    liveRecEngine.continuous = true;
+                    liveRecEngine.interimResults = true;
+                    liveRecEngine.onresult = function(ev) {
+                        var tmp = '';
+                        for (var i = ev.resultIndex; i < ev.results.length; i++) {
+                            var part = ev.results[i][0].transcript;
+                            if (ev.results[i].isFinal) liveVoiceSpeechText += part + ' ';
+                            else tmp += part;
+                        }
+                        liveVoiceInterim = tmp;
+                    };
+                    liveRecEngine.onerror = function() {};
+                    liveRecEngine.start();
+                }
+            } catch (e) {}
+
             audioRecorder = new MediaRecorder(stream, options);
             audioRecorder.ondataavailable = function(e) {
                 if (e.data && e.data.size > 0) audioChunks.push(e.data);
             };
             audioRecorder.onstop = function() {
+                if (liveRecEngine) { try { liveRecEngine.stop(); } catch (e) {} }
                 stream.getTracks().forEach(function(track) { track.stop(); });
                 if (voiceRecCanceled) {
                     voiceRecCanceled = false;
                     audioChunks = new Array();
                     return;
                 }
+                var readyTranscript = (liveVoiceSpeechText + liveVoiceInterim).trim();
                 var mimeUsed = audioRecorder.mimeType || 'audio/webm';
                 var ext = mimeUsed.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
                 var blob = new Blob(audioChunks, { type: mimeUsed });
@@ -3674,6 +3703,7 @@ function toggleVoiceRecord() {
                     blob: blob,
                     fileName: 'voice_' + voiceRecDurationSec + 's.' + ext,
                     duration: voiceRecDurationSec,
+                    transcript: readyTranscript,
                     quoteId: qId,
                     quoteText: qTxt,
                     quoteSender: qSnd
@@ -8826,63 +8856,16 @@ window.transcribeMsbVoiceCard = async function(ev, btnEl) {
         }
 
         // 2. Встроенное распознавание речи устройства (Web Speech API) при проигрывании аудио
-        var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SpeechRec) {
-            throw new Error('На этом устройстве не поддерживается офлайн-распознавание речи');
-        }
-
-        var audio = getSharedVoiceAudio(rawUrl);
-        var rec = new SpeechRec();
-        rec.lang = 'ru-RU';
-        rec.continuous = true;
-        rec.interimResults = true;
-
-        var finalTranscript = '';
-        var latestTranscript = '';
-
-        rec.onresult = function(event) {
-            var interim = '';
-            for (var i = event.resultIndex; i < event.results.length; i++) {
-                var tr = event.results[i][0].transcript;
-                if (event.results[i].isFinal) finalTranscript += tr + ' ';
-                else interim += tr;
-            }
-            latestTranscript = (finalTranscript + interim).trim();
-            if (latestTranscript) {
-                textBox.textContent = latestTranscript;
-            }
-        };
-
-        rec.onerror = function() {};
-        rec.start();
-
-        audio.currentTime = 0;
-        audio.muted = false;
-        await audio.play();
-
-        audio.onended = function() {
-            setTimeout(function() {
-                try { rec.stop(); } catch (e) {}
-                var resultText = (finalTranscript || latestTranscript).trim();
-                if (resultText) {
-                    msbVoiceTranscriptCache[rawUrl] = resultText;
-                    scheduleNonBlockingStorageSet('msb_voice_txt_cache_v1', msbVoiceTranscriptCache);
-                    textBox.textContent = resultText;
-                    textBox.setAttribute('data-loaded', '1');
-                    btnEl.classList.add('done');
-                } else {
-                    textBox.textContent = 'Не удалось разобрать речь (попробуйте громче включить динамик)';
-                }
-                btnEl.textContent = 'Текст';
-                btnEl.disabled = false;
-            }, 600);
-        };
+        textBox.textContent = 'Не удалось расшифровать (нет текста речи)';
+        btnEl.textContent = 'Текст';
+        btnEl.disabled = false;
     } catch (err) {
-        textBox.textContent = '⚠️ ' + (err && err.message ? err.message : 'Ошибка перевода в текст');
+        textBox.textContent = '⚠️ Ошибка получения текста';
         btnEl.textContent = 'Текст';
         btnEl.disabled = false;
     }
 };
+
 
 
 

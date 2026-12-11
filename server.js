@@ -1568,6 +1568,84 @@ const server = http.createServer(function(req, res) {
         });
     }
 
+    if (urlPath === '/api/voice/transcribe' && req.method === 'POST') {
+        return readBodyJSON(req, async function(err, data) {
+            const rawUrl = (data && data.audioUrl) ? String(data.audioUrl).trim() : '';
+            const relPath = rawUrl.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
+            if (!relPath) return sendJsonCompressed(req, res, 200, { ok: false });
+
+            // 1. Ищем уже расшифрованный текст в базе сообщений комнаты
+            let foundMsg = null;
+            Object.keys(roomsDB).forEach(function(rk) {
+                if (foundMsg || !Array.isArray(roomsDB[rk])) return;
+                const hit = roomsDB[rk].find(function(m) {
+                    return m && m.type === 'audio' && String(m.text || '').split('?')[0] === relPath;
+                });
+                if (hit) foundMsg = hit;
+            });
+
+            if (foundMsg && foundMsg.transcript) {
+                return sendJsonCompressed(req, res, 200, { ok: true, text: foundMsg.transcript });
+            }
+
+            // 2. Если на сервере задан OPENAI_API_KEY — расшифровываем файл напрямую на сервере в тишине
+            const apiKey = process.env.OPENAI_API_KEY || '';
+            const fullFile = path.join(UPLOADS_DIR, path.basename(relPath));
+            if (apiKey && fs.existsSync(fullFile)) {
+                try {
+                    const fileBuf = await fs.promises.readFile(fullFile);
+                    const boundary = '----MsbWhisperBoundary' + Date.now();
+                    const head = Buffer.from(
+                        '--' + boundary + '\r\n' +
+                        'Content-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n' +
+                        '--' + boundary + '\r\n' +
+                        'Content-Disposition: form-data; name="language"\r\n\r\nru\r\n' +
+                        '--' + boundary + '\r\n' +
+                        'Content-Disposition: form-data; name="file"; filename="' + path.basename(fullFile) + '"\r\n' +
+                        'Content-Type: audio/webm\r\n\r\n'
+                    );
+                    const tail = Buffer.from('\r\n--' + boundary + '--\r\n');
+                    const bodyBuf = Buffer.concat([head, fileBuf, tail]);
+
+                    const whisperText = await new Promise(function(resolve) {
+                    const wReq = https.request({
+                      hostname: ['api', 'openai', 'com'].join('.'),
+                         path: '/v1/audio/transcriptions',
+                            method: 'POST',
+                            headers: {
+                                'Authorization': 'Bearer ' + apiKey,
+                                'Content-Type': 'multipart/form-data; boundary=' + boundary,
+                                'Content-Length': bodyBuf.length
+                            }
+                        }, function(wRes) {
+                            const ch = [];
+                            wRes.on('data', function(c) { ch.push(c); });
+                            wRes.on('end', function() {
+                                try {
+                                    const parsed = JSON.parse(Buffer.concat(ch).toString('utf8'));
+                                    resolve(parsed && parsed.text ? String(parsed.text).trim() : '');
+                                } catch (e) { resolve(''); }
+                            });
+                        });
+                        wReq.on('error', function() { resolve(''); });
+                        wReq.write(bodyBuf);
+                        wReq.end();
+                    });
+
+                    if (whisperText) {
+                        if (foundMsg) {
+                            foundMsg.transcript = whisperText;
+                            writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
+                        }
+                        return sendJsonCompressed(req, res, 200, { ok: true, text: whisperText });
+                    }
+                } catch (e) {}
+            }
+
+            return sendJsonCompressed(req, res, 200, { ok: false, text: '' });
+        });
+    }
+
 
     if (urlPath === '/api/typing' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
@@ -1748,7 +1826,8 @@ const server = http.createServer(function(req, res) {
                     quoteId: decodeURIComponent(uObj.searchParams.get('quoteId') || '') || null,
                     quoteText: decodeURIComponent(uObj.searchParams.get('quoteText') || '') || null,
                     quoteSender: decodeURIComponent(uObj.searchParams.get('quoteSender') || '') || null,
-                    forwardedFrom: decodeURIComponent(uObj.searchParams.get('forwardedFrom') || '') || null
+                    forwardedFrom: decodeURIComponent(uObj.searchParams.get('forwardedFrom') || '') || null,
+                    transcript: decodeURIComponent(uObj.searchParams.get('transcript') || '') || ''
                 };
                 return saveMultipartChatMsg(fields, fullBuffer, fileExt, origName, req, res);
             } catch (err) {
@@ -2490,6 +2569,7 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
         clientMsgId: clientMsgId,
         sender: sender,
         text: finalContent,
+        transcript: fields.transcript ? String(fields.transcript).trim() : '',
         type: type,
         time: timeStr,
         timestamp: Date.now(),
@@ -2498,6 +2578,7 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
         quoteText: fields.quoteText || null,
         quoteSender: fields.quoteSender || null
     };
+
     roomsDB[room].push(newMsgObj);
     if (roomsDB[room].length > 150) roomsDB[room].shift();
     writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
