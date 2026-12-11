@@ -818,8 +818,13 @@ jobs:
           import android.content.pm.ServiceInfo;
           import android.os.*;
           import androidx.core.app.NotificationCompat;
+          import io.livekit.android.ConnectOptions;
           import io.livekit.android.LiveKit;
+          import io.livekit.android.LiveKitOverrides;
+          import io.livekit.android.RoomOptions;
           import io.livekit.android.room.Room;
+          import io.livekit.android.room.participant.AudioTrackPublishOptions;
+          import io.livekit.android.room.participant.VideoTrackPublishOptions;
           import io.livekit.android.room.track.LocalAudioTrack;
           import io.livekit.android.room.track.LocalScreencastVideoTrack;
           import io.livekit.android.room.track.LocalVideoTrackOptions;
@@ -878,7 +883,6 @@ jobs:
                       stopSelf();
                       return START_NOT_STICKY;
                   }
-
                   SharedPreferences sp = getSharedPreferences("msb_prefs", MODE_PRIVATE);
                   roomId = intent.getStringExtra("roomId");
                   if (roomId == null || roomId.isEmpty()) roomId = sp.getString("stream_room_id", "");
@@ -922,9 +926,15 @@ jobs:
                           final String sfuUrl = auth.getString("url");
                           final String sfuToken = auth.getString("token");
 
-                          liveKitRoom = LiveKit.INSTANCE.create(getApplicationContext());
+                          liveKitRoom = LiveKit.INSTANCE.create(
+                              getApplicationContext(),
+                              new RoomOptions(),
+                              new LiveKitOverrides()
+                          );
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
-                              try { liveKitRoom.connect(sfuUrl, sfuToken, cont); } catch (Exception e) { stopSelf(); }
+                              try {
+                                  liveKitRoom.connect(sfuUrl, sfuToken, new ConnectOptions(), cont);
+                              } catch (Exception e) { stopSelf(); }
                               return Unit.INSTANCE;
                           });
 
@@ -935,27 +945,21 @@ jobs:
                           if (liveKitRoom.getState() != Room.State.CONNECTED) { stopSelf(); return; }
 
                           LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
-                              false, null, new VideoCaptureParameter(1920, 1080, 30, true), false
+                              true, null, null, new VideoCaptureParameter(1920, 1080, 30, true), false
                           );
                           screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
-                              permData,
-                              "screen_video",
-                              vOpts,
-                              null,
-                              () -> {
-                                  isRunning = false;
-                                  if (frameListener != null) frameListener.onProjectionStopped();
-                                  stopSelf();
-                                  return Unit.INSTANCE;
-                              }
+                              "screen_video", permData, vOpts, null
                           );
                           micAudioTrack = liveKitRoom.getLocalParticipant().createAudioTrack("screen_mic", null);
                           micAudioTrack.setEnabled(false);
-
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
-                                  liveKitRoom.getLocalParticipant().publishVideoTrack(screenVideoTrack, cont);
-                                  liveKitRoom.getLocalParticipant().publishAudioTrack(micAudioTrack, cont);
+                                  liveKitRoom.getLocalParticipant().publishVideoTrack(
+                                      screenVideoTrack, new VideoTrackPublishOptions(), null, cont
+                                  );
+                                  liveKitRoom.getLocalParticipant().publishAudioTrack(
+                                      micAudioTrack, new AudioTrackPublishOptions(), null, cont
+                                  );
                               } catch (Exception ignored) {}
                               return Unit.INSTANCE;
                           });
@@ -1012,7 +1016,7 @@ jobs:
                   instance = null;
                   isRunning = false;
                   try {
-                      if (screenVideoTrack != null) screenVideoTrack.stop();
+                      if (screenVideoTrack != null) { screenVideoTrack.stop(); screenVideoTrack.release(); }
                       if (micAudioTrack != null) micAudioTrack.stop();
                       if (liveKitRoom != null) liveKitRoom.disconnect();
                   } catch (Exception ignored) {}
@@ -1023,6 +1027,7 @@ jobs:
               }
           }
           EOF
+
 
       - name: Настройка MainActivity
 
