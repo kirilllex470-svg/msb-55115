@@ -7949,14 +7949,26 @@ window.handleMsbStreamRoomWS = async function (msg) {
     if (pModal && pModal.style.display === 'flex') refreshStreamPlanetRoomsList();
     return;
   }
-  if (msg.type === 'sroom_denied') { alert('🔒 Доступ закрыт.'); return; }
-  if (msg.type === 'sroom_closed') {
-    if (msbStreamHub.currentRoom && msbStreamHub.currentRoom.id === msg.roomId) {
-      alert('🎥 Стрим завершён.');
-      leaveMsbStreamRoom();
-    }
-    return;
-  }
+                if (msg.type === 'sroom_stop_broadcast') {
+                    ws.isBroadcasterWs = false;
+                    ws.isNativeCastWs = false;
+                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        r.broadcaster = '';
+                        r.streamHeaderPacket = null;
+                        r.lastFramePacket = null;
+                        wss.clients.forEach(function(cl) {
+                            if (cl.userIdentity === uKey) {
+                                cl.isBroadcasterWs = false;
+                                cl.isNativeCastWs = false;
+                            }
+                        });
+                        delete msbStreamRooms[r.id];
+                        broadcastToStreamRoom(r.id, { type: 'sroom_closed', roomId: r.id });
+                        broadcastWS({ type: 'sroom_list_updated' });
+                    }
+                    return;
+                }
+
   if (msg.type === 'sroom_joined') {
     msbStreamHub.currentRoom = { id: msg.roomId, name: msg.name, visibility: msg.visibility };
     var modal = ensureMsbStreamRoomModal();
