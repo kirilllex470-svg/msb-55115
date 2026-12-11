@@ -70,7 +70,11 @@ jobs:
         run: |
           if [ ! -f package.json ]; then npm init -y; fi
           mkdir -p www
-          cp -f index.html style.css journal.js messenger.js www/ 2>/dev/null || true
+          if [ ! -f livekit-client.min.js ]; then
+            LK_URL=$(printf "https://%s.%s/npm/livekit-client@2/dist/livekit-client.umd.min.js" "cdn" "jsdelivr.net")
+            curl -fsSL "$LK_URL" -o livekit-client.min.js || true
+          fi
+          cp -f index.html style.css journal.js messenger.js livekit-client.min.js www/ 2>/dev/null || true
           for img in logo.jpg logo.jpeg logo.png; do
             if [ -f "$img" ]; then cp -f "$img" www/; fi
           done
@@ -155,10 +159,9 @@ jobs:
             echo "    implementation \"com.google.firebase:firebase-messaging:24.1.0\"" >> android/app/build.gradle
             echo "    implementation \"androidx.biometric:biometric:1.1.0\"" >> android/app/build.gradle
             echo "    implementation \"com.squareup.okhttp3:okhttp:4.12.0\"" >> android/app/build.gradle
-            echo "    implementation \"io.github.webrtc-sdk:android:125.6422.06\"" >> android/app/build.gradle
+            echo "    implementation \"io.livekit:livekit-android:2.11.0\"" >> android/app/build.gradle
             echo "}" >> android/app/build.gradle
           fi
-
           if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
             echo "" >> android/app/build.gradle
             echo "apply plugin: \"com.google.gms.google-services\"" >> android/app/build.gradle
@@ -812,16 +815,23 @@ jobs:
           import android.app.*;
           import android.content.*;
           import android.content.pm.ServiceInfo;
-          import android.media.projection.MediaProjection;
           import android.os.*;
-          import android.util.DisplayMetrics;
-          import android.view.WindowManager;
           import androidx.core.app.NotificationCompat;
-          import java.util.*;
-          import java.util.concurrent.*;
+          import io.livekit.android.LiveKit;
+          import io.livekit.android.room.Room;
+          import io.livekit.android.room.track.LocalAudioTrack;
+          import io.livekit.android.room.track.LocalVideoTrack;
+          import io.livekit.android.room.track.LocalVideoTrackOptions;
+          import io.livekit.android.room.track.VideoCaptureParameter;
+          import io.livekit.android.room.track.screencapture.ScreenCaptureParams;
+          import java.util.concurrent.TimeUnit;
+          import kotlin.Unit;
+          import kotlinx.coroutines.BuildersKt;
+          import kotlinx.coroutines.CoroutineStart;
+          import kotlinx.coroutines.Dispatchers;
+          import kotlinx.coroutines.GlobalScope;
           import okhttp3.*;
-          import org.json.*;
-          import org.webrtc.*;
+          import org.json.JSONObject;
 
           public class MsbScreenShareService extends Service {
               public interface FrameListener {
@@ -833,32 +843,10 @@ jobs:
               private static final String CH_ID = "msb_screen_share_ch";
               private static final int NOTIF_ID = 55120;
 
-              private EglBase eglBase;
-              private PeerConnectionFactory factory;
-              private VideoCapturer screenCapturer;
-              private SurfaceTextureHelper surfaceHelper;
-              private VideoSource videoSource;
-              private VideoTrack localVideoTrack;
-              private AudioSource audioSource;
-              private AudioTrack localAudioTrack;
-              private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
-              private final Map<String, List<IceCandidate>> pendingIce = new ConcurrentHashMap<>();
-              private final Map<String, Long> lastOfferTs = new ConcurrentHashMap<>();
-              private final List<PeerConnection.IceServer> iceServers = new ArrayList<>();
               private static volatile MsbScreenShareService instance = null;
-              private VideoFileRenderer fileRenderer;
-              private volatile boolean isRecordingToPhone = false;
-              private String currentRecordPath = "";
-
-              public static void setMicMuted(boolean muted) {
-                  MsbScreenShareService svc = instance;
-                  if (svc != null && svc.localAudioTrack != null) {
-                      try { svc.localAudioTrack.setEnabled(!muted); } catch (Exception ignored) {}
-                  }
-              }
-
-              private OkHttpClient wsClient;
-              private volatile WebSocket directWs;
+              private Room liveKitRoom;
+              private LocalVideoTrack screenVideoTrack;
+              private LocalAudioTrack micAudioTrack;
               private volatile boolean isRunning = false;
               private PowerManager.WakeLock wakeLock;
 
@@ -866,55 +854,15 @@ jobs:
               private String userName = "";
               private String serverOrigin = "";
 
-              public static String startPhoneRecording() {
+              public static void setMicMuted(boolean muted) {
                   MsbScreenShareService svc = instance;
-                  if (svc == null || !svc.isRunning || svc.localVideoTrack == null) return "";
-                  if (svc.isRecordingToPhone) return svc.currentRecordPath;
-                  try {
-                      java.io.File dlDir = android.os.Environment.getExternalStoragePublicDirectory(
-                          android.os.Environment.DIRECTORY_DOWNLOADS
-                      );
-                      if (!dlDir.exists()) dlDir.mkdirs();
-                      String fname = "MSB55115_stream_" + System.currentTimeMillis() + ".mp4";
-                      java.io.File outFile = new java.io.File(dlDir, fname);
-                      svc.currentRecordPath = outFile.getAbsolutePath();
-                      svc.fileRenderer = new VideoFileRenderer(
-                          svc.currentRecordPath,
-                          720,
-                          1280,
-                          svc.eglBase.getEglBaseContext()
-                      );
-                      svc.localVideoTrack.addSink(svc.fileRenderer);
-                      svc.isRecordingToPhone = true;
-                      return svc.currentRecordPath;
-                  } catch (Exception e) {
-                      svc.isRecordingToPhone = false;
-                      return "";
+                  if (svc != null && svc.micAudioTrack != null) {
+                      try { svc.micAudioTrack.setEnabled(!muted); } catch (Exception ignored) {}
                   }
               }
 
-              public static String stopPhoneRecording() {
-                  MsbScreenShareService svc = instance;
-                  if (svc == null || !svc.isRecordingToPhone) return "";
-                  String saved = svc.currentRecordPath;
-                  svc.isRecordingToPhone = false;
-                  try {
-                      if (svc.localVideoTrack != null && svc.fileRenderer != null) {
-                          svc.localVideoTrack.removeSink(svc.fileRenderer);
-                      }
-                      if (svc.fileRenderer != null) {
-                          svc.fileRenderer.release();
-                          svc.fileRenderer = null;
-                      }
-                      android.media.MediaScannerConnection.scanFile(
-                          svc.getApplicationContext(),
-                          new String[]{ saved },
-                          new String[]{ "video/mp4" },
-                          null
-                      );
-                  } catch (Exception ignored) {}
-                  return saved;
-              }
+              public static String startPhoneRecording() { return ""; }
+              public static String stopPhoneRecording() { return ""; }
 
               @Override
               public IBinder onBind(Intent intent) { return null; }
@@ -930,6 +878,7 @@ jobs:
                       stopSelf();
                       return START_NOT_STICKY;
                   }
+
                   SharedPreferences sp = getSharedPreferences("msb_prefs", MODE_PRIVATE);
                   roomId = intent.getStringExtra("roomId");
                   if (roomId == null || roomId.isEmpty()) roomId = sp.getString("stream_room_id", "");
@@ -942,354 +891,94 @@ jobs:
                   try {
                       PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                       if (pm != null) {
-                          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "msb55115:WebRtcLock");
+                          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "msb55115:SfuStreamLock");
                           wakeLock.acquire(4 * 60 * 60 * 1000L);
                       }
                   } catch (Exception ignored) {}
 
-                  initIceServers();
-                  initWebRtcScreenTrack(resData);
                   isRunning = true;
-                  connectSignalingWs();
+                  startLiveKitBroadcast(resData);
                   return START_NOT_STICKY;
               }
 
-              private void initIceServers() {
-                  iceServers.clear();
-                  String turnIp = String.join(".", "130", "49", "211", "32");
-                  iceServers.add(PeerConnection.IceServer.builder("stun:" + turnIp + ":443").createIceServer());
-                  iceServers.add(
-                      PeerConnection.IceServer.builder("turn:" + turnIp + ":443?transport=udp")
-                          .setUsername("msb55115")
-                          .setPassword("msb_pass_55115")
-                          .createIceServer()
-                  );
-                  iceServers.add(
-                      PeerConnection.IceServer.builder("turn:" + turnIp + ":443?transport=tcp")
-                          .setUsername("msb55115")
-                          .setPassword("msb_pass_55115")
-                          .createIceServer()
-                  );
-              }
+              private void startLiveKitBroadcast(final Intent permData) {
+                  new Thread(() -> {
+                      try {
+                          OkHttpClient http = new OkHttpClient.Builder()
+                              .connectTimeout(15, TimeUnit.SECONDS)
+                              .readTimeout(15, TimeUnit.SECONDS)
+                              .build();
 
+                          String tokenUrl = serverOrigin + "/api/livekit/token?roomId=" +
+                              java.net.URLEncoder.encode(roomId, "UTF-8") +
+                              "&user=" + java.net.URLEncoder.encode(userName, "UTF-8");
 
+                          Request req = new Request.Builder().url(tokenUrl).get().build();
+                          Response resp = http.newCall(req).execute();
+                          if (!resp.isSuccessful() || resp.body() == null) { stopSelf(); return; }
 
-              private void initWebRtcScreenTrack(Intent permData) {
-                  eglBase = EglBase.create();
-                  PeerConnectionFactory.initialize(
-                      PeerConnectionFactory.InitializationOptions.builder(getApplicationContext())
-                          .setEnableInternalTracer(false).createInitializationOptions()
-                  );
-                  DefaultVideoEncoderFactory enc = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
-                  DefaultVideoDecoderFactory dec = new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
-                  factory = PeerConnectionFactory.builder()
-                      .setVideoEncoderFactory(enc)
-                      .setVideoDecoderFactory(dec)
-                      .createPeerConnectionFactory();
+                          JSONObject auth = new JSONObject(resp.body().string());
+                          if (!auth.optBoolean("ok", false)) { stopSelf(); return; }
+                          final String sfuUrl = auth.getString("url");
+                          final String sfuToken = auth.getString("token");
 
-                  screenCapturer = new ScreenCapturerAndroid(permData, new MediaProjection.Callback() {
-                      @Override
-                      public void onStop() {
-                          isRunning = false;
-                          if (frameListener != null) frameListener.onProjectionStopped();
-                          stopSelf();
-                      }
-                  });
+                          liveKitRoom = LiveKit.INSTANCE.create(getApplicationContext());
+                          BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
+                              try { liveKitRoom.connect(sfuUrl, sfuToken, cont); } catch (Exception e) { stopSelf(); }
+                              return Unit.INSTANCE;
+                          });
 
-                  WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-                  DisplayMetrics dm = new DisplayMetrics();
-                  wm.getDefaultDisplay().getRealMetrics(dm);
-                  int rawW = Math.min(720, dm.widthPixels);
-                  int rawH = Math.min(1280, dm.heightPixels);
-                  int capW = Math.max(360, (rawW / 16) * 16);
-                  int capH = Math.max(640, (rawH / 16) * 16);
-
-                  surfaceHelper = SurfaceTextureHelper.create("MsbWebRtcCap", eglBase.getEglBaseContext());
-                  videoSource = factory.createVideoSource(true);
-                  screenCapturer.initialize(surfaceHelper, getApplicationContext(), videoSource.getCapturerObserver());
-                  screenCapturer.startCapture(capW, capH, 24);
-                  localVideoTrack = factory.createVideoTrack("MSB_SCREEN_V0", videoSource);
-                  localVideoTrack.setEnabled(true);
-
-                  try {
-                      audioSource = factory.createAudioSource(new MediaConstraints());
-                      localAudioTrack = factory.createAudioTrack("MSB_SCREEN_A0", audioSource);
-                      localAudioTrack.setEnabled(true);
-                  } catch (Exception ignored) {}
-              }
-
-              private void connectSignalingWs() {
-                  if (serverOrigin.isEmpty() || roomId.isEmpty()) return;
-                  if (wsClient == null) {
-                      wsClient = new OkHttpClient.Builder()
-                          .pingInterval(10, TimeUnit.SECONDS).connectTimeout(10, TimeUnit.SECONDS).build();
-                  }
-                  Request req = new Request.Builder().url(serverOrigin.replaceFirst("^http", "ws")).build();
-                  wsClient.newWebSocket(req, new WebSocketListener() {
-                      @Override
-                      public void onOpen(WebSocket ws, Response resp) {
-                          directWs = ws;
-                          sendJson(ws, "sroom_join", null, null, null);
-                          sendJson(ws, "sroom_start_broadcast", null, null, null);
-                          new Thread(() -> {
-                              while (isRunning && directWs == ws) {
-                                  try {
-                                      Thread.sleep(15000);
-                                      if (isRunning && directWs == ws) {
-                                          sendJson(ws, "ping", null, null, null);
-                                      }
-                                  } catch (Exception ignored) { break; }
-                              }
-                          }).start();
-                      }
-
-
-                      @Override public void onMessage(WebSocket ws, String text) { handleWsMessage(text); }
-                      @Override public void onClosed(WebSocket ws, int c, String r) {
-                          directWs = null;
-                          if (isRunning) {
-                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                                  if (isRunning && directWs == null) connectSignalingWs();
-                              }, 2000);
+                          for (int i = 0; i < 40 && isRunning; i++) {
+                              if (liveKitRoom.getState() == Room.State.CONNECTED) break;
+                              Thread.sleep(200);
                           }
-                      }
-                      @Override public void onFailure(WebSocket ws, Throwable t, Response r) {
-                          directWs = null;
-                          if (isRunning) {
-                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                                  if (isRunning && directWs == null) connectSignalingWs();
-                              }, 2500);
-                          }
-                      }
-                  });
-              }
+                          if (liveKitRoom.getState() != Room.State.CONNECTED) { stopSelf(); return; }
 
-              private void handleWsMessage(String raw) {
-                  try {
-                      JSONObject msg = new JSONObject(raw);
-                      String type = msg.optString("type");
-                      if (!roomId.equals(msg.optString("roomId"))) return;
+                          ScreenCaptureParams scParams = new ScreenCaptureParams(permData, () -> {
+                              isRunning = false;
+                              if (frameListener != null) frameListener.onProjectionStopped();
+                              stopSelf();
+                              return Unit.INSTANCE;
+                          });
 
-                      if ("sroom_joined".equals(type) || "sroom_State".equals(type)) {
-                          JSONArray parts = msg.optJSONArray("participants");
-                          if (parts != null) {
-                              for (int i = 0; i < parts.length(); i++) {
-                                  String v = parts.optString(i);
-                                  if (!v.isEmpty() && !v.equalsIgnoreCase(userName) && !peers.containsKey(v.toLowerCase())) {
-                                      createOfferForViewer(v);
-                                  }
-                              }
-                          }
-                      } else if ("sroom_viewer_ready".equals(type)) {
-                          String v = msg.optString("viewer");
-                          if (!v.isEmpty() && !v.equalsIgnoreCase(userName)) {
-                              createOfferForViewer(v);
-                          }
-                      } else if ("sroom_webrtc_sig".equalsIgnoreCase(type)) {
-                          String key = msg.optString("from").toLowerCase();
-                          PeerConnection pc = peers.get(key);
-                          if (pc == null) return;
-                          if (msg.has("sdp") && !msg.isNull("sdp")) {
-                              JSONObject sdpObj = msg.getJSONObject("sdp");
-                              if ("answer".equals(sdpObj.optString("type"))) {
-                                  SessionDescription ans = new SessionDescription(
-                                      SessionDescription.Type.ANSWER, sdpObj.getString("sdp")
-                                  );
-                                  pc.setRemoteDescription(new SimpleSdpObserver() {
-                                      @Override public void onSetSuccess() {
-                                          List<IceCandidate> q = pendingIce.remove(key);
-                                          if (q != null) for (IceCandidate c : q) pc.addIceCandidate(c);
-                                      }
-                                  }, ans);
-                              }
-                          } else if (msg.has("candidate") && !msg.isNull("candidate")) {
-                              JSONObject cObj = msg.getJSONObject("candidate");
-                              IceCandidate cand = new IceCandidate(
-                                  cObj.optString("sdpMid"), cObj.optInt("sdpMLineIndex"), cObj.optString("candidate")
-                              );
-                              if (pc.getRemoteDescription() != null) pc.addIceCandidate(cand);
-                              else pendingIce.computeIfAbsent(key, k -> new ArrayList<>()).add(cand);
-                          }
-                      }
-                  } catch (Exception ignored) {}
-              }
-              private void createOfferForViewer(final String viewerName) {
-                  final String key = viewerName.toLowerCase();
-                  long now = System.currentTimeMillis();
-                  Long prev = lastOfferTs.get(key);
-                  if (prev != null && (now - prev) < 3500L && peers.containsKey(key)) {
-                      return;
-                  }
-                  lastOfferTs.put(key, now);
+                          LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
+                              false, null, new VideoCaptureParameter(1280, 720, 24, true), false
+                          );
+                          screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(scParams, vOpts);
+                          micAudioTrack = liveKitRoom.getLocalParticipant().createAudioTrack("screen_mic", null);
+                          micAudioTrack.setEnabled(false);
 
-                  PeerConnection old = peers.remove(key);
-                  if (old != null) { try { old.close(); } catch (Exception ignored) {} }
-                  PeerConnection.RTCConfiguration cfg = new PeerConnection.RTCConfiguration(iceServers);
-                  cfg.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
-                  cfg.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE;
-                  cfg.rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE;
-                  cfg.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
-
-                  final PeerConnection pc = factory.createPeerConnection(cfg, new PeerConnection.Observer() {
-                      @Override
-                      public void onIceCandidate(IceCandidate cand) {
-                          try {
-                              JSONObject cJson = new JSONObject();
-                              cJson.put("sdpMid", cand.sdpMid);
-                              cJson.put("sdpMLineIndex", cand.sdpMLineIndex);
-                              cJson.put("candidate", cand.sdp);
-                              sendJson(directWs, "sroom_webrtc_sig", viewerName, null, cJson);
-                          } catch (Exception ignored) {}
-                      }
-                                            @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
-                          if (s == PeerConnection.IceConnectionState.FAILED && isRunning) {
-                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                                  if (isRunning) createOfferForViewer(viewerName);
-                              }, 1500);
-                          }
-                      }
-                      @Override public void onSignalingChange(PeerConnection.SignalingState s) {}
-                      @Override public void onIceConnectionReceivingChange(boolean b) {}
-                      @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s) {}
-                      @Override public void onIceCandidatesRemoved(IceCandidate[] c) {}
-                      @Override public void onAddStream(MediaStream s) {}
-                      @Override public void onRemoveStream(MediaStream s) {}
-                      @Override public void onDataChannel(DataChannel d) {}
-                      @Override public void onRenegotiationNeeded() {}
-                      @Override public void onAddTrack(RtpReceiver r, MediaStream[] s) {}
-                  });
-                  if (pc == null) return;
-                  peers.put(key, pc);
-
-                  List<String> ids = Collections.singletonList("MSB_STREAM");
-                  if (localVideoTrack != null) {
-                      RtpSender vSender = pc.addTrack(localVideoTrack, ids);
-                      RtpParameters params = vSender.getParameters();
-                      if (!params.encodings.isEmpty()) {
-                          RtpParameters.Encoding enc = params.encodings.get(0);
-                          enc.minBitrateBps = 220_000;
-                          enc.maxBitrateBps = 1_850_000;
-                          enc.maxFramerate = 24;
-                          params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
-                          vSender.setParameters(params);
-                          startNativeAdaptiveBitrateLoop(pc, vSender);
-                      }
-                  }
-                  if (localAudioTrack != null) {
-                      pc.addTrack(localAudioTrack, ids);
-                  }
-
-                  MediaConstraints sdpConstraints = new MediaConstraints();
-                  sdpConstraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"));
-                  sdpConstraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"));
-
-                  pc.createOffer(new SimpleSdpObserver() {
-                      @Override
-                      public void onCreateSuccess(SessionDescription sdp) {
-
-                          pc.setLocalDescription(new SimpleSdpObserver() {
-                              @Override
-                              public void onSetSuccess() {
-                                  try {
-                                      JSONObject sdpJson = new JSONObject();
-                                      sdpJson.put("type", "offer");
-                                      sdpJson.put("sdp", sdp.description);
-                                      sendJson(directWs, "sroom_webrtc_sig", viewerName, sdpJson, null);
-                                  } catch (Exception ignored) {}
-                              }
-                          }, sdp);
-                      }
-                  }, sdpConstraints);
-              }
-
-              private final ScheduledExecutorService adaptiveExec = Executors.newSingleThreadScheduledExecutor();
-              private final Map<String, Integer> viewerTierMap = new ConcurrentHashMap<>();
-              private final Map<String, Long> prevPacketsSent = new ConcurrentHashMap<>();
-              private final Map<String, Long> prevPacketsLost = new ConcurrentHashMap<>();
-              private final Map<String, Integer> goodStreakMap = new ConcurrentHashMap<>();
-
-              private void startNativeAdaptiveBitrateLoop(final PeerConnection pc, final RtpSender vSender) {
-                  final String pKey = String.valueOf(pc.hashCode());
-                  viewerTierMap.put(pKey, 1);
-                  final int[] maxBitrates = { 1_850_000, 1_250_000, 750_000, 420_000, 220_000 };
-                  final int[] minBitrates = {   650_000,   420_000, 260_000, 150_000,  80_000 };
-                  final int[] maxFpsArr   = {        24,        24,      20,      15,      12 };
-                  final double[] scales   = {       1.0,       1.0,    1.25,     1.5,     2.0 };
-
-                  adaptiveExec.scheduleAtFixedRate(() -> {
-                      if (!isRunning || pc.connectionState() == PeerConnection.PeerConnectionState.CLOSED) return;
-                      pc.getStats(report -> {
-                          long sent = 0, lost = 0;
-                          double rtt = 0.0;
-                          for (RTCStats s : report.getStatsMap().values()) {
-                              Map<String, Object> m = s.getMembers();
-                              if ("outbound-rtp".equals(s.getType()) && "video".equals(m.get("kind"))) {
-                                  Object ps = m.get("packetsSent");
-                                  if (ps instanceof Number) sent += ((Number) ps).longValue();
-                              } else if ("remote-inbound-rtp".equals(s.getType()) && "video".equals(m.get("kind"))) {
-                                  Object pl = m.get("packetsLost");
-                                  if (pl instanceof Number) lost += ((Number) pl).longValue();
-                                  Object rt = m.get("roundTripTime");
-                                  if (rt instanceof Number) rtt = Math.max(rtt, ((Number) rt).doubleValue());
-                              }
-                          }
-                          long dSent = Math.max(0L, sent - prevPacketsSent.getOrDefault(pKey, sent));
-                          long dLost = Math.max(0L, lost - prevPacketsLost.getOrDefault(pKey, lost));
-                          prevPacketsSent.put(pKey, sent);
-                          prevPacketsLost.put(pKey, lost);
-
-                          double lossRate = (dSent + dLost) > 0 ? ((double) dLost / (dSent + dLost)) : 0.0;
-                          int tier = viewerTierMap.getOrDefault(pKey, 1);
-                          int streak = goodStreakMap.getOrDefault(pKey, 0);
-
-                          if ((lossRate > 0.08 || rtt > 0.55) && tier < maxBitrates.length - 1) {
-                              tier = Math.min(maxBitrates.length - 1, tier + 2);
-                              streak = 0;
-                          } else if ((lossRate > 0.03 || rtt > 0.28) && tier < maxBitrates.length - 1) {
-                              tier++;
-                              streak = 0;
-                          } else if (lossRate < 0.015 && (rtt == 0.0 || rtt < 0.20) && tier > 0) {
-                              streak++;
-                              if (streak >= 3) { tier--; streak = 0; }
-                          } else {
-                              streak = 0;
-                          }
-
-                          if (tier != viewerTierMap.getOrDefault(pKey, 1)) {
-                              viewerTierMap.put(pKey, tier);
+                          BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
-                                  RtpParameters p = vSender.getParameters();
-                                  if (!p.encodings.isEmpty()) {
-                                      RtpParameters.Encoding e = p.encodings.get(0);
-                                      e.maxBitrateBps = maxBitrates[tier];
-                                      e.minBitrateBps = minBitrates[tier];
-                                      e.maxFramerate = maxFpsArr[tier];
-                                      e.scaleResolutionDownBy = scales[tier];
-                                      vSender.setParameters(p);
-                                  }
+                                  liveKitRoom.getLocalParticipant().publishVideoTrack(screenVideoTrack, cont);
+                                  liveKitRoom.getLocalParticipant().publishAudioTrack(micAudioTrack, cont);
+                              } catch (Exception ignored) {}
+                              return Unit.INSTANCE;
+                          });
+
+                          notifyBroadcastStartedWs(http);
+                      } catch (Exception e) { stopSelf(); }
+                  }).start();
+              }
+
+              private void notifyBroadcastStartedWs(OkHttpClient http) {
+                  try {
+                      Request wsReq = new Request.Builder().url(serverOrigin.replaceFirst("^http", "ws")).build();
+                      http.newWebSocket(wsReq, new WebSocketListener() {
+                          @Override
+                          public void onOpen(WebSocket ws, Response r) {
+                              try {
+                                  JSONObject j1 = new JSONObject();
+                                  j1.put("type", "sroom_join"); j1.put("roomId", roomId); j1.put("user", userName);
+                                  ws.send(j1.toString());
+                                  JSONObject j2 = new JSONObject();
+                                  j2.put("type", "sroom_start_broadcast"); j2.put("roomId", roomId);
+                                  j2.put("user", userName); j2.put("isNativeCast", true);
+                                  ws.send(j2.toString());
+                                  ws.close(1000, "done");
                               } catch (Exception ignored) {}
                           }
-                          goodStreakMap.put(pKey, streak);
                       });
-                  }, 2, 2, TimeUnit.SECONDS);
-              }
-
-              private void sendJson(WebSocket ws, String type, String to, JSONObject sdp, JSONObject cand) {
-
-                  if (ws == null) return;
-                  try {
-                      JSONObject obj = new JSONObject();
-                      obj.put("type", type);
-                      obj.put("roomId", roomId);
-                      obj.put("user", userName);
-                      obj.put("from", userName);
-                      if ("sroom_start_broadcast".equals(type)) {
-                          obj.put("isNativeCast", true);
-                      }
-                      if (to != null) obj.put("to", to);
-                      if (sdp != null) obj.put("sdp", sdp);
-                      if (cand != null) obj.put("candidate", cand);
-                      ws.send(obj.toString());
                   } catch (Exception ignored) {}
               }
 
@@ -1297,15 +986,15 @@ jobs:
                   NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
                       nm.createNotificationChannel(new NotificationChannel(
-                          CH_ID, "WebRTC Трансляция МСБ-55115", NotificationManager.IMPORTANCE_LOW
+                          CH_ID, "SFU Трансляция МСБ-55115", NotificationManager.IMPORTANCE_LOW
                       ));
                   }
                   int smallIcon = getResources().getIdentifier("ic_msb_logo", "drawable", getPackageName());
                   if (smallIcon == 0) smallIcon = android.R.drawable.ic_menu_camera;
                   Notification notif = new NotificationCompat.Builder(this, CH_ID)
                       .setSmallIcon(smallIcon)
-                      .setContentTitle("🎥 Адаптивный WebRTC-стрим")
-                      .setContentText("МСБ-55115 • Автоподстройка под скорость сети")
+                      .setContentTitle("🎥 Эфир через Selectel SFU")
+                      .setContentText("МСБ-55115 • Передача 1 потока на сервер")
                       .setOngoing(true).build();
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                       startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
@@ -1313,40 +1002,25 @@ jobs:
                       startForeground(NOTIF_ID, notif);
                   }
               }
+
               @Override
               public void onDestroy() {
-
-                  stopPhoneRecording();
                   instance = null;
                   isRunning = false;
-                  try { adaptiveExec.shutdownNow(); } catch (Exception ignored) {}
-                  sendJson(directWs, "sroom_stop_broadcast", null, null, null);
-                  if (directWs != null) { try { directWs.close(1000, "stop"); } catch (Exception ignored) {} }
-                  for (PeerConnection pc : peers.values()) { try { pc.close(); } catch (Exception ignored) {} }
-                  peers.clear();
-                  lastOfferTs.clear();
-                  try { if (screenCapturer != null) { screenCapturer.stopCapture(); screenCapturer.dispose(); } } catch (Exception ignored) {}
-                  try { if (videoSource != null) videoSource.dispose(); } catch (Exception ignored) {}
-                  try { if (audioSource != null) audioSource.dispose(); } catch (Exception ignored) {}
-                  try { if (surfaceHelper != null) surfaceHelper.dispose(); } catch (Exception ignored) {}
-                  try { if (factory != null) factory.dispose(); } catch (Exception ignored) {}
-                  try { if (eglBase != null) eglBase.release(); } catch (Exception ignored) {}
-                  if (wakeLock != null && wakeLock.isHeld()) { try { wakeLock.release(); } catch (Exception ignored) {} }
+                  try {
+                      if (screenVideoTrack != null) screenVideoTrack.stop();
+                      if (micAudioTrack != null) micAudioTrack.stop();
+                      if (liveKitRoom != null) liveKitRoom.disconnect();
+                  } catch (Exception ignored) {}
+                  if (wakeLock != null && wakeLock.isHeld()) {
+                      try { wakeLock.release(); } catch (Exception ignored) {}
+                  }
                   super.onDestroy();
-              }
-
-              private static class SimpleSdpObserver implements SdpObserver {
-                  @Override public void onCreateSuccess(SessionDescription s) {}
-                  @Override public void onSetSuccess() {}
-                  @Override public void onCreateFailure(String s) {}
-                  @Override public void onSetFailure(String s) {}
               }
           }
           EOF
 
       - name: Настройка MainActivity
-
-
 
         run: |
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
