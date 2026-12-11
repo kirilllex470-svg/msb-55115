@@ -1571,25 +1571,23 @@ const server = http.createServer(function(req, res) {
     if (urlPath === '/api/voice/transcribe' && req.method === 'POST') {
         return readBodyJSON(req, async function(err, data) {
             const rawUrl = (data && data.audioUrl) ? String(data.audioUrl).trim() : '';
-            const relPath = rawUrl.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
-            if (!relPath) return sendJsonCompressed(req, res, 200, { ok: false });
+            const cleanRel = decodeURIComponent(rawUrl.replace(/^https?:\/\/[^/]+/, '').split('?')[0]);
+            if (!cleanRel) return sendJsonCompressed(req, res, 200, { ok: false });
 
-            // 1. Проверяем, нет ли уже готового текста в базе
             let foundMsg = null;
             Object.keys(roomsDB).forEach(function(rk) {
                 if (foundMsg || !Array.isArray(roomsDB[rk])) return;
                 const hit = roomsDB[rk].find(function(m) {
-                    return m && m.type === 'audio' && String(m.text || '').split('?')[0] === relPath;
+                    return m && m.type === 'audio' && decodeURIComponent(String(m.text || '').split('?')[0]) === cleanRel;
                 });
                 if (hit) foundMsg = hit;
             });
 
-            if (foundMsg && foundMsg.transcript) {
-                return sendJsonCompressed(req, res, 200, { ok: true, text: foundMsg.transcript });
+            if (foundMsg && foundMsg.transcript && foundMsg.transcript.trim().length > 0) {
+                return sendJsonCompressed(req, res, 200, { ok: true, text: foundMsg.transcript.trim() });
             }
 
-            // 2. Автономное распознавание на сервере через Vosk + FFmpeg
-            const fullFile = path.join(UPLOADS_DIR, path.basename(relPath));
+            const fullFile = path.join(UPLOADS_DIR, path.basename(cleanRel));
             if (!fs.existsSync(fullFile)) {
                 return sendJsonCompressed(req, res, 200, { ok: false, text: '' });
             }
@@ -1604,7 +1602,7 @@ const server = http.createServer(function(req, res) {
                     return sendJsonCompressed(req, res, 200, { ok: true, text: textResult });
                 }
             } catch (e) {
-                console.error('Whisper offline error:', e.message);
+                console.error('Whisper worker error:', e.message);
             }
 
             return sendJsonCompressed(req, res, 200, { ok: false, text: '' });
@@ -2546,6 +2544,18 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
     roomsDB[room].push(newMsgObj);
     if (roomsDB[room].length > 150) roomsDB[room].shift();
     writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
+
+    // Сразу в фоне переводим новое голосовое в текст, чтобы при нажатии «Текст» ответ открывался за 0.01 сек!
+    if (type === 'audio' && !newMsgObj.transcript && finalContent.startsWith('/uploads/')) {
+        const bgAudioPath = path.join(UPLOADS_DIR, path.basename(finalContent));
+        transcribeAudioOfflineWhisper(bgAudioPath).then(function(autoTxt) {
+            if (autoTxt) {
+                newMsgObj.transcript = autoTxt;
+                writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
+            }
+        }).catch(function() {});
+    }
+
     broadcastWS({ type: 'chat_new_msg', room: room, msg: newMsgObj });
     notifyJournalFromMessenger(room, sender, finalContent, type, timeStr);
     if (res) {
@@ -3679,77 +3689,167 @@ setInterval(function() {
 }, 6000);
 
 
-// === АВТОНОМНОЕ РАСПОЗНАВАНИЕ ГОЛОСА НА СЕРВЕРЕ (WHISPER TINY WASM) ===
-let whisperPipelineInstance = null;
-let whisperPipelineLoading = null;
+// === БЫСТРОЕ ФОНОВОЕ РАСПОЗНАВАНИЕ В WORKER_THREADS (НЕ БЛОКИРУЕТ СЕРВЕР И ЧАТЫ) ===
+const { Worker } = require('worker_threads');
+const os = require('os');
 
-async function getOfflineWhisperPipeline() {
-    if (whisperPipelineInstance) return whisperPipelineInstance;
-    if (whisperPipelineLoading) return whisperPipelineLoading;
+let whisperWorker = null;
+let whisperReqSeq = 0;
+const whisperPendingMap = new Map();
 
-    whisperPipelineLoading = (async function() {
-        const { pipeline, env } = await import('@huggingface/transformers');
-        env.cacheDir = path.join(storagePath, 'hf_models_cache');
-        env.allowLocalModels = true;
-        console.log('📥 Загрузка автономной модели Whisper-tiny...');
-        whisperPipelineInstance = await pipeline(
-            'automatic-speech-recognition',
-            'Xenova/whisper-tiny',
-            { dtype: 'q8' }
-        );
-        console.log('✅ Модель Whisper-tiny готова к работе!');
-        return whisperPipelineInstance;
-    })();
+function getWhisperWorker() {
+    if (whisperWorker) return whisperWorker;
 
-    try {
-        return await whisperPipelineLoading;
-    } finally {
-        whisperPipelineLoading = null;
-    }
-}
+    const workerCode = `
+        const { parentPort, workerData } = require('worker_threads');
+        const fs = require('fs');
+        const path = require('path');
+        const { execFile } = require('child_process');
 
-async function transcribeAudioOfflineWhisper(inputAudioPath) {
-    const ffmpegPath = require('ffmpeg-static');
-    const { execFile } = require('child_process');
+        process.env.HF_ENDPOINT = 'https://hf-mirror.com';
+        let transcriberPromise = null;
 
-    const transcriber = await getOfflineWhisperPipeline();
-    const wavPath = inputAudioPath + '_' + Date.now() + '.wav';
-
-    await new Promise(function(resolve, reject) {
-        execFile(ffmpegPath, [
-            '-y', '-i', inputAudioPath,
-            '-ar', '16000', '-ac', '1', '-f', 'wav',
-            wavPath
-        ], function(err) {
-            if (err) reject(err);
-            else resolve();
-        });
-    });
-
-    try {
-        const wavBuf = await fs.promises.readFile(wavPath);
-        const dataOffset = 44;
-        const samplesCount = Math.floor((wavBuf.length - dataOffset) / 2);
-        const float32Audio = new Float32Array(samplesCount);
-        for (let i = 0; i < samplesCount; i++) {
-            const int16 = wavBuf.readInt16LE(dataOffset + i * 2);
-            float32Audio[i] = int16 / 32768.0;
+        async function getTranscriber() {
+            if (!transcriberPromise) {
+                transcriberPromise = (async () => {
+                    const { pipeline, env } = await import('@huggingface/transformers');
+                    env.cacheDir = path.join(workerData.storagePath, 'hf_models_cache');
+                    env.allowLocalModels = true;
+                    env.remoteHost = 'https://hf-mirror.com';
+                    if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+                        env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(4, workerData.cpus));
+                    }
+                    console.log('📥 [Worker] Инициализация Whisper-tiny (потоков: ' + Math.max(1, Math.min(4, workerData.cpus)) + ')...');
+                    const pipe = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
+                        dtype: 'q8',
+                        device: 'cpu'
+                    });
+                    console.log('✅ [Worker] Whisper-tiny готов и не нагружает основной сервер!');
+                    return pipe;
+                })();
+            }
+            return transcriberPromise;
         }
 
-        const output = await transcriber(float32Audio, {
-            language: 'russian',
-            task: 'transcribe',
-            chunk_length_s: 30,
-            stride_length_s: 5
+        // Прогреваем модель сразу при старте воркера
+        getTranscriber().catch(e => console.error('Whisper init err:', e.message));
+
+        parentPort.on('message', async (task) => {
+            const { id, inputAudioPath, ffmpegPath } = task;
+            const rawPcmPath = inputAudioPath + '_' + id + '.pcm';
+            try {
+                try { fs.chmodSync(ffmpegPath, 0o755); } catch (e) {}
+                const transcriber = await getTranscriber();
+
+                await new Promise((resolve, reject) => {
+                    execFile(ffmpegPath, [
+                        '-nostdin', '-threads', '1',
+                        '-y', '-i', inputAudioPath,
+                        '-vn', '-ar', '16000', '-ac', '1',
+                        '-f', 's16le', '-acodec', 'pcm_s16le',
+                        rawPcmPath
+                    ], { timeout: 12000 }, (err) => err ? reject(err) : resolve());
+                });
+
+                const pcmBuf = await fs.promises.readFile(rawPcmPath);
+                const samplesCount = Math.floor(pcmBuf.length / 2);
+                if (samplesCount < 1600) {
+                    return parentPort.postMessage({ id, text: '' });
+                }
+
+                const float32Audio = new Float32Array(samplesCount);
+                let maxPeak = 0;
+                for (let i = 0; i < samplesCount; i++) {
+                    const v = pcmBuf.readInt16LE(i * 2) / 32768.0;
+                    float32Audio[i] = v;
+                    const av = Math.abs(v);
+                    if (av > maxPeak) maxPeak = av;
+                }
+                if (maxPeak > 0.005 && maxPeak < 0.4) {
+                    const gain = 0.85 / maxPeak;
+                    for (let i = 0; i < samplesCount; i++) {
+                        float32Audio[i] = Math.max(-1, Math.min(1, float32Audio[i] * gain));
+                    }
+                }
+
+                const audioSec = Math.ceil(samplesCount / 16000);
+                const output = await transcriber(float32Audio, {
+                    language: 'russian',
+                    task: 'transcribe',
+                    chunk_length_s: Math.min(30, Math.max(5, audioSec + 1)),
+                    return_timestamps: false
+                });
+
+                let rawText = (typeof output === 'string') ? output : ((output && output.text) ? output.text : '');
+                rawText = String(rawText).replace(/\\[.*?\\]|\\(.*?\\)/g, '').trim();
+                const finalTxt = rawText ? (rawText.charAt(0).toUpperCase() + rawText.slice(1)) : '';
+                parentPort.postMessage({ id, text: finalTxt });
+            } catch (err) {
+                parentPort.postMessage({ id, error: err.message });
+            } finally {
+                try { if (fs.existsSync(rawPcmPath)) fs.unlinkSync(rawPcmPath); } catch (e) {}
+            }
+        });
+    `;
+
+    whisperWorker = new Worker(workerCode, {
+        eval: true,
+        workerData: {
+            storagePath: storagePath,
+            cpus: (os.cpus() ? os.cpus().length : 2)
+        }
+    });
+
+    whisperWorker.on('message', function(msg) {
+        const resolver = whisperPendingMap.get(msg.id);
+        if (resolver) {
+            whisperPendingMap.delete(msg.id);
+            if (msg.error) resolver.reject(new Error(msg.error));
+            else resolver.resolve(msg.text || '');
+        }
+    });
+
+    whisperWorker.on('error', function(err) {
+        console.error('⚠️ Whisper Worker Error:', err.message);
+    });
+
+    whisperWorker.on('exit', function() {
+        whisperWorker = null;
+        whisperPendingMap.forEach(function(r) { r.resolve(''); });
+        whisperPendingMap.clear();
+    });
+
+    return whisperWorker;
+}
+
+function transcribeAudioOfflineWhisper(inputAudioPath) {
+    const ffmpegPath = require('ffmpeg-static');
+    const worker = getWhisperWorker();
+    const reqId = ++whisperReqSeq;
+
+    return new Promise(function(resolve, reject) {
+        const timer = setTimeout(function() {
+            whisperPendingMap.delete(reqId);
+            reject(new Error('Whisper worker timeout'));
+        }, 40000);
+
+        whisperPendingMap.set(reqId, {
+            resolve: function(txt) { clearTimeout(timer); resolve(txt); },
+            reject: function(err) { clearTimeout(timer); reject(err); }
         });
 
-        const rawText = (output && output.text) ? String(output.text).trim() : '';
-        if (!rawText) return '';
-        return rawText.charAt(0).toUpperCase() + rawText.slice(1);
-    } finally {
-        try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch (e) {}
-    }
+        worker.postMessage({
+            id: reqId,
+            inputAudioPath: inputAudioPath,
+            ffmpegPath: ffmpegPath
+        });
+    });
 }
+
+setTimeout(function() {
+    try { getWhisperWorker(); } catch (e) {}
+}, 3000);
+
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, '0.0.0.0', function() {

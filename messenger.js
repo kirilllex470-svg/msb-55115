@@ -3653,43 +3653,18 @@ function toggleVoiceRecord() {
             if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) options.mimeType = 'audio/webm;codecs=opus';
             else if (MediaRecorder.isTypeSupported('audio/mp4')) options.mimeType = 'audio/mp4';
 
-            var liveVoiceSpeechText = '';
-            var liveVoiceInterim = '';
-            var liveRecEngine = null;
-            try {
-                var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                if (SR) {
-                    liveRecEngine = new SR();
-                    liveRecEngine.lang = 'ru-RU';
-                    liveRecEngine.continuous = true;
-                    liveRecEngine.interimResults = true;
-                    liveRecEngine.onresult = function(ev) {
-                        var tmp = '';
-                        for (var i = ev.resultIndex; i < ev.results.length; i++) {
-                            var part = ev.results[i][0].transcript;
-                            if (ev.results[i].isFinal) liveVoiceSpeechText += part + ' ';
-                            else tmp += part;
-                        }
-                        liveVoiceInterim = tmp;
-                    };
-                    liveRecEngine.onerror = function() {};
-                    liveRecEngine.start();
-                }
-            } catch (e) {}
-
             audioRecorder = new MediaRecorder(stream, options);
             audioRecorder.ondataavailable = function(e) {
                 if (e.data && e.data.size > 0) audioChunks.push(e.data);
             };
             audioRecorder.onstop = function() {
-                if (liveRecEngine) { try { liveRecEngine.stop(); } catch (e) {} }
                 stream.getTracks().forEach(function(track) { track.stop(); });
                 if (voiceRecCanceled) {
                     voiceRecCanceled = false;
                     audioChunks = new Array();
                     return;
                 }
-                var readyTranscript = (liveVoiceSpeechText + liveVoiceInterim).trim();
+                var readyTranscript = '';
                 var mimeUsed = audioRecorder.mimeType || 'audio/webm';
                 var ext = mimeUsed.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
                 var blob = new Blob(audioChunks, { type: mimeUsed });
@@ -3729,7 +3704,8 @@ function toggleVoiceRecord() {
             }, 250);
 
 
-            audioRecorder.start(400);
+                       audioRecorder.start();
+
             if (btn) {
                 btn.classList.add('recording');
                 btn.textContent = '🛑';
@@ -4098,7 +4074,8 @@ function toggleVideoRecord() {
                 quoteId: qId, quoteText: qTxt, quoteSender: qSnd
             });
         };
-        videoRecorder.start(400);
+                videoRecorder.start();
+
         if (btn) {
             btn.classList.add('recording');
             btn.textContent = '🛑';
