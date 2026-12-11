@@ -955,16 +955,17 @@ jobs:
                           LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
                               true, null, null, new VideoCaptureParameter(1280, 720, 24, true)
                           );
-                          screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
-                              "screen_video",
-                              permData,
-                              vOpts,
-                              (mediaProjection) -> {
-                                  if (frameListener != null) frameListener.onProjectionStopped();
-                                  stopSelf();
-                                  return Unit.INSTANCE;
-                              }
-                          );
+                                  screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
+                                      "screen_video",
+                                      permData,
+                                      vOpts,
+                                      (mediaProjection) -> {
+                                          if (frameListener != null) frameListener.onProjectionStopped();
+                                          stopSelf();
+                                          return Unit.INSTANCE;
+                                      }
+                                  );
+
                                                     screenVideoTrack.startCapture();
                           screenVideoTrack.start();
 
@@ -973,8 +974,9 @@ jobs:
                           micAudioTrack.setEnabled(false);
 
                           VideoTrackPublishOptions pubOpts = new VideoTrackPublishOptions(
-                              null, null, false, "VP8", null, null, Track.Source.SCREEN_SHARE
+                              null, null, false, "VP8", null, null, Track.Source.SCREEN_SHARE, null, null
                           );
+
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
                                   return liveKitRoom.getLocalParticipant().publishVideoTrack(
