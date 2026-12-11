@@ -1049,7 +1049,11 @@ jobs:
                   instance = null;
                   isRunning = false;
                   try {
-                                            if (screenVideoTrack != null) { screenVideoTrack.stop(); }
+                         if (screenVideoTrack != null) {
+                          screenVideoTrack.stopCapture();
+                          screenVideoTrack.stop();
+                      }
+
 
                       if (micAudioTrack != null) micAudioTrack.stop();
                       if (liveKitRoom != null) liveKitRoom.disconnect();
