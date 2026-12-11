@@ -7992,7 +7992,7 @@ async function connectToLiveKitSfu(roomId, me) {
   }
 
   var lkRoom = new LK.Room({
-    adaptiveStream: true,
+    adaptiveStream: false,
     dynacast: true,
     videoCaptureDefaults: { resolution: LK.VideoPresets.h1080.resolution }
   });
@@ -8000,6 +8000,12 @@ async function connectToLiveKitSfu(roomId, me) {
   lkRoom.on(LK.RoomEvent.TrackSubscribed, function (track, pub, participant) {
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (track.kind === 'video') {
+      if (pub && typeof pub.setVideoQuality === 'function' && LK.VideoQuality) {
+        pub.setVideoQuality(LK.VideoQuality.HIGH);
+      }
+      if (pub && typeof pub.setVideoQuality === 'function' && LK.VideoQuality) {
+        pub.setVideoQuality(LK.VideoQuality.HIGH); // Принудительно максимальное качество HD
+      }
       var player = document.getElementById('msb-sroom-player');
       if (player) {
         track.attach(player);
