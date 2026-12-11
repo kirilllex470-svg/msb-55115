@@ -1574,7 +1574,7 @@ const server = http.createServer(function(req, res) {
             const relPath = rawUrl.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
             if (!relPath) return sendJsonCompressed(req, res, 200, { ok: false });
 
-            // 1. Ищем уже расшифрованный текст в базе сообщений комнаты
+            // 1. Проверяем, нет ли уже готового текста в базе
             let foundMsg = null;
             Object.keys(roomsDB).forEach(function(rk) {
                 if (foundMsg || !Array.isArray(roomsDB[rk])) return;
@@ -1588,64 +1588,28 @@ const server = http.createServer(function(req, res) {
                 return sendJsonCompressed(req, res, 200, { ok: true, text: foundMsg.transcript });
             }
 
-            // 2. Если на сервере задан OPENAI_API_KEY — расшифровываем файл напрямую на сервере в тишине
-            const apiKey = process.env.OPENAI_API_KEY || '';
+            // 2. Автономное распознавание на сервере через Vosk + FFmpeg
             const fullFile = path.join(UPLOADS_DIR, path.basename(relPath));
-            if (apiKey && fs.existsSync(fullFile)) {
-                try {
-                    const fileBuf = await fs.promises.readFile(fullFile);
-                    const boundary = '----MsbWhisperBoundary' + Date.now();
-                    const head = Buffer.from(
-                        '--' + boundary + '\r\n' +
-                        'Content-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n' +
-                        '--' + boundary + '\r\n' +
-                        'Content-Disposition: form-data; name="language"\r\n\r\nru\r\n' +
-                        '--' + boundary + '\r\n' +
-                        'Content-Disposition: form-data; name="file"; filename="' + path.basename(fullFile) + '"\r\n' +
-                        'Content-Type: audio/webm\r\n\r\n'
-                    );
-                    const tail = Buffer.from('\r\n--' + boundary + '--\r\n');
-                    const bodyBuf = Buffer.concat([head, fileBuf, tail]);
+            if (!fs.existsSync(fullFile)) {
+                return sendJsonCompressed(req, res, 200, { ok: false, text: '' });
+            }
 
-                    const whisperText = await new Promise(function(resolve) {
-                    const wReq = https.request({
-                      hostname: ['api', 'openai', 'com'].join('.'),
-                         path: '/v1/audio/transcriptions',
-                            method: 'POST',
-                            headers: {
-                                'Authorization': 'Bearer ' + apiKey,
-                                'Content-Type': 'multipart/form-data; boundary=' + boundary,
-                                'Content-Length': bodyBuf.length
-                            }
-                        }, function(wRes) {
-                            const ch = [];
-                            wRes.on('data', function(c) { ch.push(c); });
-                            wRes.on('end', function() {
-                                try {
-                                    const parsed = JSON.parse(Buffer.concat(ch).toString('utf8'));
-                                    resolve(parsed && parsed.text ? String(parsed.text).trim() : '');
-                                } catch (e) { resolve(''); }
-                            });
-                        });
-                        wReq.on('error', function() { resolve(''); });
-                        wReq.write(bodyBuf);
-                        wReq.end();
-                    });
-
-                    if (whisperText) {
-                        if (foundMsg) {
-                            foundMsg.transcript = whisperText;
-                            writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
-                        }
-                        return sendJsonCompressed(req, res, 200, { ok: true, text: whisperText });
+            try {
+                const textResult = await transcribeAudioOfflineVosk(fullFile);
+                if (textResult) {
+                    if (foundMsg) {
+                        foundMsg.transcript = textResult;
+                        writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
                     }
-                } catch (e) {}
+                    return sendJsonCompressed(req, res, 200, { ok: true, text: textResult });
+                }
+            } catch (e) {
+                console.error('Vosk error:', e.message);
             }
 
             return sendJsonCompressed(req, res, 200, { ok: false, text: '' });
         });
     }
-
 
     if (urlPath === '/api/typing' && req.method === 'POST') {
         return readBodyJSON(req, function(err, data) {
@@ -3715,6 +3679,99 @@ setInterval(function() {
 }, 6000);
 
 
+// === АВТОНОМНОЕ РАСПОЗНАВАНИЕ ГОЛОСА НА СЕРВЕРЕ (VOSK RU) ===
+let voskModelInstance = null;
+let voskModelLoadingPromise = null;
+
+async function getOfflineVoskModel() {
+    if (voskModelInstance) return voskModelInstance;
+    if (voskModelLoadingPromise) return voskModelLoadingPromise;
+
+    voskModelLoadingPromise = (async function() {
+        const vosk = require('vosk');
+        const AdmZip = require('adm-zip');
+        vosk.setLogLevel(-1);
+
+        const modelDir = path.join(storagePath, 'vosk-model-small-ru-0.22');
+        const zipPath = path.join(storagePath, 'vosk-ru.zip');
+
+        if (!fs.existsSync(modelDir)) {
+            console.log('📥 Скачивание автономной русской модели Vosk (~45 МБ)...');
+            const modelUrl = ['https://alphacephei', 'com/vosk/models/vosk-model-small-ru-0.22.zip'].join('.');
+            await new Promise(function(resolve, reject) {
+                const downloadFile = function(u, redirects) {
+                    https.get(u, function(res) {
+                        if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location && redirects > 0) {
+                            res.resume();
+                            return downloadFile(res.headers.location, redirects - 1);
+                        }
+                        if (res.statusCode !== 200) {
+                            res.resume();
+                            return reject(new Error('HTTP ' + res.statusCode));
+                        }
+                        const fileStream = fs.createWriteStream(zipPath);
+                        res.pipe(fileStream);
+                        fileStream.on('finish', function() { fileStream.close(resolve); });
+                        fileStream.on('error', reject);
+                    }).on('error', reject);
+                };
+                downloadFile(modelUrl, 5);
+            });
+
+            const zip = new AdmZip(zipPath);
+            zip.extractAllTo(storagePath, true);
+            try { fs.unlinkSync(zipPath); } catch (e) {}
+            console.log('✅ Русская модель Vosk успешно установлена в', modelDir);
+        }
+
+        voskModelInstance = new vosk.Model(modelDir);
+        return voskModelInstance;
+    })();
+
+    try {
+        return await voskModelLoadingPromise;
+    } finally {
+        voskModelLoadingPromise = null;
+    }
+}
+
+async function transcribeAudioOfflineVosk(inputAudioPath) {
+    const vosk = require('vosk');
+    const ffmpegPath = require('ffmpeg-static');
+    const { execFile } = require('child_process');
+
+    const model = await getOfflineVoskModel();
+    const wavPath = inputAudioPath + '_' + Date.now() + '.wav';
+
+    await new Promise(function(resolve, reject) {
+        execFile(ffmpegPath, [
+            '-y', '-i', inputAudioPath,
+            '-ar', '16000', '-ac', '1', '-f', 'wav',
+            wavPath
+        ], function(err) {
+            if (err) reject(err);
+            else resolve();
+        });
+    });
+
+    try {
+        const rec = new vosk.Recognizer({ model: model, sampleRate: 16000 });
+        const wavBuf = await fs.promises.readFile(wavPath);
+        const pcmData = wavBuf.subarray(44);
+        const step = 4096;
+        for (let offset = 0; offset < pcmData.length; offset += step) {
+            rec.acceptWaveform(pcmData.subarray(offset, offset + step));
+        }
+        const finalRes = rec.finalResult();
+        rec.free();
+        const rawText = (finalRes && finalRes.text) ? String(finalRes.text).trim() : '';
+        if (!rawText) return '';
+        return rawText.charAt(0).toUpperCase() + rawText.slice(1);
+    } finally {
+        try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch (e) {}
+    }
+}
+
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, '0.0.0.0', function() {
     console.log('🚀 ЕДИНЫЙ СЕРВЕР МСБ-55115 ЗАПУЩЕН НА ПОРТУ ' + PORT + ' | СБОРКА: ' + SERVER_BOOT_TIME);
@@ -3722,3 +3779,4 @@ server.listen(PORT, '0.0.0.0', function() {
 server.timeout = 0;
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 70000;
+
