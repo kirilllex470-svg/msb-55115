@@ -797,7 +797,7 @@ const server = http.createServer(function(req, res) {
 
 
 
-    if (urlPath === '/style.css' || urlPath === '/journal.js' || urlPath === '/messenger.js') {
+    if (urlPath === '/style.css' || urlPath === '/journal.js' || urlPath === '/messenger.js' || urlPath === '/livekit-client.min.js') {
         const cType = urlPath.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8';
         fs.readFile(path.join(__dirname, urlPath.slice(1)), function(err, data) {
             if (err) {
@@ -2242,7 +2242,54 @@ const server = http.createServer(function(req, res) {
         });
     }
 
-       if (req.method === 'GET' && urlPath === '/api/stream-rooms/list') {
+    if (req.method === 'GET' && urlPath === '/api/livekit/token') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const roomId = String(myUrl.searchParams.get('roomId') || '').trim();
+        const userClean = String(myUrl.searchParams.get('user') || '').trim();
+        const uKey = userClean.toLowerCase();
+        const r = msbStreamRooms[roomId];
+
+        if (!r || !uKey || !canUserAccessStreamRoom(r, uKey)) {
+            return sendJsonCompressed(req, res, 403, { ok: false, message: 'Доступ запрещён' }, 'no-store');
+        }
+
+        const uRec = usersDB[uKey];
+        const canPublish = (uKey === 'муравей' || uKey === 'админ') ||
+                           Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
+
+        const b64Url = function(obj) {
+            return Buffer.from(JSON.stringify(obj)).toString('base64')
+                .replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+        };
+        const header = b64Url({ alg: 'HS256', typ: 'JWT' });
+        const payload = b64Url({
+            exp: Math.floor(Date.now() / 1000) + 86400,
+            iss: 'msb55115_key',
+            sub: uKey,
+            name: userClean,
+            video: {
+                room: roomId,
+                roomJoin: true,
+                canPublish: canPublish,
+                canSubscribe: true,
+                canPublishData: true
+            }
+        });
+        const sig = crypto
+            .createHmac('sha256', 'msb55115_super_secret_sfu_token_2026')
+            .update(header + '.' + payload)
+            .digest('base64')
+            .replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+
+        return sendJsonCompressed(req, res, 200, {
+            ok: true,
+            url: 'wss://130-49-211-32.sslip.io',
+            token: header + '.' + payload + '.' + sig,
+            canPublish: canPublish
+        }, 'no-store');
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/stream-rooms/list') {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const reqUser = String(myUrl.searchParams.get('user') || '').trim().toLowerCase();
         const visibleRooms = Object.values(msbStreamRooms).filter(function(r) {

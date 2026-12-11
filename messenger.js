@@ -7965,8 +7965,71 @@ async function handleViewerReceiveOffer(broadcasterName, remoteSdp) {
 }
 
 
-window.joinMsbStreamRoom = function (roomId) {
+var msbLiveKitRoom = null;
 
+function ensureLiveKitScriptLoaded() {
+  if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
+  return new Promise(function (resolve) {
+    var sc = document.createElement('script');
+    sc.src = '/livekit-client.min.js';
+    sc.onload = function () { resolve(window.LivekitClient || null); };
+    sc.onerror = function () { resolve(null); };
+    document.head.appendChild(sc);
+  });
+}
+
+async function connectToLiveKitSfu(roomId, me) {
+  var LK = await ensureLiveKitScriptLoaded();
+  if (!LK) return null;
+  var baseOrig = window.API_ORIGIN || location.origin;
+  var res = await fetch(baseOrig + '/api/livekit/token?roomId=' + encodeURIComponent(roomId) + '&user=' + encodeURIComponent(me) + '&t=' + Date.now());
+  var auth = await res.json();
+  if (!auth || !auth.ok || !auth.token) return null;
+
+  if (msbLiveKitRoom) {
+    try { await msbLiveKitRoom.disconnect(); } catch (e) {}
+    msbLiveKitRoom = null;
+  }
+
+  var lkRoom = new LK.Room({
+    adaptiveStream: true,
+    dynacast: true,
+    videoCaptureDefaults: { resolution: LK.VideoPresets.h1080.resolution }
+  });
+
+  lkRoom.on(LK.RoomEvent.TrackSubscribed, function (track, pub, participant) {
+    var stBar = document.getElementById('msb-sroom-status-bar');
+    if (track.kind === 'video') {
+      var player = document.getElementById('msb-sroom-player');
+      if (player) {
+        track.attach(player);
+        player.style.display = 'block';
+        player.muted = true;
+        player.play().catch(function () {});
+      }
+      if (stBar) stBar.textContent = '🟢 Эфир SFU (Selectel): ' + (participant.name || participant.identity);
+    } else if (track.kind === 'audio') {
+      var audEl = document.getElementById('msb-sroom-remote-audio');
+      if (!audEl) {
+        audEl = document.createElement('audio');
+        audEl.id = 'msb-sroom-remote-audio';
+        audEl.autoplay = true;
+        document.body.appendChild(audEl);
+      }
+      track.attach(audEl);
+    }
+  });
+
+  lkRoom.on(LK.RoomEvent.TrackUnsubscribed, function (track) {
+    track.detach();
+  });
+
+  await lkRoom.connect(auth.url, auth.token);
+  msbLiveKitRoom = lkRoom;
+  return lkRoom;
+}
+
+window.joinMsbStreamRoom = function (roomId) {
   var me = getActiveChatIdentity();
   if (!me || !roomId) return;
   msbEnsureStreamStyles();
@@ -7974,7 +8037,9 @@ window.joinMsbStreamRoom = function (roomId) {
   msbStreamHub.currentRoom = { id: roomId };
   acquireStreamWakeLock();
   sendMsbStreamWS({ type: 'sroom_join', roomId: roomId, user: me });
+  connectToLiveKitSfu(roomId, me).catch(function () {});
 };
+
 
 window.rejoinMsbStreamRoomAfterReconnect = function () {
   if (!msbStreamHub.currentRoom) return;
@@ -8018,6 +8083,10 @@ window.leaveMsbStreamRoom = function () {
   try { toggleSroomSideDrawer('chat', false); toggleSroomSideDrawer('users', false); } catch (e) {}
   try { releaseStreamWakeLock(); } catch (e) {}
   try { stopStreamRoomScreenShare(true); } catch (e) {}
+  if (msbLiveKitRoom) {
+    try { msbLiveKitRoom.disconnect(); } catch (e) {}
+    msbLiveKitRoom = null;
+  }
   if (msbStreamHub.retryOfferTimer) {
     clearInterval(msbStreamHub.retryOfferTimer);
     msbStreamHub.retryOfferTimer = null;
@@ -8146,7 +8215,7 @@ window.toggleStreamRoomScreenShare = async function () {
   }
 };
 
-function activateLocalBroadcastStream(stream, me) {
+async function activateLocalBroadcastStream(stream, me) {
   var player = document.getElementById('msb-sroom-player');
   var stBar = document.getElementById('msb-sroom-status-bar');
   var btn = document.getElementById('msb-sroom-share-btn');
@@ -8157,26 +8226,37 @@ function activateLocalBroadcastStream(stream, me) {
   msbStreamHub.localScreenStream = stream;
   msbStreamHub.isBroadcaster = true;
   btn.textContent = '⏹ Стоп';
-  stBar.textContent = '🟢 Вы ведёте WebRTC-трансляцию (24 FPS)!';
+  stBar.textContent = '⏳ Подключение к серверу Selectel SFU...';
   player.srcObject = stream;
   player.muted = true;
   player.play().catch(function () {});
 
-  sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
-
-  // Сразу отправляем WebRTC-поток всем зрителям, которые уже находятся в комнате!
-  var meLow = String(me || '').trim().toLowerCase();
-  if (Array.isArray(msbStreamHub.participants)) {
-    msbStreamHub.participants.forEach(function (p) {
-      if (String(p || '').trim().toLowerCase() !== meLow) {
-        createBroadcasterOfferForViewer(p);
-      }
-    });
+  var lkRoom = msbLiveKitRoom || await connectToLiveKitSfu(msbStreamHub.currentRoom.id, me);
+  if (lkRoom && window.LivekitClient) {
+    var vTrack = stream.getVideoTracks()[0];
+    var aTrack = stream.getAudioTracks()[0];
+    if (vTrack) {
+      await lkRoom.localParticipant.publishTrack(vTrack, {
+        name: 'screen_video',
+        source: window.LivekitClient.Track.Source.ScreenShare,
+        simulcast: true,
+        videoEncoding: { maxBitrate: 2500000, maxFramerate: 30 }
+      });
+    }
+    if (aTrack) {
+      await lkRoom.localParticipant.publishTrack(aTrack, {
+        name: 'screen_audio',
+        source: window.LivekitClient.Track.Source.ScreenShareAudio
+      });
+    }
+    stBar.textContent = '🟢 Эфир SFU активен (Selectel 1080p Simulcast)!';
   }
 
-  var vTrack = stream.getVideoTracks()[0];
-  if (vTrack) {
-    vTrack.addEventListener('ended', function () { stopStreamRoomScreenShare(true); });
+  sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });
+
+  var vTrackEnd = stream.getVideoTracks()[0];
+  if (vTrackEnd) {
+    vTrackEnd.addEventListener('ended', function () { stopStreamRoomScreenShare(true); });
   }
 }
 
@@ -8186,6 +8266,10 @@ function stopStreamRoomScreenShare(notifyServer) {
     try { window.MsbNative.stopScreenShare(); } catch (e) {}
   }
   msbStreamHub.nativeCaptureActive = false;
+  if (msbLiveKitRoom) {
+    try { msbLiveKitRoom.disconnect(); } catch (e) {}
+    msbLiveKitRoom = null;
+  }
   try { closeAllStreamRtcPeers(); } catch (e) {}
   if (msbStreamHub.localScreenStream) {
     msbStreamHub.localScreenStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
@@ -8243,31 +8327,12 @@ window.handleMsbStreamRoomWS = async function (msg) {
       }
     }
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
-    if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
-      msg.participants.forEach(function (p) {
-        if (String(p).trim().toLowerCase() !== meLow) createBroadcasterOfferForViewer(p);
-      });
-     } else if (!msbStreamHub.isBroadcaster && msg.broadcaster) {
-      if (msbStreamHub.retryOfferTimer) clearInterval(msbStreamHub.retryOfferTimer);
-      var tries = 0;
-      msbStreamHub.retryOfferTimer = setInterval(function () {
-        tries++;
-        var pl = document.getElementById('msb-sroom-player');
-        var hasVideo = pl && pl.srcObject && pl.srcObject.getVideoTracks().length > 0 && pl.readyState >= 2;
-        var vpc = msbStreamHub.viewerPc;
-        var isConnectingNow = vpc && (vpc.iceConnectionState === 'checking' || vpc.iceConnectionState === 'connected' || vpc.iceConnectionState === 'completed');
-        if (!msbStreamHub.currentRoom || msbStreamHub.isBroadcaster || hasVideo || tries > 6) {
-          clearInterval(msbStreamHub.retryOfferTimer);
-          msbStreamHub.retryOfferTimer = null;
-          return;
-        }
-        if (!isConnectingNow) {
-          sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
-        }
-      }, 4000);
+    if (!msbLiveKitRoom) {
+      connectToLiveKitSfu(msg.roomId, me).catch(function () {});
     }
     return;
   }
+
   if (msg.type === 'sroom_chat_msg' && msg.msg) {
     appendSroomChatMessage(msg.msg, true);
     return;
@@ -8288,19 +8353,8 @@ window.handleMsbStreamRoomWS = async function (msg) {
         }
       });
     }
-    if (msbStreamHub.isBroadcaster && Array.isArray(msg.participants)) {
-      msg.participants.forEach(function (p) {
-        var pk = String(p).trim().toLowerCase();
-        if (pk !== meLow && (!msbStreamHub.peers[pk] || msg.type === 'sroom_broadcaster_started')) {
-          createBroadcasterOfferForViewer(p);
-        }
-      });
-    } else if (!msbStreamHub.isBroadcaster && msg.type === 'sroom_broadcaster_started' && msbStreamHub.currentRoom) {
-      var vpcNow = msbStreamHub.viewerPc;
-      var alreadyAlive = vpcNow && (vpcNow.iceConnectionState === 'checking' || vpcNow.iceConnectionState === 'connected' || vpcNow.iceConnectionState === 'completed');
-      if (!alreadyAlive) {
-        sendMsbStreamWS({ type: 'sroom_request_offer', roomId: msbStreamHub.currentRoom.id, user: me });
-      }
+    if (!msbLiveKitRoom && msbStreamHub.currentRoom) {
+      connectToLiveKitSfu(msbStreamHub.currentRoom.id, me).catch(function () {});
     }
 
     return;
