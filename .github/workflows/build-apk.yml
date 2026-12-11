@@ -818,7 +818,9 @@ jobs:
           import android.content.*;
           import android.content.pm.ServiceInfo;
           import android.os.*;
+          import android.util.Log;
           import androidx.core.app.NotificationCompat;
+          import java.util.concurrent.CountDownLatch;
           import io.livekit.android.ConnectOptions;
           import io.livekit.android.LiveKit;
           import io.livekit.android.LiveKitOverrides;
@@ -932,48 +934,65 @@ jobs:
                           final String sfuUrl = auth.getString("url");
                           final String sfuToken = auth.getString("token");
 
-                          liveKitRoom = LiveKit.INSTANCE.create(
-                              getApplicationContext(),
-                              new RoomOptions(),
-                              new LiveKitOverrides()
-                          );
+                          CountDownLatch initLatch = new CountDownLatch(1);
+                          new Handler(Looper.getMainLooper()).post(() -> {
+                              liveKitRoom = LiveKit.INSTANCE.create(
+                                  getApplicationContext(),
+                                  new RoomOptions(),
+                                  new LiveKitOverrides()
+                              );
+                              initLatch.countDown();
+                          });
+                          initLatch.await(5, TimeUnit.SECONDS);
+
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
                                   return liveKitRoom.connect(sfuUrl, sfuToken, new ConnectOptions(), cont);
                               } catch (Exception e) {
+                                  Log.e("MsbScreenShare", "Connect err", e);
                                   stopSelf();
                                   return Unit.INSTANCE;
                               }
                           });
 
-                          for (int i = 0; i < 40 && isRunning; i++) {
+                          for (int i = 0; i < 50 && isRunning; i++) {
                               if (liveKitRoom.getState() == Room.State.CONNECTED) break;
                               Thread.sleep(200);
                           }
                           if (liveKitRoom.getState() != Room.State.CONNECTED) { stopSelf(); return; }
 
-                          LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
-                              true, null, null, new VideoCaptureParameter(1280, 720, 24, true)
-                          );
-                          screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
-                              "screen_video",
-                              permData,
-                              vOpts,
-                              null
-                          );
-
-
-                                                    screenVideoTrack.startCapture();
-                          screenVideoTrack.start();
-
+                          CountDownLatch capLatch = new CountDownLatch(1);
+                          new Handler(Looper.getMainLooper()).post(() -> {
+                              try {
+                                  LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
+                                      true, null, null, new VideoCaptureParameter(1280, 720, 24, true)
+                                  );
+                                  screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
+                                      "screen_video",
+                                      permData,
+                                      vOpts,
+                                      null
+                                  );
+                                  screenVideoTrack.startCapture();
+                                  screenVideoTrack.start();
+                              } catch (Exception e) {
+                                  Log.e("MsbScreenShare", "Capture err", e);
+                              } finally {
+                                  capLatch.countDown();
+                              }
+                          });
+                          capLatch.await(5, TimeUnit.SECONDS);
+                          if (screenVideoTrack == null) { stopSelf(); return; }
 
                           micAudioTrack = liveKitRoom.getLocalParticipant().createAudioTrack("screen_mic", null);
                           micAudioTrack.setEnabled(false);
 
                           VideoTrackPublishOptions pubOpts = new VideoTrackPublishOptions(
-                              null, null, false, "VP8", null, null, Track.Source.SCREEN_SHARE, null, null
+                              null,
+                              new io.livekit.android.room.participant.BaseVideoTrackPublishOptions(null, false, "VP8", null, null, null),
+                              Track.Source.SCREEN_SHARE,
+                              null
                           );
-
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
                                   return liveKitRoom.getLocalParticipant().publishVideoTrack(
