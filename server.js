@@ -1595,7 +1595,7 @@ const server = http.createServer(function(req, res) {
             }
 
             try {
-                const textResult = await transcribeAudioOfflineVosk(fullFile);
+                const textResult = await transcribeAudioOfflineWhisper(fullFile);
                 if (textResult) {
                     if (foundMsg) {
                         foundMsg.transcript = textResult;
@@ -1604,7 +1604,7 @@ const server = http.createServer(function(req, res) {
                     return sendJsonCompressed(req, res, 200, { ok: true, text: textResult });
                 }
             } catch (e) {
-                console.error('Vosk error:', e.message);
+                console.error('Whisper offline error:', e.message);
             }
 
             return sendJsonCompressed(req, res, 200, { ok: false, text: '' });
@@ -3679,68 +3679,40 @@ setInterval(function() {
 }, 6000);
 
 
-// === АВТОНОМНОЕ РАСПОЗНАВАНИЕ ГОЛОСА НА СЕРВЕРЕ (VOSK RU) ===
-let voskModelInstance = null;
-let voskModelLoadingPromise = null;
+// === АВТОНОМНОЕ РАСПОЗНАВАНИЕ ГОЛОСА НА СЕРВЕРЕ (WHISPER TINY WASM) ===
+let whisperPipelineInstance = null;
+let whisperPipelineLoading = null;
 
-async function getOfflineVoskModel() {
-    if (voskModelInstance) return voskModelInstance;
-    if (voskModelLoadingPromise) return voskModelLoadingPromise;
+async function getOfflineWhisperPipeline() {
+    if (whisperPipelineInstance) return whisperPipelineInstance;
+    if (whisperPipelineLoading) return whisperPipelineLoading;
 
-    voskModelLoadingPromise = (async function() {
-        const vosk = require('vosk');
-        const AdmZip = require('adm-zip');
-        vosk.setLogLevel(-1);
-
-        const modelDir = path.join(storagePath, 'vosk-model-small-ru-0.22');
-        const zipPath = path.join(storagePath, 'vosk-ru.zip');
-
-        if (!fs.existsSync(modelDir)) {
-            console.log('📥 Скачивание автономной русской модели Vosk (~45 МБ)...');
-            const modelUrl = ['https://alphacephei', 'com/vosk/models/vosk-model-small-ru-0.22.zip'].join('.');
-            await new Promise(function(resolve, reject) {
-                const downloadFile = function(u, redirects) {
-                    https.get(u, function(res) {
-                        if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location && redirects > 0) {
-                            res.resume();
-                            return downloadFile(res.headers.location, redirects - 1);
-                        }
-                        if (res.statusCode !== 200) {
-                            res.resume();
-                            return reject(new Error('HTTP ' + res.statusCode));
-                        }
-                        const fileStream = fs.createWriteStream(zipPath);
-                        res.pipe(fileStream);
-                        fileStream.on('finish', function() { fileStream.close(resolve); });
-                        fileStream.on('error', reject);
-                    }).on('error', reject);
-                };
-                downloadFile(modelUrl, 5);
-            });
-
-            const zip = new AdmZip(zipPath);
-            zip.extractAllTo(storagePath, true);
-            try { fs.unlinkSync(zipPath); } catch (e) {}
-            console.log('✅ Русская модель Vosk успешно установлена в', modelDir);
-        }
-
-        voskModelInstance = new vosk.Model(modelDir);
-        return voskModelInstance;
+    whisperPipelineLoading = (async function() {
+        const { pipeline, env } = await import('@huggingface/transformers');
+        env.cacheDir = path.join(storagePath, 'hf_models_cache');
+        env.allowLocalModels = true;
+        console.log('📥 Загрузка автономной модели Whisper-tiny...');
+        whisperPipelineInstance = await pipeline(
+            'automatic-speech-recognition',
+            'Xenova/whisper-tiny',
+            { dtype: 'q8' }
+        );
+        console.log('✅ Модель Whisper-tiny готова к работе!');
+        return whisperPipelineInstance;
     })();
 
     try {
-        return await voskModelLoadingPromise;
+        return await whisperPipelineLoading;
     } finally {
-        voskModelLoadingPromise = null;
+        whisperPipelineLoading = null;
     }
 }
 
-async function transcribeAudioOfflineVosk(inputAudioPath) {
-    const vosk = require('vosk');
+async function transcribeAudioOfflineWhisper(inputAudioPath) {
     const ffmpegPath = require('ffmpeg-static');
     const { execFile } = require('child_process');
 
-    const model = await getOfflineVoskModel();
+    const transcriber = await getOfflineWhisperPipeline();
     const wavPath = inputAudioPath + '_' + Date.now() + '.wav';
 
     await new Promise(function(resolve, reject) {
@@ -3755,28 +3727,26 @@ async function transcribeAudioOfflineVosk(inputAudioPath) {
     });
 
     try {
-        const rec = new vosk.Recognizer({ model: model, sampleRate: 16000 });
         const wavBuf = await fs.promises.readFile(wavPath);
-        const pcmData = wavBuf.subarray(44);
-        const step = 4096;
-        for (let offset = 0; offset < pcmData.length; offset += step) {
-            rec.acceptWaveform(pcmData.subarray(offset, offset + step));
+        const dataOffset = 44;
+        const samplesCount = Math.floor((wavBuf.length - dataOffset) / 2);
+        const float32Audio = new Float32Array(samplesCount);
+        for (let i = 0; i < samplesCount; i++) {
+            const int16 = wavBuf.readInt16LE(dataOffset + i * 2);
+            float32Audio[i] = int16 / 32768.0;
         }
-        const finalRes = rec.finalResult();
-        rec.free();
-        const rawText = (finalRes && finalRes.text) ? String(finalRes.text).trim() : '';
+
+        const output = await transcriber(float32Audio, {
+            language: 'russian',
+            task: 'transcribe',
+            chunk_length_s: 30,
+            stride_length_s: 5
+        });
+
+        const rawText = (output && output.text) ? String(output.text).trim() : '';
         if (!rawText) return '';
         return rawText.charAt(0).toUpperCase() + rawText.slice(1);
     } finally {
         try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch (e) {}
     }
 }
-
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', function() {
-    console.log('🚀 ЕДИНЫЙ СЕРВЕР МСБ-55115 ЗАПУЩЕН НА ПОРТУ ' + PORT + ' | СБОРКА: ' + SERVER_BOOT_TIME);
-});
-server.timeout = 0;
-server.keepAliveTimeout = 65000;
-server.headersTimeout = 70000;
-
