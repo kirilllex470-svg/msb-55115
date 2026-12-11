@@ -8837,12 +8837,15 @@ window.transcribeMsbVoiceCard = async function(ev, btnEl) {
     textBox.textContent = '⏳ Переводим голос в текст...';
 
     try {
-        // 1. Сначала пробуем серверную расшифровку (если на сервере подключён Whisper)
+        var ctrl = new AbortController();
+        var tmr = setTimeout(function() { ctrl.abort(); }, 50000);
         var apiRes = await fetch('/api/voice/transcribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ audioUrl: rawUrl })
-        }).then(function(r) { return r.json(); }).catch(function() { return null; });
+            body: JSON.stringify({ audioUrl: rawUrl }),
+            signal: ctrl.signal
+        }).then(function(r) { clearTimeout(tmr); return r.json(); }).catch(function() { clearTimeout(tmr); return null; });
+
 
         if (apiRes && apiRes.ok && apiRes.text) {
             msbVoiceTranscriptCache[rawUrl] = apiRes.text;
