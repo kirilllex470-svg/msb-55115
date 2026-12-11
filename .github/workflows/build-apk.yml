@@ -821,10 +821,9 @@ jobs:
           import io.livekit.android.LiveKit;
           import io.livekit.android.room.Room;
           import io.livekit.android.room.track.LocalAudioTrack;
-          import io.livekit.android.room.track.LocalVideoTrack;
+          import io.livekit.android.room.track.LocalScreencastVideoTrack;
           import io.livekit.android.room.track.LocalVideoTrackOptions;
           import io.livekit.android.room.track.VideoCaptureParameter;
-          import io.livekit.android.room.track.screencapture.ScreenCaptureParams;
           import java.util.concurrent.TimeUnit;
           import kotlin.Unit;
           import kotlinx.coroutines.BuildersKt;
@@ -846,7 +845,7 @@ jobs:
 
               private static volatile MsbScreenShareService instance = null;
               private Room liveKitRoom;
-              private LocalVideoTrack screenVideoTrack;
+              private LocalScreencastVideoTrack screenVideoTrack;
               private LocalAudioTrack micAudioTrack;
               private volatile boolean isRunning = false;
               private PowerManager.WakeLock wakeLock;
@@ -935,17 +934,21 @@ jobs:
                           }
                           if (liveKitRoom.getState() != Room.State.CONNECTED) { stopSelf(); return; }
 
-                          ScreenCaptureParams scParams = new ScreenCaptureParams(permData, () -> {
-                              isRunning = false;
-                              if (frameListener != null) frameListener.onProjectionStopped();
-                              stopSelf();
-                              return Unit.INSTANCE;
-                          });
-
                           LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
                               false, null, new VideoCaptureParameter(1920, 1080, 30, true), false
                           );
-                          screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(scParams, vOpts);
+                          screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
+                              permData,
+                              "screen_video",
+                              vOpts,
+                              null,
+                              () -> {
+                                  isRunning = false;
+                                  if (frameListener != null) frameListener.onProjectionStopped();
+                                  stopSelf();
+                                  return Unit.INSTANCE;
+                              }
+                          );
                           micAudioTrack = liveKitRoom.getLocalParticipant().createAudioTrack("screen_mic", null);
                           micAudioTrack.setEnabled(false);
 
