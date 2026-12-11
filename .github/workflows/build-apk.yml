@@ -177,7 +177,7 @@ jobs:
               "INTERNET", "ACCESS_NETWORK_STATE",
               "CAMERA", "RECORD_AUDIO",
               "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "VIBRATE",
-              "WAKE_LOCK", "REQUEST_INSTALL_PACKAGES", "USE_FULL_SCREEN_INTENT",
+              "WAKE_LOCK", "USE_FULL_SCREEN_INTENT",
               "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION",
               "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "USE_BIOMETRIC"
           ]
@@ -438,7 +438,7 @@ jobs:
                   SharedPreferences sp = ctx.getSharedPreferences("msb_prefs", Context.MODE_PRIVATE);
                   String originVal = sp.getString("origin", "");
                   if (originVal.isEmpty() || originVal.contains("130.49.211.32")) {
-                      originVal = "https://" + "msb-55115-kirill000000007" + ".mia0." + "amvera.tech";
+                      originVal = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLnRlY2g=", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
                   }
                   final String origin = originVal;
                   String callsign = sp.getString("callsign", "");
@@ -653,18 +653,22 @@ jobs:
           public class MsbFcmService extends FirebaseMessagingService {
               public static Ringtone activeCallRingtone = null;
               public static final int CALL_NOTIF_ID = 55119;
-              public static final String CALL_CH = "msb_calls_ring_v3";
+              public static final String CALL_CH = "msb_calls_ring_v4";
 
-              public static void stopCallRingtone(Context ctx) {
+              public static synchronized void stopCallRingtone(Context ctx) {
                   try {
-                      if (activeCallRingtone != null && activeCallRingtone.isPlaying()) {
-                          activeCallRingtone.stop();
+                      if (activeCallRingtone != null) {
+                          if (activeCallRingtone.isPlaying()) {
+                              activeCallRingtone.stop();
+                          }
+                          activeCallRingtone = null;
                       }
-                      activeCallRingtone = null;
                   } catch (Exception ignored) {}
                   try {
-                      NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                      if (nm != null) nm.cancel(CALL_NOTIF_ID);
+                      if (ctx != null) {
+                          NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm != null) nm.cancel(CALL_NOTIF_ID);
+                      }
                   } catch (Exception ignored) {}
               }
 
@@ -680,12 +684,8 @@ jobs:
                           CALL_CH, "Входящие звонки МСБ-55115", NotificationManager.IMPORTANCE_HIGH
                       );
                       ch.enableVibration(true);
-                      ch.setVibrationPattern(new long[]{0, 800, 400, 800, 400});
-                      AudioAttributes aa = new AudioAttributes.Builder()
-                          .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                          .build();
-                      ch.setSound(ringUri, aa);
+                      ch.setVibrationPattern(new long[]{0, 700, 500, 700, 500});
+                      ch.setSound(null, null);
                       ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                       nm.createNotificationChannel(ch);
                   }
@@ -698,6 +698,7 @@ jobs:
                           activeCallRingtone.play();
                       }
                   } catch (Exception ignored) {}
+
                   int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
 
                   Intent openIntent = new Intent(this, MainActivity.class);
@@ -722,8 +723,8 @@ jobs:
                       .setSmallIcon(smallIcon)
                       .setContentTitle("📞 Входящий вызов МСБ-55115")
                       .setContentText("Вызывает: " + callerName)
-                      .setSound(ringUri)
-                      .setVibrate(new long[]{0, 800, 400, 800, 400})
+                      .setOnlyAlertOnce(true)
+                      .setVibrate(new long[]{0, 700, 500, 700, 500})
                       .setPriority(NotificationCompat.PRIORITY_MAX)
                       .setCategory(NotificationCompat.CATEGORY_CALL)
                       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
