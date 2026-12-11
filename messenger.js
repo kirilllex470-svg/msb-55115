@@ -702,15 +702,28 @@ window.handleIncomingChatWS = function(packet) {
 
 
     if (packet.type === 'chat_room_read' && packet.room) {
-        if (currentRoomId === packet.room && String(packet.reader || '').toLowerCase() !== chatUser.toLowerCase()) {
-            var mDivR = getMessagesDiv();
-            if (mDivR) {
-                mDivR.querySelectorAll('.message-row.my-msg .msg-check').forEach(function(chk) {
-                    chk.textContent = '✓✓';
-                    chk.style.color = '#38bdf8';
-                    chk.style.fontWeight = '900';
-                    chk.title = 'Прочитано';
+        var rReadKey = String(packet.room).trim().toLowerCase();
+        if (String(packet.reader || '').toLowerCase() !== chatUser.toLowerCase()) {
+            loadRoomMessagesFromPhone(rReadKey).then(function(arr) {
+                var changed = false;
+                arr.forEach(function(m) {
+                    if (m && String(m.sender || '').toLowerCase() === chatUser.toLowerCase() && !m.read) {
+                        m.read = true;
+                        changed = true;
+                    }
                 });
+                if (changed) saveRoomMessagesToPhone(rReadKey, arr);
+            });
+            if (currentRoomId && String(currentRoomId).trim().toLowerCase() === rReadKey) {
+                var mDivR = getMessagesDiv();
+                if (mDivR) {
+                    mDivR.querySelectorAll('.message-row.my-msg .msg-check').forEach(function(chk) {
+                        chk.textContent = '✓✓';
+                        chk.style.color = '#38bdf8';
+                        chk.style.fontWeight = '900';
+                        chk.title = 'Прочитано';
+                    });
+                }
             }
         }
         return;
@@ -4449,7 +4462,10 @@ function applyMessagesToDOM(mDiv, data, isModalOpen) {
     }
     lastMessagesCount = Math.max(lastMessagesCount, data.length);
     renderPendingBubbles();
-    if (isModalOpen && (addedNew || hasUnreadIncoming) && currentPartner) markChatAsRead(currentRoomId);
+    var isWinActive = (document.visibilityState === 'visible') && (typeof document.hasFocus !== 'function' || document.hasFocus());
+    if (isModalOpen && isWinActive && (addedNew || hasUnreadIncoming) && currentPartner) {
+        markChatAsRead(currentRoomId);
+    }
 }
 
 function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
@@ -7949,25 +7965,16 @@ window.handleMsbStreamRoomWS = async function (msg) {
     if (pModal && pModal.style.display === 'flex') refreshStreamPlanetRoomsList();
     return;
   }
-                if (msg.type === 'sroom_stop_broadcast') {
-                    ws.isBroadcasterWs = false;
-                    ws.isNativeCastWs = false;
-                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
-                        r.broadcaster = '';
-                        r.streamHeaderPacket = null;
-                        r.lastFramePacket = null;
-                        wss.clients.forEach(function(cl) {
-                            if (cl.userIdentity === uKey) {
-                                cl.isBroadcasterWs = false;
-                                cl.isNativeCastWs = false;
-                            }
-                        });
-                        delete msbStreamRooms[r.id];
-                        broadcastToStreamRoom(r.id, { type: 'sroom_closed', roomId: r.id });
-                        broadcastWS({ type: 'sroom_list_updated' });
-                    }
-                    return;
-                }
+  if (msg.type === 'sroom_denied') { alert('🔒 Доступ закрыт.'); return; }
+  if (msg.type === 'sroom_closed' || msg.type === 'sroom_broadcast_stopped' || msg.type === 'sroom_stop_broadcast') {
+    if (msbStreamHub.currentRoom && msbStreamHub.currentRoom.id === msg.roomId) {
+      leaveMsbStreamRoom();
+      if (typeof openSystemDirectoryModal === 'function') {
+        openSystemDirectoryModal();
+      }
+    }
+    return;
+  }
 
   if (msg.type === 'sroom_joined') {
     msbStreamHub.currentRoom = { id: msg.roomId, name: msg.name, visibility: msg.visibility };

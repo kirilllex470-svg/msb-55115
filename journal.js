@@ -1104,6 +1104,7 @@ function connectWS(forceReconnect) {
     ws.onmessage = handleWsIncomingEvent;
 
     ws.onclose = function() {
+        updateWeakNetworkUI();
         wsReconnectTimer = setTimeout(function() { connectWS(false); }, 1800);
     };
 }
@@ -2867,8 +2868,9 @@ function ensureWeakBootOverlay() {
 
 function evaluateNetworkWeakness() {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
-    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return false;
-    return (Date.now() - lastPongTime > 40000);
+    if (ws && ws.readyState === WebSocket.OPEN && (Date.now() - lastPongTime < 15000)) return false;
+    if (!msbInitialSyncDone && (Date.now() - lastPongTime > 5000)) return true;
+    return (Date.now() - lastPongTime > 12000);
 }
 
 function updateWeakNetworkUI() {
@@ -3834,40 +3836,60 @@ window.toggleMsbCallControlsPanel = function(collapse) {
         if (badgeEl) badgeEl.style.display = 'inline-block';
         if (nmEl) { nmEl.style.position = ''; nmEl.style.top = ''; nmEl.style.left = ''; nmEl.style.background = ''; nmEl.style.padding = ''; nmEl.style.fontSize = ''; }
         if (stEl) { stEl.style.position = ''; stEl.style.top = ''; stEl.style.left = ''; stEl.style.background = ''; stEl.style.padding = ''; stEl.style.fontSize = ''; stEl.style.marginBottom = '10px'; }
-    } else {
+     } else {
+        var modalOverlay = document.getElementById('msb-audio-call-modal');
+        if (modalOverlay) {
+            modalOverlay.style.padding = '0';
+            modalOverlay.style.background = '#000000';
+        }
         if (cardBox) {
-            cardBox.style.maxWidth = '98vw';
-            cardBox.style.width = '98vw';
-            cardBox.style.height = '94vh';
-            cardBox.style.padding = '6px';
-            cardBox.style.position = 'relative';
+            cardBox.style.setProperty('max-width', '100vw', 'important');
+            cardBox.style.setProperty('width', '100vw', 'important');
+            cardBox.style.setProperty('height', '100dvh', 'important');
+            cardBox.style.setProperty('max-height', '100dvh', 'important');
+            cardBox.style.setProperty('padding', '0', 'important');
+            cardBox.style.setProperty('margin', '0', 'important');
+            cardBox.style.setProperty('border', 'none', 'important');
+            cardBox.style.setProperty('border-radius', '0', 'important');
+            cardBox.style.setProperty('background', '#000000', 'important');
+            cardBox.style.setProperty('box-shadow', 'none', 'important');
+            cardBox.style.position = 'fixed';
+            cardBox.style.inset = '0';
         }
         if (vStage) {
-            vStage.style.height = 'calc(94vh - 58px)';
-            vStage.style.margin = '0 0 46px 0';
+            vStage.style.width = '100%';
+            vStage.style.height = '100%';
+            vStage.style.margin = '0';
+            vStage.style.border = 'none';
+            vStage.style.borderRadius = '0';
         }
         if (badgeEl) badgeEl.style.display = 'none';
         if (nmEl) {
             nmEl.style.display = 'block';
             nmEl.style.position = 'absolute';
-            nmEl.style.top = '14px';
-            nmEl.style.left = '14px';
-            nmEl.style.zIndex = '22';
-            nmEl.style.background = 'rgba(9,13,22,0.72)';
-            nmEl.style.padding = '3px 10px';
+            nmEl.style.top = 'max(16px, env(safe-area-inset-top))';
+            nmEl.style.left = '16px';
+            nmEl.style.zIndex = '30';
+            nmEl.style.background = 'rgba(0, 0, 0, 0.45)';
+            nmEl.style.padding = '4px 12px';
             nmEl.style.borderRadius = '10px';
-            nmEl.style.fontSize = '14px';
+            nmEl.style.fontSize = '16px';
+            nmEl.style.color = '#ffffff';
         }
         if (stEl) {
             stEl.style.display = 'block';
             stEl.style.position = 'absolute';
-            stEl.style.top = '42px';
-            stEl.style.left = '14px';
-            stEl.style.zIndex = '22';
-            stEl.style.background = 'rgba(9,13,22,0.72)';
-            stEl.style.padding = '2px 10px';
+            stEl.style.top = 'calc(max(16px, env(safe-area-inset-top)) + 34px)';
+            stEl.style.left = '16px';
+            stEl.style.zIndex = '30';
+            stEl.style.background = 'rgba(0, 0, 0, 0.45)';
+            stEl.style.padding = '3px 10px';
             stEl.style.borderRadius = '10px';
-            stEl.style.fontSize = '12px';
+            stEl.style.fontSize = '13px';
+        }
+        if (vidHub) {
+            vidHub.style.bottom = 'max(18px, env(safe-area-inset-bottom))';
+            vidHub.style.zIndex = '35';
         }
     }
 
@@ -4583,8 +4605,19 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     msbCall._gainNode = null;
     var pillHide = document.getElementById('msb-call-mini-pill');
     if (pillHide) pillHide.style.display = 'none';
+    var cardBoxReset = document.getElementById('msb-call-card-box');
+    if (cardBoxReset) cardBoxReset.removeAttribute('style');
+    var vStageReset = document.getElementById('msb-call-video-stage');
+    if (vStageReset) {
+        vStageReset.style.height = '300px';
+        vStageReset.style.borderRadius = '16px';
+        vStageReset.style.border = '1.5px solid rgba(56,189,248,0.45)';
+    }
     var modal = document.getElementById('msb-audio-call-modal');
     if (modal) {
+        modal.style.padding = '';
+        modal.style.background = '';
+
         if (closeDelayMs && closeDelayMs > 0) {
             setTimeout(function() {
                 if (msbCall.state === 'idle') {

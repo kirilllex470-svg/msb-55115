@@ -477,11 +477,10 @@ function isUserOnlineNow(name) {
     if (!name) return false;
     const key = String(name).trim().toLowerCase();
     if (hasActiveVisibleWsForUser(key)) return true;
+    if (onlinePresenceCache[key] === false) return false;
     const t = lastSeenDB[key] || 0;
-    return (Date.now() - t) < 25000;
+    return (Date.now() - t) < 12000;
 }
-
-
 
 function getUserLastSeenStr(name) {
     if (!name) return '';
@@ -3327,12 +3326,12 @@ if (msg.type === 'sroom_start_broadcast') {
                                 cl.isNativeCastWs = false;
                             }
                         });
-                        broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
+                        broadcastToStreamRoom(r.id, { type: 'sroom_closed', roomId: r.id });
+                        delete msbStreamRooms[r.id];
                         broadcastWS({ type: 'sroom_list_updated' });
                     }
                     return;
                 }
-
 
                 if (msg.type === 'sroom_media_chunk' && msg.chunk) {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
@@ -3438,6 +3437,7 @@ if (msg.type === 'ping') {
                 const rawName = msg.callsign || (msg.user === 'АДМИН' ? 'муравей' : msg.user) || ws.userIdentity;
                 if (rawName) {
                     const key = String(rawName).trim().toLowerCase();
+                    onlinePresenceCache[key] = false;
                     setTimeout(function() {
                         if (!hasActiveVisibleWsForUser(key)) {
                             const seenStr = formatTimestampRu(Date.now());
