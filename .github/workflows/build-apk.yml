@@ -989,11 +989,10 @@ jobs:
 
                           VideoTrackPublishOptions pubOpts = new VideoTrackPublishOptions(
                               null,
-                              liveKitRoom.getRoomOptions().getVideoTrackPublishDefaults(),
+                              liveKitRoom.getLocalParticipant().getDefaultScreenShareTrackPublishOptions(),
                               Track.Source.SCREEN_SHARE,
                               null
                           );
-
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
                                   return liveKitRoom.getLocalParticipant().publishVideoTrack(
