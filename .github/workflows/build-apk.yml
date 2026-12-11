@@ -134,15 +134,16 @@ jobs:
               print("Successfully replaced onCreateInputConnection in:", p)
 
           import os
-          import os
-          jp = "maven { url \"https://" + "jitpack" + ".io\" }\n        "
+          m1 = "maven { url \"https://" + "maven-central.storage-download.googleapis" + ".com/maven2\" }\n        "
+          m2 = "maven { url \"https://" + "jitpack" + ".io\" }\n        "
           for fname in ["android/build.gradle", "android/settings.gradle"]:
               if os.path.exists(fname):
                   txt = open(fname, encoding="utf-8").read()
                   if "mavenCentral()" in txt and "jitpack.io" not in txt:
-                      txt = txt.replace("mavenCentral()", jp + "mavenCentral()")
+                      txt = txt.replace("mavenCentral()", m1 + m2 + "mavenCentral()")
                       open(fname, "w", encoding="utf-8").write(txt)
-                      print("Добавлен JitPack в:", fname)
+                      print("Добавлены зеркала Google Maven и JitPack в:", fname)
+
           '
           cp google-services.json android/app/google-services.json
 
