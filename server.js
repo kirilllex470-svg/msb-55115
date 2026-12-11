@@ -2284,6 +2284,16 @@ const server = http.createServer(function(req, res) {
                     if (mk) allowedSet.add(mk);
                 });
             }
+            const notifySet = new Set();
+            if (Array.isArray(data.notifyTargets)) {
+                data.notifyTargets.forEach(function(nt) {
+                    const nk = String(nt || '').trim().toLowerCase();
+                    if (nk && nk !== creatorKey && usersDB[nk] && usersDB[nk].approved !== false) {
+                        notifySet.add(usersDB[nk].username);
+                    }
+                });
+            }
+
             const roomId = 'sroom_' + crypto.randomBytes(5).toString('hex');
             msbStreamRooms[roomId] = {
                 id: roomId,
@@ -2291,6 +2301,9 @@ const server = http.createServer(function(req, res) {
                 creator: creatorClean,
                 visibility: vis,
                 allowed: Array.from(allowedSet),
+                notifyTargets: Array.from(notifySet),
+                notifiedStart: false,
+                notifiedEnd: false,
                 broadcaster: '',
                 viewers: {},
                 messages: [],
@@ -2306,6 +2319,7 @@ const server = http.createServer(function(req, res) {
             const r = data && data.roomId ? msbStreamRooms[data.roomId] : null;
             const reqKey = String((data && data.user) || '').trim().toLowerCase();
             if (r && (r.creator.toLowerCase() === reqKey || reqKey === 'муравей' || reqKey === 'админ')) {
+                notifyStreamLifecycle(r, 'stop', r.broadcaster || r.creator);
                 delete msbStreamRooms[data.roomId];
                 broadcastWS({ type: 'sroom_closed', roomId: data.roomId });
                 broadcastWS({ type: 'sroom_list_updated' });
@@ -3031,7 +3045,39 @@ function deleteRoomMediaFiles(roomKey) {
 const pendingCalls = {};
 const msbStreamRooms = {};
 
+function notifyStreamLifecycle(room, phase, broadcasterName) {
+    if (!room || !Array.isArray(room.notifyTargets) || room.notifyTargets.length === 0) return;
+    if (phase === 'start') {
+        if (room.notifiedStart) return;
+        room.notifiedStart = true;
+        room.notifiedEnd = false;
+    } else if (phase === 'stop') {
+        if (!room.notifiedStart || room.notifiedEnd) return;
+        room.notifiedEnd = true;
+    }
+
+    const nowTime = getServerDateTime();
+    const hostLabel = broadcasterName || room.broadcaster || room.creator || 'Ведущий';
+    const hostObj = usersDB[String(hostLabel).trim().toLowerCase()];
+    const senderUnit = (hostObj && hostObj.unit) ? hostObj.unit : 'СТРИМ';
+    const senderTitle = (senderUnit && senderUnit.toLowerCase() !== String(hostLabel).toLowerCase())
+        ? (senderUnit + ' (' + hostLabel + ')')
+        : hostLabel;
+
+    const alertText = (phase === 'start')
+        ? ('🔴 НАЧАЛСЯ СТРИМ «' + room.name + '»! Ведущий: ' + hostLabel + '. Зайдите на планету «Стрим» для просмотра.')
+        : ('⏹ СТРИМ «' + room.name + '» (ведущий: ' + hostLabel + ') ЗАВЕРШЁН в ' + nowTime + '.');
+
+    const alertColor = (phase === 'start') ? '#ef4444' : '#f59e0b';
+
+    room.notifyTargets.forEach(function(targetUsername) {
+        if (!targetUsername) return;
+        broadcastAlert(senderTitle, alertColor, nowTime, targetUsername, alertText);
+    });
+}
+
 function canUserAccessStreamRoom(room, userKey) {
+
     if (!room || !userKey) return false;
     const cleanKey = String(userKey).trim().toLowerCase();
     if (room.visibility === 'all') return true;
@@ -3066,7 +3112,9 @@ wss.on('connection', function(ws) {
             ws.isBroadcasterWs = false;
             ws.isNativeCastWs = false;
             if (srNow.broadcaster && srNow.broadcaster.toLowerCase() === (ws.userIdentity || '')) {
+                const prevHost = srNow.broadcaster;
                 srNow.broadcaster = '';
+                notifyStreamLifecycle(srNow, 'stop', prevHost);
                 broadcastToStreamRoom(srNow.id, { type: 'sroom_broadcast_stopped', roomId: srNow.id });
                 broadcastWS({ type: 'sroom_list_updated' });
             }
@@ -3091,8 +3139,10 @@ wss.on('connection', function(ws) {
                     delete sr.viewers[uLeft];
                 }
                 if ((wasBroadcaster || (sr.broadcaster && sr.broadcaster.toLowerCase() === uLeft)) && !hasActiveBroadcasterWs) {
+                    const prevHost2 = sr.broadcaster || sr.creator;
                     sr.broadcaster = '';
                     sr.streamHeaderPacket = null;
+                    notifyStreamLifecycle(sr, 'stop', prevHost2);
                     broadcastToStreamRoom(sr.id, { type: 'sroom_broadcast_stopped', roomId: sr.id });
                 }
                 broadcastToStreamRoom(sr.id, {
@@ -3222,9 +3272,11 @@ wss.on('connection', function(ws) {
                     ws.isNativeCastWs = false;
                     if (r.viewers) delete r.viewers[uKey];
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        const prevHostLeave = r.broadcaster;
                         r.broadcaster = '';
                         r.streamHeaderPacket = null;
                         r.lastFramePacket = null;
+                        notifyStreamLifecycle(r, 'stop', prevHostLeave);
                         wss.clients.forEach(function(cl) {
                             if (cl.userIdentity === uKey) {
                                 cl.isBroadcasterWs = false;
@@ -3298,6 +3350,7 @@ if (msg.type === 'sroom_start_broadcast') {
                     if (!r.viewers) r.viewers = {};
                     r.viewers[uKey] = uClean;
                     r.broadcaster = uClean;
+                    notifyStreamLifecycle(r, 'start', uClean);
                     broadcastToStreamRoom(r.id, {
                         type: 'sroom_broadcaster_started',
                         roomId: r.id,
@@ -3317,9 +3370,11 @@ if (msg.type === 'sroom_start_broadcast') {
                     ws.isBroadcasterWs = false;
                     ws.isNativeCastWs = false;
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                        const prevHostStop = r.broadcaster;
                         r.broadcaster = '';
                         r.streamHeaderPacket = null;
                         r.lastFramePacket = null;
+                        notifyStreamLifecycle(r, 'stop', prevHostStop);
                         wss.clients.forEach(function(cl) {
                             if (cl.userIdentity === uKey) {
                                 cl.isBroadcasterWs = false;
@@ -3332,6 +3387,7 @@ if (msg.type === 'sroom_start_broadcast') {
                     }
                     return;
                 }
+
 
                 if (msg.type === 'sroom_media_chunk' && msg.chunk) {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {

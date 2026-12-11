@@ -179,15 +179,34 @@ function openMsbOutboxIDB() {
 
 function saveOutboxItemToIDB(item) {
     if (!item || !item.lid) return;
-    openMsbOutboxIDB().then(function(db) {
-        if (!db) return;
-        try {
-            var clean = Object.assign({}, item);
-            delete clean._inFlight;
-            var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
-            tx.objectStore(MSB_OUTBOX_STORE).put(clean);
-        } catch (e) {}
-    });
+    var storeItem = function(bufferData, mimeStr) {
+        openMsbOutboxIDB().then(function(db) {
+            if (!db) return;
+            try {
+                var clean = Object.assign({}, item);
+                delete clean._inFlight;
+                delete clean._wsFallbackTimer;
+                if (bufferData) {
+                    clean.blobBuffer = bufferData;
+                    clean.blobMime = mimeStr || 'application/octet-stream';
+                    delete clean.blob;
+                }
+                var tx = db.transaction(MSB_OUTBOX_STORE, 'readwrite');
+                tx.objectStore(MSB_OUTBOX_STORE).put(clean);
+            } catch (e) {}
+        });
+    };
+
+    if (item.blob && typeof item.blob.arrayBuffer === 'function') {
+        var mime = item.blob.type || 'application/octet-stream';
+        item.blob.arrayBuffer().then(function(ab) {
+            storeItem(ab, mime);
+        }).catch(function() {
+            storeItem(null, '');
+        });
+    } else {
+        storeItem(null, '');
+    }
 }
 
 function removeOutboxItemFromIDB(lid) {
@@ -214,17 +233,42 @@ function restoreFullOutboxFromIDB(onDone) {
             req.onsuccess = function() {
                 msbOutboxIdbLoaded = true;
                 var rows = Array.isArray(req.result) ? req.result : [];
+                var idbLids = new Set();
                 var added = false;
+
                 rows.forEach(function(r) {
-                    if (r && r.lid && !msbOutboxQueue.some(function(x) { return x && x.lid === r.lid; })) {
+                    if (!r || !r.lid) return;
+                    idbLids.add(r.lid);
+                    if (r.blobBuffer && !r.blob) {
+                        try {
+                            r.blob = new Blob([r.blobBuffer], { type: r.blobMime || 'application/octet-stream' });
+                            delete r.blobBuffer;
+                        } catch (e) {}
+                    }
+                    var existing = msbOutboxQueue.find(function(x) { return x && x.lid === r.lid; });
+                    if (!existing) {
                         r._inFlight = 0;
                         msbOutboxQueue.push(r);
                         added = true;
+                    } else if (!existing.blob && r.blob) {
+                        existing.blob = r.blob;
+                        added = true;
                     }
                 });
+
+                msbOutboxQueue = msbOutboxQueue.filter(function(q) {
+                    if (!q || !q.lid) return false;
+                    var isMediaType = (q.type === 'audio' || q.type === 'video' || q.type === 'file');
+                    if (isMediaType && (!q.blob || !q.blob.size) && !idbLids.has(q.lid)) {
+                        removePendingBackupRecord(q.lid);
+                        return false;
+                    }
+                    return true;
+                });
+
                 saveTextOutboxToStorage();
                 renderPendingBubbles();
-                if (added) flushOutboxQueue();
+                if (added || msbOutboxQueue.length > 0) flushOutboxQueue();
                 if (typeof onDone === 'function') onDone();
             };
             req.onerror = function() {
@@ -237,6 +281,7 @@ function restoreFullOutboxFromIDB(onDone) {
         }
     });
 }
+
 setTimeout(restoreFullOutboxFromIDB, 150);
 
 function saveTextOutboxToStorage() {
@@ -1459,32 +1504,38 @@ function isSlowEdgeConnection() {
     var dl = Number(conn.downlink || 10);
     return eff === 'slow-2g' || eff === '2g' || (dl > 0 && dl <= 0.25) || Boolean(window.msbIsWeakNetwork);
 }
-function flushOutboxQueue() {
-    renderPendingBubbles();
-    if (msbOutboxQueue.length === 0) return;
+var msbMediaFlushStartedAt = 0;
+var msbActiveUploadIdMap = {};
 
-    var textTimeoutMs = 35000;
+function flushOutboxQueue(forceResetLock) {
+    renderPendingBubbles();
+    if (!msbOutboxIdbLoaded) {
+        restoreFullOutboxFromIDB();
+    }
+    if (msbOutboxQueue.length === 0) {
+        msbIsFlushing = false;
+        return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+    }
+
+    if (msbIsFlushing && (forceResetLock || (msbMediaFlushStartedAt > 0 && (Date.now() - msbMediaFlushStartedAt > 45000)))) {
+        msbIsFlushing = false;
+    }
+
+    var textTimeoutMs = 15000;
 
     var textItems = msbOutboxQueue.filter(function(it) {
-        return it && !it.blob && (!it.type || it.type === 'text' || it.type === 'gif' || it.type === 'contact');
+        var isMedia = (it && (it.type === 'audio' || it.type === 'video' || it.type === 'file'));
+        return it && !it.blob && !isMedia && (!it.type || it.type === 'text' || it.type === 'gif' || it.type === 'contact');
     });
 
     textItems.forEach(function(item) {
-        if (item._inFlight && (Date.now() - item._inFlight < textTimeoutMs)) return;
+        if (!forceResetLock && item._inFlight && (Date.now() - item._inFlight < textTimeoutMs)) return;
         item._inFlight = Date.now();
         updatePendingBubbleProgress(item.lid, 35);
-
-        var payloadObj = {
-            clientMsgId: item.lid,
-            sender: item.sender,
-            room: item.room,
-            type: item.type || 'text',
-            text: item.text || '',
-            quoteId: item.quoteId || null,
-            quoteText: item.quoteText || null,
-            quoteSender: item.quoteSender || null,
-            forwardedFrom: item.forwardedFrom || null
-        };
 
         if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
             try {
@@ -1500,39 +1551,65 @@ function flushOutboxQueue() {
                     quoteSender: item.quoteSender || null,
                     forwardedFrom: item.forwardedFrom || null
                 }));
+                if (item._wsFallbackTimer) clearTimeout(item._wsFallbackTimer);
                 item._wsFallbackTimer = setTimeout(function() {
                     if (msbOutboxQueue.some(function(x) { return x && x.lid === item.lid; })) {
                         sendTextHttpOnly(item, textTimeoutMs);
                     }
-                }, 1500);
+                }, 2200);
                 return;
             } catch (e) {}
         } else if (typeof connectWS === 'function') {
-            connectWS(true);
+            connectWS(false);
         }
         sendTextHttpOnly(item, textTimeoutMs);
     });
 
     if (msbIsFlushing) return;
 
-    var mediaItem = msbOutboxQueue.find(function(it) { return it && it.blob; });
-    if (!mediaItem) return;
+    var mediaItem = msbOutboxQueue.find(function(it) {
+        return it && it.blob && typeof it.blob.slice === 'function' && it.blob.size > 0;
+    });
+    if (!mediaItem) {
+        var brokenMedia = msbOutboxQueue.find(function(it) {
+            return it && !it.blob && (it.type === 'audio' || it.type === 'video' || it.type === 'file');
+        });
+        if (brokenMedia && msbOutboxIdbLoaded) {
+            msbOutboxIdbLoaded = false;
+            restoreFullOutboxFromIDB();
+        }
+        return;
+    }
 
     msbIsFlushing = true;
-    updatePendingBubbleProgress(mediaItem.lid, 1);
+    msbMediaFlushStartedAt = Date.now();
+    if (typeof mediaItem._progress !== 'number' || mediaItem._progress < 1) {
+        updatePendingBubbleProgress(mediaItem.lid, 1);
+    }
 
     (async function sendMediaInChunks(item) {
         var baseOrig = window.API_ORIGIN || location.origin;
         var blob = item.blob;
         var slowNow = isSlowEdgeConnection();
-        var chunkSize = slowNow ? (16 * 1024) : (512 * 1024);
-        var chunkTimeout = slowNow ? 60000 : 25000;
+        var chunkSize = slowNow ? (24 * 1024) : (256 * 1024);
+        var chunkTimeout = slowNow ? 35000 : 20000;
         var totalChunks = Math.max(1, Math.ceil(blob.size / chunkSize));
-        var uploadId = item.lid + '_' + Date.now();
+
+        if (!msbActiveUploadIdMap[item.lid] || msbActiveUploadIdMap[item.lid].chunkSize !== chunkSize) {
+            msbActiveUploadIdMap[item.lid] = {
+                uploadId: item.lid + '_' + Date.now(),
+                nextIdx: 0,
+                chunkSize: chunkSize
+            };
+        }
+        var resumeState = msbActiveUploadIdMap[item.lid];
+        var uploadId = resumeState.uploadId;
+        var startIdx = resumeState.nextIdx || 0;
         var lastResp = { ok: true };
 
         try {
-            for (var idx = 0; idx < totalChunks; idx++) {
+            for (var idx = startIdx; idx < totalChunks; idx++) {
+                msbMediaFlushStartedAt = Date.now();
                 var start = idx * chunkSize;
                 var end = Math.min(blob.size, start + chunkSize);
                 var slice = blob.slice(start, end);
@@ -1562,47 +1639,58 @@ function flushOutboxQueue() {
                 }
 
                 var sentOk = false;
-                for (var attempt = 1; attempt <= 4; attempt++) {
+                for (var attempt = 1; attempt <= 3; attempt++) {
+                    msbMediaFlushStartedAt = Date.now();
+                    var ctrl = new AbortController();
+                    var tmr = setTimeout(function() { ctrl.abort(); }, chunkTimeout);
                     try {
-                        var ctrl = new AbortController();
-                        var tmr = setTimeout(function() { ctrl.abort(); }, chunkTimeout);
                         var res = await fetch(qs, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/octet-stream' },
                             body: slice,
                             signal: ctrl.signal
                         });
-                        clearTimeout(tmr);
                         if (res.ok) {
                             lastResp = await res.json().catch(function() { return { ok: true }; });
+                            clearTimeout(tmr);
                             sentOk = true;
                             break;
                         }
-                    } catch (e) {}
-                    await new Promise(function(r) { setTimeout(r, 1000); });
+                        clearTimeout(tmr);
+                        if (res.status >= 400 && res.status < 500) {
+                            delete msbActiveUploadIdMap[item.lid];
+                            break;
+                        }
+                    } catch (e) {
+                        clearTimeout(tmr);
+                    }
+                    await new Promise(function(r) { setTimeout(r, 900 * attempt); });
                 }
 
                 if (!sentOk) throw new Error('Chunk failed');
-                var pct = Math.min(99, Math.max(1, Math.round(((idx + 1) / totalChunks) * 99)));
+                resumeState.nextIdx = idx + 1;
+                var pct = Math.min(99, Math.max(2, Math.round(((idx + 1) / totalChunks) * 99)));
                 updatePendingBubbleProgress(item.lid, pct);
             }
+
+            delete msbActiveUploadIdMap[item.lid];
             updatePendingBubbleProgress(item.lid, 100);
-            msbOutboxQueue = msbOutboxQueue.filter(function(x) { return x && x.lid !== item.lid; });
-            removePendingBackupRecord(item.lid);
-            saveTextOutboxToStorage();
-            removeOutboxItemFromIDB(item.lid);
-            var tempEl = document.querySelector('.msb-pending-row[data-lid="' + item.lid + '"]');
-            if (tempEl) tempEl.remove();
-            if (lastResp && lastResp.msg && typeof window.handleIncomingChatWS === 'function') {
-                window.handleIncomingChatWS({ type: 'chat_new_msg', room: item.room, msg: lastResp.msg });
-            }
+            completeOutboxDelivery(item.lid, item.room, lastResp && lastResp.msg);
+            clearNetworkErrorBanner();
             msbIsFlushing = false;
-            if (msbOutboxQueue.some(function(x) { return x && x.blob; })) {
-                setTimeout(flushOutboxQueue, 100);
+            msbMediaFlushStartedAt = 0;
+
+            if (msbOutboxQueue.length > 0) {
+                setTimeout(function() { flushOutboxQueue(false); }, 120);
             }
-         } catch (err) {
+        } catch (err) {
             msbIsFlushing = false;
-            updatePendingBubbleProgress(item.lid, 0);
+            msbMediaFlushStartedAt = 0;
+            setTimeout(function() {
+                if (msbOutboxQueue.length > 0 && navigator.onLine !== false) {
+                    flushOutboxQueue(false);
+                }
+            }, 2500);
         }
     })(mediaItem);
 }
@@ -4287,7 +4375,16 @@ function injectPendingIntoMessagesList(roomLow, serverList) {
     var base = Array.isArray(serverList) ? serverList.slice() : [];
     var deliveredClientIds = new Set();
     base.forEach(function(m) {
-        if (m && m.clientMsgId) deliveredClientIds.add(String(m.clientMsgId));
+        if (m && m.clientMsgId) {
+            var cid = String(m.clientMsgId);
+            deliveredClientIds.add(cid);
+            if (msbOutboxQueue.some(function(q) { return q && q.lid === cid; })) {
+                completeOutboxDelivery(cid, roomLow, null);
+            } else {
+                removePendingBackupRecord(cid);
+                removeOutboxItemFromIDB(cid);
+            }
+        }
     });
 
     var pendList = getMergedPendingForRoom(roomLow);
@@ -5253,7 +5350,7 @@ function uploadAnyFile(inputEl) {
 window.addEventListener('online', function() {
     clearNetworkErrorBanner();
     renderPendingBubbles();
-    flushOutboxQueue();
+    flushOutboxQueue(true);
     if (currentRoomId) { fetchMessages(); markChatAsRead(currentRoomId); }
 });
 document.addEventListener('visibilitychange', function() {
@@ -6813,6 +6910,40 @@ function isCurrentUserBplaOnly() {
   return (meLow !== 'муравей' && uStr === 'БПЛА');
 }
 
+window.toggleAllStreamNotifyFriends = function (selectAll) {
+  var box = document.getElementById('msb-sroom-notify-friends-list');
+  if (!box) return;
+  box.querySelectorAll('input.msb-sroom-friend-chk').forEach(function (chk) {
+    chk.checked = Boolean(selectAll);
+  });
+};
+
+function renderStreamNotifyFriendsCheckboxes() {
+  var listBox = document.getElementById('msb-sroom-notify-friends-list');
+  if (!listBox) return;
+  var meLow = String(getActiveChatIdentity() || '').trim().toLowerCase();
+  var onlyFriends = (Array.isArray(friendsList) ? friendsList : []).filter(function (f) {
+    return f && !f.isGroup && f.name && String(f.name).trim().toLowerCase() !== meLow;
+  });
+
+  if (onlyFriends.length === 0) {
+    listBox.innerHTML = '<div style="color:#94a3b8; font-size:12.5px; padding:8px; text-align:center;">В вашем списке друзей пока никого нет</div>';
+    return;
+  }
+
+  listBox.innerHTML = onlyFriends.map(function (f) {
+    var safeName = escapeEdgeHtml(f.name);
+    var unitBadge = f.unit ? (' <span style="color:#38bdf8; font-size:11px;">(' + escapeEdgeHtml(f.unit) + ')</span>') : '';
+    var dot = f.online ? '🟢' : '⚫';
+    return [
+      '<label style="display:flex; align-items:center; gap:9px; padding:7px 10px; border-radius:9px; background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.22); cursor:pointer; font-size:13.5px; margin-bottom:5px;">',
+      '  <input type="checkbox" class="msb-sroom-friend-chk" value="' + safeName + '" checked style="width:17px; height:17px; margin:0; accent-color:#22c55e; flex-shrink:0;">',
+      '  <span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#f8fafc; font-weight:700;">' + dot + ' ' + safeName + unitBadge + '</span>',
+      '</label>'
+    ].join('');
+  }).join('');
+}
+
 window.openCreateStreamRoomModal = function () {
   if (!canCurrentUserBroadcastStream()) {
     alert('🔒 Создавать трансляцию может только подразделение БПЛА или АДМИН. Вы можете зайти через планету «Стрим» для просмотра!');
@@ -6830,7 +6961,7 @@ window.openCreateStreamRoomModal = function () {
     m.className = 'custom-modal-overlay';
     m.style.zIndex = '238000';
     m.innerHTML = [
-      '<div class="login-box msb-themed-card" style="max-width:410px; text-align:left;">',
+      '<div class="login-box msb-themed-card" style="max-width:420px; text-align:left;">',
       '  <h3 class="msb-themed-title" style="text-align:center;">🎥 Создать видеоконференцию</h3>',
       '  <label style="font-size:12px; color:#94a3b8;">Название комнаты:</label>',
       '  <input type="text" id="msb-sroom-name-inp" placeholder="Например: Оперативный стрим">',
@@ -6846,12 +6977,22 @@ window.openCreateStreamRoomModal = function () {
       '    </label>',
       '    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:14px;">',
       '      <input type="radio" name="msbSroomVis" value="private" style="width:auto; margin:0;">',
-      '      <span>🔒 Только указанным участникам</span>',
+      '      <span>🔒 Только выбранным и указанным участникам</span>',
       '    </label>',
       '  </div>',
-      '  <div id="msb-sroom-members-box" style="display:none;">',
-      '    <label style="font-size:12px; color:#94a3b8;">Участники (позывные через запятую):</label>',
+      '  <div id="msb-sroom-members-box" style="display:none; margin-bottom:8px;">',
+      '    <label style="font-size:12px; color:#94a3b8;">Доп. позывные через запятую (необязательно):</label>',
       '    <input type="text" id="msb-sroom-members-inp" placeholder="Позывной1, Позывной2">',
+      '  </div>',
+      '  <div style="margin: 10px 0 12px 0; padding: 10px; border-radius: 12px; background: rgba(9,13,22,0.6); border: 1px solid rgba(74,222,128,0.35);">',
+      '    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">',
+      '      <span style="font-size:12.5px; font-weight:800; color:#4ade80;">🔔 Кому отправить уведомление о стриме:</span>',
+      '      <div style="display:flex; gap:5px;">',
+      '        <button type="button" onclick="toggleAllStreamNotifyFriends(true)" style="width:auto!important; padding:3px 8px!important; font-size:11px!important; border-radius:6px;">Все</button>',
+      '        <button type="button" class="viewer-btn" onclick="toggleAllStreamNotifyFriends(false)" style="width:auto!important; padding:3px 8px!important; margin:0!important; font-size:11px!important; border-radius:6px;">Снять</button>',
+      '      </div>',
+      '    </div>',
+      '    <div id="msb-sroom-notify-friends-list" style="max-height: 165px; overflow-y: auto; padding-right: 2px;"></div>',
       '  </div>',
       '  <button type="button" class="msb-themed-btn" onclick="submitCreateStreamRoom()">🚀 Создать и войти</button>',
       '  <button type="button" class="viewer-btn" onclick="document.getElementById(\'msb-sroom-create-modal\').style.display=\'none\'">Отмена</button>',
@@ -6870,6 +7011,7 @@ window.openCreateStreamRoomModal = function () {
   if (pinInp) pinInp.value = '';
   document.getElementById('msb-sroom-name-inp').value = '';
   document.getElementById('msb-sroom-members-inp').value = '';
+  renderStreamNotifyFriendsCheckboxes();
   m.style.display = 'flex';
 };
 
@@ -6889,16 +7031,35 @@ window.submitCreateStreamRoom = function () {
   var name = (document.getElementById('msb-sroom-name-inp').value || '').trim() || ('Стрим ' + me);
   var visEl = document.querySelector('input[name="msbSroomVis"]:checked');
   var visibility = visEl ? visEl.value : 'all';
+
+  var checkedFriends = [];
+  var chkNodes = document.querySelectorAll('#msb-sroom-notify-friends-list input.msb-sroom-friend-chk:checked');
+  chkNodes.forEach(function (c) {
+    var val = String(c.value || '').trim();
+    if (val) checkedFriends.push(val);
+  });
+
   var membersRaw = document.getElementById('msb-sroom-members-inp').value || '';
+  var extraMembers = membersRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
   var members = visibility === 'private'
-    ? membersRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+    ? Array.from(new Set(checkedFriends.concat(extraMembers)))
     : [];
-  if (visibility === 'private' && members.length === 0) return alert('Укажите хотя бы одного участника!');
+
+  if (visibility === 'private' && members.length === 0) {
+    return alert('Отметьте галочками друзей или укажите хотя бы одного участника для закрытой комнаты!');
+  }
 
   fetch('/api/stream-rooms/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ creator: me, name: name, visibility: visibility, members: members, streamPin: streamPin })
+    body: JSON.stringify({
+      creator: me,
+      name: name,
+      visibility: visibility,
+      members: members,
+      notifyTargets: checkedFriends,
+      streamPin: streamPin
+    })
   })
     .then(function (r) { return r.json(); })
     .then(function (d) {
@@ -6911,6 +7072,7 @@ window.submitCreateStreamRoom = function () {
     })
     .catch(function () { alert('❌ Ошибка связи с сервером'); });
 };
+
 window.landOnStreamPlanet = function () {
   msbEnsureStreamStyles();
   var me = getActiveChatIdentity();
