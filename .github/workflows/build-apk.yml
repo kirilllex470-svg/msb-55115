@@ -989,10 +989,11 @@ jobs:
 
                           VideoTrackPublishOptions pubOpts = new VideoTrackPublishOptions(
                               null,
-                              new io.livekit.android.room.participant.BaseVideoTrackPublishOptions(null, false, "VP8", null, null, null),
+                              liveKitRoom.getRoomOptions().getVideoTrackPublishDefaults(),
                               Track.Source.SCREEN_SHARE,
                               null
                           );
+
                           BuildersKt.launch(GlobalScope.INSTANCE, Dispatchers.getMain(), CoroutineStart.DEFAULT, (scope, cont) -> {
                               try {
                                   return liveKitRoom.getLocalParticipant().publishVideoTrack(
