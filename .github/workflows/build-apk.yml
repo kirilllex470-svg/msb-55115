@@ -945,7 +945,7 @@ jobs:
                           if (liveKitRoom.getState() != Room.State.CONNECTED) { stopSelf(); return; }
 
                           LocalVideoTrackOptions vOpts = new LocalVideoTrackOptions(
-                              true, null, null, new VideoCaptureParameter(1920, 1080, 30, true), false
+                              true, null, null, new VideoCaptureParameter(1920, 1080, 30, true)
                           );
                           screenVideoTrack = liveKitRoom.getLocalParticipant().createScreencastTrack(
                               "screen_video", permData, vOpts, null
@@ -1016,7 +1016,8 @@ jobs:
                   instance = null;
                   isRunning = false;
                   try {
-                      if (screenVideoTrack != null) { screenVideoTrack.stop(); screenVideoTrack.release(); }
+                                            if (screenVideoTrack != null) { screenVideoTrack.stop(); }
+
                       if (micAudioTrack != null) micAudioTrack.stop();
                       if (liveKitRoom != null) liveKitRoom.disconnect();
                   } catch (Exception ignored) {}
