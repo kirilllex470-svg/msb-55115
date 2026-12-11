@@ -751,15 +751,14 @@ const server = http.createServer(function(req, res) {
     if (urlPath === '/sw.js') {
         res.writeHead(200, {
             'Content-Type': 'application/javascript; charset=utf-8',
-            'Service-Worker-Allowed': '/',
             'Cache-Control': 'no-cache, no-store, must-revalidate'
         });
-        return res.end(SW_CODE);
+        return res.end("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.registration.unregister()));");
     }
 
     if (urlPath === '/manifest.json') {
-        res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8' });
-        return res.end(MANIFEST_JSON);
+        res.writeHead(404);
+        return res.end('');
     }
 
     if (urlPath === '/icon-192.png' || urlPath === '/favicon.ico') {
@@ -892,9 +891,9 @@ const server = http.createServer(function(req, res) {
                         return t.token === data.token || String(t.callsign || '').trim().toLowerCase() !== callLow;
                     });
                 }
-                 const pubOrigin = (baseOrigin && baseOrigin.includes('amvera.tech'))
+                 const pubOrigin = (baseOrigin && !baseOrigin.includes('130.49.211.32'))
                     ? baseOrigin
-                    : 'https://amvera.tech';
+                    : '';
                 const idx = fcmTokens.findIndex(function(t) { return t.token === data.token; });
 
                 if (idx !== -1) {
@@ -2699,8 +2698,8 @@ function sendChatBackgroundPushOnly(sender, target, text) {
             if (cLow && cLow === sLow) return;
 
             if (cLow === tLow || (!cLow && uLow === tLow)) {
-                const baseImgHost = item.origin || 'https://amvera.tech';
-                const avatarUrl = baseImgHost + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + notifId;
+                const baseImgHost = item.origin || '';
+                const avatarUrl = baseImgHost ? (baseImgHost + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + notifId) : '';
                 const targetSound = item.soundId || (usersDB[cLow] && usersDB[cLow].soundId) || 'nice1';
 
                 fcmAdmin.messaging().send({
@@ -2980,11 +2979,9 @@ function broadcastAlert(sender, color, timeStr, target, text) {
             const matchCallsign = cLow && cLow === tLow;
             const matchUnit = isUnitTarget && uLow === tLow;
             if (target === 'ВСЕМ' || matchCallsign || matchUnit) {
-                const baseImgHost = item.origin || 'https://amvera.tech';
-                const avatarUrl = baseImgHost + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + Date.now();
-
+                const baseImgHost = item.origin || '';
+                const avatarUrl = baseImgHost ? (baseImgHost + '/api/avatar-img/' + encodeURIComponent(cleanSenderKeyForWeb) + '.jpg?v=' + Date.now()) : '';
                 const targetSound = item.soundId || (usersDB[cLow] && usersDB[cLow].soundId) || 'alarm1';
-
                 fcmAdmin.messaging().send({
                     token: item.token,
                     data: {

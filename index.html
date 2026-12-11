@@ -170,21 +170,62 @@
 </div>
 
 <div id="login-overlay">
-    <div class="login-box">
-        <h2 style="margin-top:0; color:#38bdf8;">🔐 Доступ в МСБ55115</h2>
-        <label style="display:block; text-align:left; font-size:13px; color:#94a3b8; margin-bottom:4px;">Подразделение:</label>
-        <select id="login-select"></select>
-        <label style="display:block; text-align:left; font-size:13px; color:#94a3b8; margin-bottom:4px;">Позывной:</label>
-        <input type="text" id="login-callsign" placeholder="Введите ваш позывной...">
-        <label style="display:block; text-align:left; font-size:13px; color:#94a3b8; margin-bottom:4px;">Пароль:</label>
-        <input type="password" id="login-pass" placeholder="Введите пароль...">
-        <button type="button" onclick="attemptLogin()">ВОЙТИ</button>
-        <button type="button" class="reg-open-btn" onclick="openRegisterModal()">📝 РЕГИСТРАЦИЯ ПОЗЫВНОГО</button>
-        <button type="button" class="viewer-btn" onclick="loginAsViewer()">Просто смотреть</button>
-        <button type="button" class="install-btn pwa-install-btn" onclick="installPWA()">📲 УСТАНОВИТЬ ПРИЛОЖЕНИЕ</button>
-        <div id="login-error" style="display:none; color:#ef4444; font-weight:bold; margin-top:12px; font-size:14px;">❌ Ошибка входа</div>
+    <div class="login-box msb-svg-auth-card">
+        <div class="msb-auth-svg-emblem">
+            <svg width="82" height="82" viewBox="0 0 100 100" fill="none">
+                <defs>
+                    <radialGradient id="msbRadarFill" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stop-color="#22c55e" stop-opacity="0.32"/>
+                        <stop offset="100%" stop-color="#052e16" stop-opacity="0.96"/>
+                    </radialGradient>
+                </defs>
+                <circle cx="50" cy="50" r="46" fill="url(#msbRadarFill)" stroke="currentColor" stroke-width="2.5"/>
+                <circle cx="50" cy="50" r="33" stroke="currentColor" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.75"/>
+                <circle cx="50" cy="50" r="18" stroke="currentColor" stroke-width="1.2" opacity="0.75"/>
+                <line x1="50" y1="4" x2="50" y2="96" stroke="currentColor" stroke-width="1.1" opacity="0.5"/>
+                <line x1="4" y1="50" x2="96" y2="50" stroke="currentColor" stroke-width="1.1" opacity="0.5"/>
+                <path d="M50 50 L86 26 A44 44 0 0 1 94 50 Z" fill="currentColor" opacity="0.32">
+                    <animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50" dur="3.6s" repeatCount="indefinite"/>
+                </path>
+                <polygon points="50,24 55,39 71,39 58,48 63,63 50,54 37,63 42,48 29,39 45,39" fill="#facc15" stroke="#fef08a" stroke-width="1"/>
+            </svg>
+        </div>
+
+        <h2 class="msb-svg-auth-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>ДОСТУП В МСБ-55115</span>
+        </h2>
+
+        <label class="msb-svg-field-label">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            <span>Подразделение:</span>
+        </label>
+        <select id="login-select" onchange="hideAuthMessages()"></select>
+
+        <div class="msb-svg-input-wrap">
+            <svg class="msb-inp-svg-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <input type="text" id="login-callsign" placeholder="Ваш позывной..." oninput="hideAuthMessages()">
+        </div>
+
+        <div class="msb-svg-input-wrap">
+            <svg class="msb-inp-svg-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+            <input type="password" id="login-pass" placeholder="Пароль доступа..." oninput="hideAuthMessages()" onkeypress="if(event.key==='Enter') attemptLogin()">
+        </div>
+
+        <button type="button" class="msb-svg-btn-primary" onclick="attemptLogin()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+            <span>ВОЙТИ В СИСТЕМУ</span>
+        </button>
+
+        <button type="button" class="reg-open-btn msb-svg-btn-secondary" onclick="openRegisterModal()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+            <span>РЕГИСТРАЦИЯ ПОЗЫВНОГО</span>
+        </button>
+
+        <div id="login-error" class="error-msg" style="display:none; color:#f87171; margin-top:10px; font-weight:700;">❌ Ошибка входа</div>
     </div>
 </div>
+
 <div id="register-modal" class="custom-modal-overlay">
     <div class="login-box" style="max-width:360px;">
         <h2 style="margin-top:0; color:#38bdf8;">📝 Регистрация</h2>

@@ -7151,5 +7151,77 @@ html body.theme-sunset #messenger-modal #messages {
     word-break: break-word;
 }
 
+/* === ТАКТИЧЕСКОЕ SVG-ОКНО ВХОДА И РЕГИСТРАЦИИ === */
+.msb-svg-auth-card {
+    border-radius: 22px !important;
+    padding: 24px 20px !important;
+    max-width: 355px !important;
+}
+.msb-auth-svg-emblem {
+    width: 82px;
+    height: 82px;
+    margin: 0 auto 10px auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--t-main, #22c55e);
+    filter: drop-shadow(0 0 14px var(--t-glow, rgba(34, 197, 94, 0.45)));
+}
+.msb-svg-auth-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 17.5px;
+    font-weight: 900;
+    letter-spacing: 0.6px;
+    margin: 0 0 14px 0;
+}
+.msb-svg-field-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #94a3b8;
+    margin-bottom: 5px;
+    text-align: left;
+}
+.msb-svg-input-wrap {
+    position: relative;
+    width: 100%;
+    margin-bottom: 12px;
+}
+.msb-svg-input-wrap .msb-inp-svg-ico {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+.msb-svg-input-wrap input {
+    padding-left: 38px !important;
+    margin-bottom: 0 !important;
+}
+.msb-svg-btn-primary,
+.msb-svg-btn-secondary,
+.msb-svg-btn-cancel {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    border-radius: 12px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px;
+    margin-top: 10px !important;
+}
+.pwa-install-btn,
+.install-btn,
+button[onclick*="loginAsViewer"],
+button[onclick*="installPWA"] {
+    display: none !important;
+}
+
 
 
