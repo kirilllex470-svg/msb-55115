@@ -989,7 +989,7 @@ jobs:
 
                           VideoTrackPublishOptions pubOpts = new VideoTrackPublishOptions(
                               null,
-                              liveKitRoom.getLocalParticipant().getDefaultScreenShareTrackPublishOptions(),
+                              new VideoTrackPublishOptions(),
                               Track.Source.SCREEN_SHARE,
                               null
                           );
