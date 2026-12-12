@@ -820,7 +820,9 @@ jobs:
               public static Ringtone activeCallRingtone = null;
               public static final int CALL_NOTIF_ID = 55119;
               public static final String CALL_CH = "msb_calls_ring_v5";
+              private static volatile long lastCallNotifMs = 0;
               public static synchronized void stopCallRingtone(Context ctx) {
+                  lastCallNotifMs = 0;
                   try {
                       if (activeCallRingtone != null) {
                           if (activeCallRingtone.isPlaying()) {
@@ -843,6 +845,9 @@ jobs:
                   showIncomingCallNotification(this, callerName);
               }
               private static void showIncomingCallNotification(Context ctx, String callerName) {
+                  long now = System.currentTimeMillis();
+                  if (now - lastCallNotifMs < 25000L) return;
+                  lastCallNotifMs = now;
                   NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm == null) return;
                   Uri ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
@@ -1113,13 +1118,20 @@ jobs:
                                           @Override
                                           public void resumeWith(Object res) {
                                               sendJson(directWs, "sroom_start_broadcast");
-                                              try {
-                                                  android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
-                                                  if (am != null) {
-                                                      am.setMode(android.media.AudioManager.MODE_NORMAL);
-                                                      am.setSpeakerphoneOn(false);
-                                                  }
-                                              } catch (Exception ignored) {}
+                                              Runnable fixAudio = () -> {
+                                                  try {
+                                                      android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                                                      if (am != null) {
+                                                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                              try { am.clearCommunicationDevice(); } catch (Exception ignored) {}
+                                                          }
+                                                          am.setMode(android.media.AudioManager.MODE_NORMAL);
+                                                          am.setSpeakerphoneOn(true);
+                                                      }
+                                                  } catch (Exception ignored) {}
+                                              };
+                                              new Handler(Looper.getMainLooper()).postDelayed(fixAudio, 700);
+                                              new Handler(Looper.getMainLooper()).postDelayed(fixAudio, 2000);
                                           }
                                       }
                                   );
