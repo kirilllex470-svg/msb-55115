@@ -7973,8 +7973,8 @@ function ensureLiveKitScriptLoaded() {
     var urls = [
       '/livekit-client.min.js',
       (window.API_ORIGIN || location.origin) + '/livekit-client.min.js',
-      'https://jsdelivr.net',
-      'https://unpkg.com'
+      'https://jsdelivr.net' + '/npm/livekit-client@2/dist/livekit-client.umd.min.js',
+      'https://unpkg.com' + '/livekit-client@2/dist/livekit-client.umd.min.js'
     ];
     function tryNext(idx) {
       if (window.LivekitClient) return resolve(window.LivekitClient);
