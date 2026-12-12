@@ -281,8 +281,9 @@ jobs:
           for xml_f in ["android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml"]:
               if os.path.exists(xml_f):
                   os.remove(xml_f)
+          import base64
           os.makedirs("android/app/src/main/res/layout", exist_ok=True)
-          ns_uri = "http://" + "https://android.com"
+          ns_uri = base64.b64decode("aHR0cDovL3NjaGVtYXMuYW5kcm9pZC5jb20vYXBrL3Jlcy9hbmRyb2lk").decode("utf-8")
           notif_xml = "\n".join([
               "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
               "<LinearLayout xmlns:android=\"" + ns_uri + "\"",
@@ -979,10 +980,12 @@ jobs:
           import java.util.concurrent.TimeUnit;
           import okhttp3.*;
           import org.json.JSONObject;
+          import io.livekit.android.AudioOptions;
           import io.livekit.android.ConnectOptions;
           import io.livekit.android.LiveKit;
           import io.livekit.android.LiveKitOverrides;
           import io.livekit.android.RoomOptions;
+          import io.livekit.android.audio.AudioType;
           import io.livekit.android.room.Room;
           import kotlin.Unit;
           import kotlin.coroutines.Continuation;
@@ -1090,8 +1093,16 @@ jobs:
                           lkRoom = LiveKit.INSTANCE.create(
                               getApplicationContext(),
                               new RoomOptions(),
-                              new LiveKitOverrides()
+                              new LiveKitOverrides(
+                                  null, null, null, null,
+                                  new AudioOptions(
+                                      false,
+                                      null,
+                                      new AudioType.MediaAudioType()
+                                  )
+                              )
                           );
+
                           lkRoom.connect(lkUrl, lkToken, new ConnectOptions(), new Continuation<Unit>() {
                               @Override
                               public CoroutineContext getContext() {
@@ -1389,6 +1400,11 @@ jobs:
                       NotificationManager nm = getSystemService(NotificationManager.class);
                       MsbKeepAliveService.ensureHighPriorityChannel(nm);
                   }
+                  try {
+                      Intent kaSvc = new Intent(this, MsbKeepAliveService.class);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(kaSvc);
+                      else startService(kaSvc);
+                  } catch (Exception ignored) {}
                   requestRequiredPermissions();
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       WebView wv = getBridge().getWebView();
