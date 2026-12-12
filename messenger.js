@@ -7973,9 +7973,10 @@ function ensureLiveKitScriptLoaded() {
     var urls = [
       '/livekit-client.min.js',
       (window.API_ORIGIN || location.origin) + '/livekit-client.min.js',
-      'https://jsdelivr.net' + '/npm/livekit-client@2/dist/livekit-client.umd.min.js',
-      'https://unpkg.com' + '/livekit-client@2/dist/livekit-client.umd.min.js'
+      'https://' + 'cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js',
+      'https://' + 'https://unpkg.com'
     ];
+
     function tryNext(idx) {
       if (window.LivekitClient) return resolve(window.LivekitClient);
       if (idx >= urls.length) return resolve(null);
@@ -8053,9 +8054,15 @@ async function connectToLiveKitSfu(roomId, me) {
     track.detach();
   });
 
-  await lkRoom.connect(auth.url, auth.token);
-  msbLiveKitRoom = lkRoom;
-  return lkRoom;
+  try {
+    await lkRoom.connect(auth.url, auth.token);
+    msbLiveKitRoom = lkRoom;
+    if (stBar) stBar.textContent = '🟢 Подключено к SFU, ждём видео...';
+    return lkRoom;
+  } catch (err) {
+    if (stBar) stBar.textContent = '❌ Ошибка SFU: ' + (err && err.message ? err.message : String(err));
+    return null;
+  }
 }
 
 window.joinMsbStreamRoom = function (roomId) {
