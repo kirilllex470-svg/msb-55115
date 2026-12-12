@@ -3458,19 +3458,31 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
 
     await room.localParticipant.setMicrophoneEnabled(!msbCall.muted);
 
-    if (msbCall.lkRoom) {
+    if (withVideo) {
+        var locVid = document.getElementById('msb-local-call-video');
+        if (locVid && locVid.srcObject) {
+            try { locVid.srcObject.getTracks().forEach(function(t) { t.stop(); }); } catch (e) {}
+            locVid.srcObject = null;
+        }
+        var camPub = null;
         try {
-            if (msbCall.lkRoom.localParticipant && msbCall.lkRoom.localParticipant.trackPublications) {
-                msbCall.lkRoom.localParticipant.trackPublications.forEach(function(pub) {
-                    if (pub && pub.track) {
-                        try { pub.track.stop(); } catch (e) {}
-                        try { pub.track.detach(); } catch (e) {}
-                    }
-                });
+            camPub = await room.localParticipant.setCameraEnabled(true, {
+                facingMode: msbCall.facingMode || 'user'
+            });
+        } catch (camErr1) {
+            await new Promise(function(r) { setTimeout(r, 500); });
+            try {
+                camPub = await room.localParticipant.setCameraEnabled(true);
+            } catch (camErr2) {
+                var stWarn = document.getElementById('msb-call-status');
+                if (stWarn) stWarn.textContent = '⚠️ Камера занята (идёт аудио)';
             }
-            msbCall.lkRoom.disconnect();
-        } catch (e) {}
-        msbCall.lkRoom = null;
+        }
+        if (locVid && camPub && camPub.track) {
+            camPub.track.attach(locVid);
+            locVid.style.transform = (msbCall.facingMode === 'environment') ? 'none' : 'scaleX(-1)';
+            locVid.play().catch(function() {});
+        }
     }
 }
 
@@ -3764,7 +3776,6 @@ window.toggleMsbCallMinimize = function(minimize) {
 function startMsbRing(isIncoming) {
     stopMsbRing();
     var ringStartedAt = Date.now();
-    var missCount = 0;
     var isApkEnv = Boolean(window.MsbNative);
 
     var beep = function() {
@@ -3781,32 +3792,10 @@ function startMsbRing(isIncoming) {
                 { f: 425, t: 0.00, d: 1.0, v: 0.55, type: 'sine' }
             ]);
         }
-
-        // Начинаем проверять статус на сервере только через 5 секунд после старта набора (когда call_offer точно ушёл)
-        if (Date.now() - ringStartedAt < 5000) return;
-
-        var checkTarget = isIncoming ? getMsbCallerName() : msbCall.partner;
-        if (checkTarget) {
-            fetch('/api/call/status?target=' + encodeURIComponent(checkTarget) + '&callId=' + encodeURIComponent(msbCall.callId || '') + '&t=' + Date.now())
-                .then(function(r) { return r.json(); })
-                .then(function(st) {
-                    if (st && st.ok && st.ringing === false) {
-                        missCount++;
-                        if (missCount >= 4 && (msbCall.state === 'calling' || msbCall.state === 'incoming') && !msbCall.answerReceived && (!msbCall.pc || !msbCall.pc.remoteDescription)) {
-                            window.endMsbAudioCall(false, 'ended');
-                        }
-                    } else {
-                        missCount = 0;
-                    }
-                })
-                .catch(function() {});
-        }
     };
     beep();
     msbCall.ringTimer = setInterval(beep, 2600);
 }
-
-
 
 function stopMsbRing() {
     if (msbCall.ringTimer) {
@@ -4538,9 +4527,20 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
   }
 
     if (msbCall.lkRoom) {
-        try { msbCall.lkRoom.disconnect(); } catch (e) {}
+        try {
+            if (msbCall.lkRoom.localParticipant && msbCall.lkRoom.localParticipant.trackPublications) {
+                msbCall.lkRoom.localParticipant.trackPublications.forEach(function(pub) {
+                    if (pub && pub.track) {
+                        try { pub.track.stop(); } catch (e) {}
+                        try { pub.track.detach(); } catch (e) {}
+                    }
+                });
+            }
+            msbCall.lkRoom.disconnect();
+        } catch (e) {}
         msbCall.lkRoom = null;
     }
+
     if (msbCall.stream) {
         msbCall.stream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
         msbCall.stream = null;
