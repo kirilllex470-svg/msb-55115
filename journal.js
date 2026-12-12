@@ -4546,6 +4546,7 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
                 }
             }, closeDelayMs);
         } else {
+
             modal.style.display = 'none';
             var stResetNow = document.getElementById('msb-call-status');
             if (stResetNow) stResetNow.style.color = '#facc15';
@@ -4732,3 +4733,4 @@ window.onNativeCallIntent = function(callerName, action) {
     }, 300);
     setTimeout(function() { clearInterval(fastPoll); }, 10000);
 };
+
