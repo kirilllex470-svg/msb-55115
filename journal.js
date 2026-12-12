@@ -3458,16 +3458,19 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
 
     await room.localParticipant.setMicrophoneEnabled(!msbCall.muted);
 
-    if (withVideo) {
-        var camPub = await room.localParticipant.setCameraEnabled(true, {
-            facingMode: msbCall.facingMode || 'user'
-        });
-        var locVid = document.getElementById('msb-local-call-video');
-        if (locVid && camPub && camPub.track) {
-            camPub.track.attach(locVid);
-            locVid.style.transform = (msbCall.facingMode === 'environment') ? 'none' : 'scaleX(-1)';
-            locVid.play().catch(function() {});
-        }
+    if (msbCall.lkRoom) {
+        try {
+            if (msbCall.lkRoom.localParticipant && msbCall.lkRoom.localParticipant.trackPublications) {
+                msbCall.lkRoom.localParticipant.trackPublications.forEach(function(pub) {
+                    if (pub && pub.track) {
+                        try { pub.track.stop(); } catch (e) {}
+                        try { pub.track.detach(); } catch (e) {}
+                    }
+                });
+            }
+            msbCall.lkRoom.disconnect();
+        } catch (e) {}
+        msbCall.lkRoom = null;
     }
 }
 
