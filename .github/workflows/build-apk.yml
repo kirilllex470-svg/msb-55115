@@ -125,11 +125,11 @@ jobs:
               s = s[:idx] + patch + "\n}\n"
               open(p, "w", encoding="utf-8").write(s)
 
-          mirror = "google()\n "
+          mirror = "google()\n maven { url \"https://jitpack.io\" }\n "
           for fname in ["android/build.gradle", "android/settings.gradle"]:
               if os.path.exists(fname):
                   txt = open(fname, encoding="utf-8").read()
-                  if "mavenCentral()" in txt and "google()" not in txt:
+                  if "mavenCentral()" in txt and "jitpack.io" not in txt:
                       txt = txt.replace("mavenCentral()", mirror + "mavenCentral()")
                       open(fname, "w", encoding="utf-8").write(txt)
           '
