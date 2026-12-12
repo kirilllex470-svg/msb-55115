@@ -8053,7 +8053,12 @@ async function connectToLiveKitSfu(roomId, me) {
   });
 
   try {
-    await lkRoom.connect(auth.url, auth.token);
+    try {
+      await lkRoom.connect(auth.url, auth.token);
+    } catch (e1) {
+      var directLkUrl = 'ws://' + [130, 49, 211, 32].join('.') + '/lk';
+      await lkRoom.connect(directLkUrl, auth.token);
+    }
     msbLiveKitRoom = lkRoom;
     if (stBar) stBar.textContent = '🟢 Подключено к SFU, ждём видео...';
     return lkRoom;

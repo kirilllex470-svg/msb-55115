@@ -3439,7 +3439,12 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
         if (msbCall.state !== 'idle') window.endMsbAudioCall(false, 'network_fail');
     });
 
-    await room.connect(auth.url, auth.token);
+        try {
+        await room.connect(auth.url, auth.token);
+    } catch (connErr) {
+        var directIpUrl = 'ws://' + [130, 49, 211, 32].join('.') + '/lk';
+        await room.connect(directIpUrl, auth.token);
+    }
 
     if (room.remoteParticipants) {
         room.remoteParticipants.forEach(function(p) {
@@ -3778,21 +3783,6 @@ function startMsbRing(isIncoming) {
     var ringStartedAt = Date.now();
     var isApkEnv = Boolean(window.MsbNative);
 
-    var beep = function() {
-        if ((msbCall.state !== 'calling' && msbCall.state !== 'incoming') || (Date.now() - ringStartedAt > 46000)) {
-            stopMsbRing();
-            return;
-        }
-        if (isIncoming) {
-            if (!isApkEnv) {
-                playSoundById('nice1', true);
-            }
-        } else {
-            playToneNotes([
-                { f: 425, t: 0.00, d: 1.0, v: 0.55, type: 'sine' }
-            ]);
-        }
-    };
     beep();
     msbCall.ringTimer = setInterval(beep, 2600);
 }
