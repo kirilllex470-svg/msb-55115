@@ -599,18 +599,67 @@ jobs:
                           String to = msg.optString("to", "").trim().toLowerCase();
                           String from = msg.optString("from", "Абонент МСБ");
                           if (to.equals(myLow) || ("муравей".equals(myLow) && "админ".equals(to))) {
-                              Intent callIntent = new Intent(this, MainActivity.class);
-                              callIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                              callIntent.putExtra("incoming_call_from", from);
-                              callIntent.putExtra("incoming_call_action", "open");
-                              try { startActivity(callIntent); } catch (Exception ignored) {}
+                              MsbFcmService.showCallFromBg(this, from);
                           }
                       } else if ("call_end".equals(type)) {
                           String to = msg.optString("to", "").trim().toLowerCase();
                           if (to.equals(myLow)) MsbFcmService.stopCallRingtone(this);
+                      } else if ("chat_new_msg".equals(type)) {
+                          String room = msg.optString("room", "").toLowerCase();
+                          JSONObject m = msg.optJSONObject("msg");
+                          if (m == null) return;
+                          String sender = m.optString("sender", "");
+                          if (sender.trim().toLowerCase().equals(myLow)) return;
+                          String pair = room.contains("_") ? room.substring(0, room.indexOf('_')) : room;
+                          if (!pair.contains(myLow) && !room.startsWith("group_")) return;
+
+                          String mType = m.optString("type", "text");
+                          String body = "audio".equals(mType) ? "🎙️ Голосовое сообщение"
+                              : "video".equals(mType) ? "🎥 Видео-кружок"
+                              : "file".equals(mType) ? "📎 Файл"
+                              : m.optString("text", "Новое сообщение");
+
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm == null) return;
+                          ensureHighPriorityChannel(nm);
+                          Intent openIntent = new Intent(this, MainActivity.class);
+                          openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                          int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+                          PendingIntent pi = PendingIntent.getActivity(this, 3, openIntent, piFlags);
+                          String tag = "msb_bg_" + m.optString("id", String.valueOf(System.currentTimeMillis()));
+                          int nid = tag.hashCode() & 0x7fffffff;
+                          nm.notify(tag, nid, buildThemedAlertNotification(
+                              this, ALERT_CH, sender, body,
+                              resolveThemeBgColor(this), resolveThemeAccentColor(this),
+                              null, pi, false, sender, tag, nid
+                          ));
+                      } else if ("admin_alert".equals(type)) {
+                          String target = msg.optString("target", "").trim().toLowerCase();
+                          String sender = msg.optString("sender", "МСБ-55115");
+                          String text = msg.optString("text", "Новое оповещение");
+                          String uLow = u.trim().toLowerCase();
+                          boolean match = "всем".equals(target) || target.equals(myLow) || (!uLow.isEmpty() && target.equals(uLow));
+                          if (!match || sender.toLowerCase().contains(myLow)) return;
+
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm == null) return;
+                          ensureHighPriorityChannel(nm);
+                          Intent openIntent = new Intent(this, MainActivity.class);
+                          openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                          int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+                          PendingIntent pi = PendingIntent.getActivity(this, 4, openIntent, piFlags);
+                          String tag = "msb_bg_alert_" + System.currentTimeMillis();
+                          int nid = tag.hashCode() & 0x7fffffff;
+                          nm.notify(tag, nid, buildThemedAlertNotification(
+                              this, ALERT_CH, sender, text,
+                              resolveThemeBgColor(this), resolveThemeAccentColor(this),
+                              null, pi, false, sender, tag, nid
+                          ));
                       }
                   } catch (Exception ignored) {}
               }
+
+
               @Override
               public void onDestroy() {
                   isRunning = false;
@@ -786,8 +835,14 @@ jobs:
                       }
                   } catch (Exception ignored) {}
               }
+              public static void showCallFromBg(Context ctx, String callerName) {
+                  showIncomingCallNotification(ctx, callerName);
+              }
               private void showIncomingCallInShade(String callerName) {
-                  NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                  showIncomingCallNotification(this, callerName);
+              }
+              private static void showIncomingCallNotification(Context ctx, String callerName) {
+                  NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm == null) return;
                   Uri ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
                   if (ringUri == null) ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
@@ -805,32 +860,33 @@ jobs:
                       ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                       nm.createNotificationChannel(ch);
                   }
-                  stopCallRingtone(this);
+                  stopCallRingtone(ctx);
                   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+
                       try {
-                          activeCallRingtone = RingtoneManager.getRingtone(getApplicationContext(), ringUri);
+                          activeCallRingtone = RingtoneManager.getRingtone(ctx.getApplicationContext(), ringUri);
                           if (activeCallRingtone != null) {
                               activeCallRingtone.play();
                           }
                       } catch (Exception ignored) {}
                   }
                   int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-                  Intent openIntent = new Intent(this, MainActivity.class);
+                  Intent openIntent = new Intent(ctx, MainActivity.class);
                   openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                   openIntent.putExtra("incoming_call_from", callerName);
                   openIntent.putExtra("incoming_call_action", "open");
-                  PendingIntent fullScreenPi = PendingIntent.getActivity(this, 10, openIntent, flags);
-                  Intent acceptIntent = new Intent(this, MainActivity.class);
+                  PendingIntent fullScreenPi = PendingIntent.getActivity(ctx, 10, openIntent, flags);
+                  Intent acceptIntent = new Intent(ctx, MainActivity.class);
                   acceptIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                   acceptIntent.putExtra("incoming_call_from", callerName);
                   acceptIntent.putExtra("incoming_call_action", "accept");
-                  PendingIntent acceptPi = PendingIntent.getActivity(this, 11, acceptIntent, flags);
-                  Intent declineIntent = new Intent(this, MsbCallDeclineReceiver.class);
+                  PendingIntent acceptPi = PendingIntent.getActivity(ctx, 11, acceptIntent, flags);
+                  Intent declineIntent = new Intent(ctx, MsbCallDeclineReceiver.class);
                   declineIntent.putExtra("incoming_call_from", callerName);
-                  PendingIntent declinePi = PendingIntent.getBroadcast(this, 12, declineIntent, flags);
-                  int smallIcon = getResources().getIdentifier("ic_msb_logo", "drawable", getPackageName());
+                  PendingIntent declinePi = PendingIntent.getBroadcast(ctx, 12, declineIntent, flags);
+                  int smallIcon = ctx.getResources().getIdentifier("ic_msb_logo", "drawable", ctx.getPackageName());
                   if (smallIcon == 0) smallIcon = android.R.drawable.sym_call_incoming;
-                  Notification notif = new NotificationCompat.Builder(this, CALL_CH)
+                  Notification notif = new NotificationCompat.Builder(ctx, CALL_CH)
                       .setSmallIcon(smallIcon)
                       .setContentTitle("📞 Входящий вызов МСБ-55115")
                       .setContentText("Вызывает: " + callerName)
