@@ -7970,28 +7970,43 @@ var msbLiveKitRoom = null;
 function ensureLiveKitScriptLoaded() {
   if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
   return new Promise(function (resolve) {
-    var baseOrig = window.API_ORIGIN || location.origin;
-    var sc = document.createElement('script');
-    sc.src = '/livekit-client.min.js';
-    sc.onload = function () { resolve(window.LivekitClient || null); };
-    sc.onerror = function () {
-      var fb = document.createElement('script');
-      fb.src = baseOrig + '/livekit-client.min.js';
-      fb.onload = function () { resolve(window.LivekitClient || null); };
-      fb.onerror = function () { resolve(null); };
-      document.head.appendChild(fb);
-    };
-    document.head.appendChild(sc);
+    var urls = [
+      '/livekit-client.min.js',
+      (window.API_ORIGIN || location.origin) + '/livekit-client.min.js',
+      'https://jsdelivr.net'
+    ];
+    function tryNext(idx) {
+      if (window.LivekitClient) return resolve(window.LivekitClient);
+      if (idx >= urls.length) return resolve(null);
+      var sc = document.createElement('script');
+      sc.src = urls[idx];
+      sc.onload = function () {
+        if (window.LivekitClient) resolve(window.LivekitClient);
+        else tryNext(idx + 1);
+      };
+      sc.onerror = function () { tryNext(idx + 1); };
+      document.head.appendChild(sc);
+    }
+    tryNext(0);
   });
 }
 
 async function connectToLiveKitSfu(roomId, me) {
+  var stBar = document.getElementById('msb-sroom-status-bar');
   var LK = await ensureLiveKitScriptLoaded();
-  if (!LK) return null;
+  if (!LK) {
+    if (stBar) stBar.textContent = '❌ Не загрузился клиент LiveKit SFU';
+    return null;
+  }
+  if (stBar) stBar.textContent = '🔑 Получение токена SFU...';
   var baseOrig = window.API_ORIGIN || location.origin;
   var res = await fetch(baseOrig + '/api/livekit/token?roomId=' + encodeURIComponent(roomId) + '&user=' + encodeURIComponent(me) + '&t=' + Date.now());
   var auth = await res.json();
-  if (!auth || !auth.ok || !auth.token) return null;
+  if (!auth || !auth.ok || !auth.token) {
+    if (stBar) stBar.textContent = '❌ Ошибка токена SFU: ' + ((auth && auth.message) || 'нет доступа');
+    return null;
+  }
+  if (stBar) stBar.textContent = '🔄 Подключение к серверу Selectel SFU...';
 
   if (msbLiveKitRoom) {
     try { await msbLiveKitRoom.disconnect(); } catch (e) {}
