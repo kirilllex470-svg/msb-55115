@@ -4843,15 +4843,19 @@ function stopActiveMsbAudio() {
 }
 
 var sharedMsbVoiceAudio = null;
-function getSharedVoiceAudio(url) {
+function getSharedVoiceAudio(url, forceReload) {
     if (!sharedMsbVoiceAudio) {
         sharedMsbVoiceAudio = document.createElement('audio');
         sharedMsbVoiceAudio.preload = 'auto';
+        sharedMsbVoiceAudio.setAttribute('playsinline', '');
     }
-    if (url && sharedMsbVoiceAudio.getAttribute('data-cur-url') !== url) {
+    if (url && (forceReload || sharedMsbVoiceAudio.getAttribute('data-cur-url') !== url || sharedMsbVoiceAudio.error)) {
         try { sharedMsbVoiceAudio.pause(); } catch (e) {}
         sharedMsbVoiceAudio.setAttribute('data-cur-url', url);
-        sharedMsbVoiceAudio.src = url;
+        sharedMsbVoiceAudio.src = forceReload
+            ? (url + (url.indexOf('?') === -1 ? '?r=' : '&r=') + Date.now())
+            : url;
+        try { sharedMsbVoiceAudio.load(); } catch (e) {}
     }
     return sharedMsbVoiceAudio;
 }
@@ -4861,20 +4865,20 @@ function toggleMsbVoicePlay(btnEl) {
     if (!card) return;
     var rawUrl = card.getAttribute('data-audio-url') || '';
     if (!rawUrl) return;
+
     var isSameCard = (activeMsbAudioCard === card);
     if (activeMsbAudioCard && !isSameCard) {
         stopActiveMsbAudio();
     }
-    var audio = getSharedVoiceAudio(rawUrl);
+
+    var needReload = card.getAttribute('data-load-err') === '1';
+    card.removeAttribute('data-load-err');
+    var audio = getSharedVoiceAudio(rawUrl, needReload);
     var timerEl = card.querySelector('.msb-voice-timer');
     var bars = card.querySelectorAll('.msb-eq-bar');
     if (!audio) return;
 
-    if (activeMsbAudio && activeMsbAudio !== audio) {
-        stopActiveMsbAudio();
-    }
-
-    if (!audio.paused) {
+    if (!audio.paused && isSameCard) {
         audio.pause();
         card.classList.remove('is-playing');
         btnEl.textContent = '▶';
@@ -4884,8 +4888,7 @@ function toggleMsbVoicePlay(btnEl) {
 
     activeMsbAudio = audio;
     activeMsbAudioCard = card;
-    card.classList.add('is-playing');
-    btnEl.textContent = '⏸';
+    btnEl.textContent = '⏳';
 
     var playWallStart = Date.now() - Math.round((audio.currentTime || 0) * 1000);
 
@@ -4893,10 +4896,8 @@ function toggleMsbVoicePlay(btnEl) {
         if (!audio || audio.paused || audio.ended) return;
 
         var fixedSec = Number(card.getAttribute('data-fixed-sec') || 0);
-        var wallElapsed = (Date.now() - playWallStart) / 1000;
-        var cur = (isFinite(audio.currentTime) && audio.currentTime > 0) ? audio.currentTime : wallElapsed;
+        var cur = (isFinite(audio.currentTime) && audio.currentTime > 0) ? audio.currentTime : 0;
 
-        // Никогда не берём сломанный audio.duration у WebM, если известна точная запись в секундах!
         var totalDur = fixedSec > 0
             ? fixedSec
             : ((isFinite(audio.duration) && audio.duration > 0 && audio.duration < 600) ? audio.duration : Math.max(1, Math.ceil(cur)));
@@ -4916,10 +4917,25 @@ function toggleMsbVoicePlay(btnEl) {
         msbAudioRaf = requestAnimationFrame(updateProgressLoop);
     }
 
-    audio.onplay = function() {
+    audio.onwaiting = function() {
+        if (activeMsbAudioCard === card) btnEl.textContent = '⏳';
+    };
+
+    audio.onplaying = function() {
+        if (activeMsbAudioCard !== card) return;
+        card.classList.add('is-playing');
+        btnEl.textContent = '⏸';
         playWallStart = Date.now() - Math.round((audio.currentTime || 0) * 1000);
         if (msbAudioRaf) cancelAnimationFrame(msbAudioRaf);
         msbAudioRaf = requestAnimationFrame(updateProgressLoop);
+    };
+
+    audio.onerror = function() {
+        if (msbAudioRaf) cancelAnimationFrame(msbAudioRaf);
+        card.classList.remove('is-playing');
+        card.setAttribute('data-load-err', '1');
+        audio.removeAttribute('data-cur-url');
+        btnEl.textContent = '↻';
     };
 
     audio.onended = function() {
@@ -4929,14 +4945,12 @@ function toggleMsbVoicePlay(btnEl) {
 
         var fixedSec = Number(card.getAttribute('data-fixed-sec') || 0);
         if (fixedSec <= 0) {
-            var realElapsed = Math.max(1, Math.round((Date.now() - playWallStart) / 1000));
-            fixedSec = realElapsed;
+            fixedSec = Math.max(1, Math.round((Date.now() - playWallStart) / 1000));
             card.setAttribute('data-fixed-sec', String(fixedSec));
         }
 
         try { audio.currentTime = 0; } catch (e) {}
 
-        // Показываем 100% зелёную шкалу в момент окончания и через 0.25 сек чисто сбрасываем в начало
         bars.forEach(function(b) { b.classList.add('played'); });
         if (timerEl) timerEl.textContent = formatVoiceSec(fixedSec);
 
@@ -4949,9 +4963,12 @@ function toggleMsbVoicePlay(btnEl) {
 
     audio.play().catch(function() {
         card.classList.remove('is-playing');
+        card.setAttribute('data-load-err', '1');
+        audio.removeAttribute('data-cur-url');
         btnEl.textContent = '▶';
     });
 }
+
 
 function seekMsbVoice(event, trackEl) {
     var card = trackEl.closest('.msb-voice-card');

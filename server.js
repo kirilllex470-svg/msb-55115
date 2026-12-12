@@ -1836,31 +1836,30 @@ const server = http.createServer(function(req, res) {
             let contentType = 'application/octet-stream';
             const ext = path.extname(urlPath).toLowerCase();
             if (!isDownload) {
-                if (ext === '.mp4') contentType = 'video/mp4';
+                if (ext === '.mp4') contentType = fileName.startsWith('audio_') ? 'audio/mp4' : 'video/mp4';
                 else if (ext === '.webm') contentType = fileName.startsWith('audio_') ? 'audio/webm' : 'video/webm';
                 else if (ext === '.jpg' || ext === '.jpeg') contentType = 'image/jpeg';
                 else if (ext === '.png') contentType = 'image/png';
                 else if (ext === '.gif') contentType = 'image/gif';
                 else if (ext === '.pdf') contentType = 'application/pdf';
             }
-            // Отключаем таймаут обрыва для больших файлов на медленной связи
-            if (req.socket) req.socket.setTimeout(0);
-            res.setTimeout(0);
-
-            const safeAsciiName = String(customName || 'file.bin').replace(/[^a-zA-Z0-9._-]/g, '_') || 'file.bin';
             const dispHeader = isDownload
-                ? ('attachment; filename="' + safeAsciiName + '"; filename*=UTF-8\'\'' + encodeURIComponent(customName))
+                ? ('attachment; filename*=UTF-8\'\'' + encodeURIComponent(customName))
                 : '';
 
             const range = req.headers.range;
             if (range) {
                 const parts = range.replace(/bytes=/, "").split("-");
                 const start = parseInt(parts.at(0), 10);
-                const end = parts.at(1) ? parseInt(parts.at(1), 10) : stat.size - 1;
-                if (isNaN(start) || start >= stat.size || end >= stat.size) {
+                let end = parts.at(1) ? parseInt(parts.at(1), 10) : stat.size - 1;
+                if (isNaN(start) || start < 0 || start >= stat.size) {
                     res.writeHead(416, { 'Content-Range': 'bytes */' + stat.size });
                     return res.end();
                 }
+                if (isNaN(end) || end >= stat.size) {
+                    end = stat.size - 1;
+                }
+
                 const rangeHeaders = {
                     'Content-Range': 'bytes ' + start + '-' + end + '/' + stat.size,
                     'Accept-Ranges': 'bytes',
@@ -2643,16 +2642,7 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
     if (roomsDB[room].length > 150) roomsDB[room].shift();
     writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
 
-    // Сразу в фоне переводим новое голосовое в текст, чтобы при нажатии «Текст» ответ открывался за 0.01 сек!
-    if (type === 'audio' && !newMsgObj.transcript && finalContent.startsWith('/uploads/')) {
-        const bgAudioPath = path.join(UPLOADS_DIR, path.basename(finalContent));
-        transcribeAudioOfflineWhisper(bgAudioPath).then(function(autoTxt) {
-            if (autoTxt) {
-                newMsgObj.transcript = autoTxt;
-                writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
-            }
-        }).catch(function() {});
-    }
+// Авто-расшифровка отключена — Whisper запускается только по нажатию кнопки «Текст»
 
     broadcastWS({ type: 'chat_new_msg', room: room, msg: newMsgObj });
     notifyJournalFromMessenger(room, sender, finalContent, type, timeStr);
