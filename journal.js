@@ -3360,6 +3360,7 @@ window.manualCheckApkUpdate = openMsbAppUpdateLink;
 
 var msbCall = {
     pc: null,
+    lkRoom: null,
     stream: null,
     partner: '',
     state: 'idle',
@@ -3377,6 +3378,89 @@ var msbCall = {
     facingMode: 'user',
     controlsCollapsed: true
 };
+
+async function connectMsbCallToLiveKit(callRoomId, withVideo) {
+    var me = getMsbCallerName();
+    var stEl = document.getElementById('msb-call-status');
+    if (stEl && msbCall.state !== 'connected') stEl.textContent = '🔄 Подключение к SFU...';
+
+    if (!window.LivekitClient && typeof ensureLiveKitScriptLoaded === 'function') {
+        await ensureLiveKitScriptLoaded();
+    }
+    var LK = window.LivekitClient;
+    if (!LK) throw new Error('Клиент LiveKit не загружен');
+
+    var baseOrig = window.API_ORIGIN || location.origin;
+    var res = await fetch(baseOrig + '/api/livekit/token?roomId=' + encodeURIComponent(callRoomId) + '&user=' + encodeURIComponent(me) + '&t=' + Date.now());
+    var auth = await res.json();
+    if (!auth || !auth.ok || !auth.token) throw new Error('Ошибка токена SFU');
+
+    if (msbCall.lkRoom) {
+        try { msbCall.lkRoom.disconnect(); } catch (e) {}
+        msbCall.lkRoom = null;
+    }
+
+
+    var room = new LK.Room({
+        adaptiveStream: true,
+        dynacast: true
+    });
+    msbCall.lkRoom = room;
+
+    room.on(LK.RoomEvent.TrackSubscribed, function(track) {
+        ensureMsbCallModal();
+        if (track.kind === 'video') {
+            var vEl = document.getElementById('msb-remote-call-video');
+            if (vEl) {
+                track.attach(vEl);
+                vEl.muted = true;
+                vEl.play().catch(function() {});
+            }
+            onMsbCallConnected();
+        } else if (track.kind === 'audio') {
+            var aEl = document.getElementById('msb-remote-call-audio');
+            if (aEl) {
+                track.attach(aEl);
+                aEl.muted = false;
+                aEl.volume = 1.0;
+                aEl.play().catch(function() {});
+            }
+            onMsbCallConnected();
+        }
+    });
+
+    room.on(LK.RoomEvent.ParticipantConnected, function() {
+        onMsbCallConnected();
+    });
+
+    room.on(LK.RoomEvent.Disconnected, function() {
+        if (msbCall.state !== 'idle') window.endMsbAudioCall(false, 'network_fail');
+    });
+
+    await room.connect(auth.url, auth.token);
+
+    if (window.MsbNative && typeof window.MsbNative.ensureMicPermission === 'function') {
+        try { window.MsbNative.ensureMicPermission(); } catch (e) {}
+    }
+
+    await room.localParticipant.setMicrophoneEnabled(!msbCall.muted);
+
+    if (withVideo) {
+        var camPub = await room.localParticipant.setCameraEnabled(true, {
+            facingMode: msbCall.facingMode || 'user'
+        });
+        var locVid = document.getElementById('msb-local-call-video');
+        if (locVid && camPub && camPub.track) {
+            camPub.track.attach(locVid);
+            locVid.style.transform = (msbCall.facingMode === 'environment') ? 'none' : 'scaleX(-1)';
+            locVid.play().catch(function() {});
+        }
+    }
+
+    if (room.remoteParticipants && room.remoteParticipants.size > 0) {
+        onMsbCallConnected();
+    }
+}
 
 var DOT = String.fromCharCode(46);
 var MSB_TURN_IP = ['130', '49', '211', '32'].join(DOT);
@@ -4254,26 +4338,15 @@ async function getMsbMicStream(withVideo) {
 }
 
 window.switchMsbCallCamera = async function() {
-    if (!msbCall.isVideo || !msbCall.stream || !msbCall.pc) return;
+    if (!msbCall.isVideo || !msbCall.lkRoom || !msbCall.lkRoom.localParticipant) return;
     var nextFacing = (msbCall.facingMode === 'user') ? 'environment' : 'user';
-    var oldTrack = msbCall.stream.getVideoTracks()[0];
-    if (oldTrack) {
-        msbCall.stream.removeTrack(oldTrack);
-        try { oldTrack.stop(); } catch (e) {}
-        await new Promise(function(r) { setTimeout(r, 90); });
-    }
     try {
-        var newTrack = await openMsbCallVideoTrack(nextFacing);
-        if (!newTrack) return;
-        msbCall.stream.addTrack(newTrack);
+        await msbCall.lkRoom.localParticipant.setCameraEnabled(false);
+        var pub = await msbCall.lkRoom.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
         msbCall.facingMode = nextFacing;
-
-        var sender = msbCall.pc.getSenders().find(function(s) { return s.track && s.track.kind === 'video'; });
-        if (sender) await sender.replaceTrack(newTrack);
-
         var localVid = document.getElementById('msb-local-call-video');
-        if (localVid) {
-            localVid.srcObject = new MediaStream([newTrack]);
+        if (localVid && pub && pub.track) {
+            pub.track.attach(localVid);
             localVid.style.transform = (nextFacing === 'user') ? 'scaleX(-1)' : 'none';
             localVid.play().catch(function() {});
         }
@@ -4311,31 +4384,17 @@ window.startMsbAudioCall = async function(targetName, isVideoCall) {
     showMsbCallModal(partner, msbCall.isVideo ? '🎥 Видеовызов абонента...' : '📡 Вызов абонента...', false);
     startMsbRing(false);
 
-    var micStream = null;
     try {
-        micStream = await getMsbMicStream(msbCall.isVideo);
-    } catch (micErr) {
-        alert(msbCall.isVideo ? '❌ Нет доступа к камере или микрофону!' : '❌ Нет доступа к микрофону в настройках Android!');
-        window.endMsbAudioCall(false);
-        return;
-    }
+        sendMsbCallWS({
+            type: 'call_offer',
+            callId: msbCall.callId,
+            from: me,
+            to: partner,
+            isVideo: msbCall.isVideo,
+            sdp: { type: 'sfu' }
+        });
 
-    try {
-        msbCall.stream = micStream;
-        if (msbCall.isVideo) {
-            var locVid = document.getElementById('msb-local-call-video');
-            if (locVid) {
-                locVid.srcObject = micStream;
-                locVid.style.transform = 'scaleX(-1)';
-                locVid.play().catch(function() {});
-            }
-        }
-        var pc = createMsbPeer(partner);
-        msbCall.stream.getTracks().forEach(function(t) { pc.addTrack(t, msbCall.stream); });
-        var offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: msbCall.isVideo });
-        await pc.setLocalDescription(offer);
-        sendMsbCallWS({ type: 'call_offer', callId: msbCall.callId, from: me, to: partner, isVideo: msbCall.isVideo, sdp: pc.localDescription });
-
+        await connectMsbCallToLiveKit(msbCall.callId, msbCall.isVideo);
 
         msbCall.waitTimer = setTimeout(function() {
             if (msbCall.state === 'calling') {
@@ -4354,15 +4413,15 @@ window.startMsbAudioCall = async function(targetName, isVideoCall) {
             }
         }, 45000);
 
-    } catch (rtcErr) {
-        alert('❌ Ошибка установки аудиоканала: ' + (rtcErr && rtcErr.message ? rtcErr.message : 'сбой'));
+    } catch (sfuErr) {
+        alert('❌ Ошибка подключения к SFU: ' + (sfuErr && sfuErr.message ? sfuErr.message : 'сбой'));
         window.endMsbAudioCall(true, 'error');
     }
 };
 
 window.acceptMsbAudioCall = async function() {
-    if (msbCall.state !== 'incoming' || !msbCall.offer) return;
-    var remoteOffer = msbCall.offer;
+
+    if (msbCall.state !== 'incoming') return;
     msbCall.offer = null;
     msbCall.state = 'connecting';
 
@@ -4370,50 +4429,23 @@ window.acceptMsbAudioCall = async function() {
     unlockMobileFeatures();
     if (typeof stopActiveMsbAudio === 'function') stopActiveMsbAudio();
     stopMsbRing();
-    showMsbCallModal(msbCall.partner, '🔄 Соединение...', false);
+    showMsbCallModal(msbCall.partner, '🔄 Подключение к SFU...', false);
 
     var audEl = document.getElementById('msb-remote-call-audio');
     if (audEl) { audEl.muted = false; audEl.play().catch(function() {}); }
 
-    var micStream = null;
     try {
-        micStream = await getMsbMicStream(msbCall.isVideo);
-    } catch (micErr) {
-        alert(msbCall.isVideo ? '❌ Не удалось включить камеру или микрофон!' : '❌ Не удалось включить микрофон!');
-        window.endMsbAudioCall(true, 'error');
-        return;
-    }
+        sendMsbCallWS({
+            type: 'call_answer',
+            callId: msbCall.callId,
+            from: me,
+            to: msbCall.partner,
+            sdp: { type: 'sfu' }
+        });
 
-    try {
-        if (msbCall.state === 'idle') {
-            micStream.getTracks().forEach(function(t) { t.stop(); });
-            return;
-        }
-        msbCall.stream = micStream;
-        if (msbCall.isVideo) {
-            var locVidAcc = document.getElementById('msb-local-call-video');
-            if (locVidAcc) {
-                locVidAcc.srcObject = micStream;
-                locVidAcc.style.transform = 'scaleX(-1)';
-                locVidAcc.play().catch(function() {});
-            }
-        }
-        var pc = createMsbPeer(msbCall.partner);
-        msbCall.stream.getTracks().forEach(function(t) { pc.addTrack(t, msbCall.stream); });
-
-        await pc.setRemoteDescription(new RTCSessionDescription(remoteOffer));
-
-
-        while (msbCall.iceQueue.length > 0) {
-            var c = msbCall.iceQueue.shift();
-            try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
-        }
-
-        var answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        sendMsbCallWS({ type: 'call_answer', from: me, to: msbCall.partner, sdp: pc.localDescription });
-    } catch (rtcErr) {
-        alert('❌ Сбой при ответе на звонок.');
+        await connectMsbCallToLiveKit(msbCall.callId, msbCall.isVideo);
+    } catch (sfuErr) {
+        alert('❌ Сбой при ответе через SFU: ' + (sfuErr && sfuErr.message ? sfuErr.message : 'сбой'));
         window.endMsbAudioCall(true, 'error');
     }
 };
@@ -4450,11 +4482,12 @@ function syncMsbCallControls() {
 
 window.toggleMsbCallMute = function() {
     msbCall.muted = !msbCall.muted;
-    if (msbCall.stream) {
-        msbCall.stream.getAudioTracks().forEach(function(t) { t.enabled = !msbCall.muted; });
+    if (msbCall.lkRoom && msbCall.lkRoom.localParticipant) {
+        msbCall.lkRoom.localParticipant.setMicrophoneEnabled(!msbCall.muted).catch(function() {});
     }
     syncMsbCallControls();
 };
+
 
 window.toggleMsbCallSpeaker = function() {
     msbCall.speaker = !msbCall.speaker;
@@ -4492,6 +4525,10 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
       }).catch(function() {});
   }
 
+    if (msbCall.lkRoom) {
+        try { msbCall.lkRoom.disconnect(); } catch (e) {}
+        msbCall.lkRoom = null;
+    }
     if (msbCall.stream) {
         msbCall.stream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
         msbCall.stream = null;
@@ -4613,24 +4650,9 @@ window.handleMsbAudioCallWS = async function(msg) {
         msbCall.answerReceived = true;
         stopMsbRing();
         var stWait = document.getElementById('msb-call-status');
-        if (stWait && msbCall.state !== 'connected') stWait.textContent = '🔄 Установка канала...';
-        if (msbCall.pc && msg.sdp) {
-            try {
-                await msbCall.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-                while (msbCall.iceQueue.length > 0) {
-                    var ic = msbCall.iceQueue.shift();
-                    try { await msbCall.pc.addIceCandidate(new RTCIceCandidate(ic)); } catch (e) {}
-                }
-                if (msbCall.pc.iceConnectionState === 'connected' || msbCall.pc.iceConnectionState === 'completed') {
-                    onMsbCallConnected();
-                }
-            } catch (e) {
-                if (stWait) stWait.textContent = '❌ Ошибка SDP: ' + (e && e.message ? e.message : 'сбой');
-            }
-        }
+        if (stWait && msbCall.state !== 'connected') stWait.textContent = '🔄 Собеседник подключается к SFU...';
         return;
     }
-
 
     if (msg.type === 'call_ice' && msg.candidate) {
         if (msbCall.pc && msbCall.pc.remoteDescription && msbCall.pc.remoteDescription.type) {
@@ -4705,6 +4727,7 @@ window.onNativeCallIntent = function(callerName, action) {
                     msbCall.partner = d.offerMsg.from || callerName;
                     msbCall.offer = d.offerMsg.sdp;
                     msbCall.callId = d.offerMsg.callId || '';
+                    msbCall.isVideo = Boolean(d.offerMsg.isVideo);
                     if (Array.isArray(d.iceList)) {
                         d.iceList.forEach(function(icMsg) {
                             if (icMsg && icMsg.candidate) msbCall.iceQueue.push(icMsg.candidate);

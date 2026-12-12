@@ -2247,14 +2247,16 @@ const server = http.createServer(function(req, res) {
         const roomId = String(myUrl.searchParams.get('roomId') || '').trim();
         const userClean = String(myUrl.searchParams.get('user') || '').trim();
         const uKey = userClean.toLowerCase();
+        const isCallRoom = roomId.startsWith('call_');
         const r = msbStreamRooms[roomId];
 
-        if (!r || !uKey || !canUserAccessStreamRoom(r, uKey)) {
+        if (!uKey || (!isCallRoom && (!r || !canUserAccessStreamRoom(r, uKey)))) {
             return sendJsonCompressed(req, res, 403, { ok: false, message: 'Доступ запрещён' }, 'no-store');
         }
 
         const uRec = usersDB[uKey];
-        const canPublish = (uKey === 'муравей' || uKey === 'админ') ||
+        const canPublish = isCallRoom ||
+                           (uKey === 'муравей' || uKey === 'админ') ||
                            Boolean(uRec && String(uRec.unit || '').trim().toUpperCase() === 'БПЛА');
 
         const b64Url = function(obj) {
