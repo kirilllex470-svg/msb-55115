@@ -762,8 +762,9 @@ jobs:
           import org.json.JSONObject;
           import io.livekit.android.ConnectOptions;
           import io.livekit.android.LiveKit;
+          import io.livekit.android.LiveKitOverrides;
+          import io.livekit.android.RoomOptions;
           import io.livekit.android.room.Room;
-          import io.livekit.android.room.track.screencapture.ScreenCaptureParams;
           import kotlin.Unit;
           import kotlin.coroutines.Continuation;
           import kotlin.coroutines.CoroutineContext;
@@ -867,7 +868,11 @@ jobs:
                           String lkToken = json.optString("token", "");
                           if (lkUrl.isEmpty() || lkToken.isEmpty()) return;
 
-                          lkRoom = LiveKit.create(getApplicationContext());
+                          lkRoom = LiveKit.create(
+                              getApplicationContext(),
+                              new RoomOptions(),
+                              new LiveKitOverrides()
+                          );
                           lkRoom.connect(lkUrl, lkToken, new ConnectOptions(), new Continuation<Unit>() {
                               @Override
                               public CoroutineContext getContext() {
@@ -876,10 +881,9 @@ jobs:
                               @Override
                               public void resumeWith(Object o) {
                                   if (lkRoom == null || !isRunning) return;
-                                  ScreenCaptureParams capParams = new ScreenCaptureParams(permData);
                                   lkRoom.getLocalParticipant().setScreenShareEnabled(
                                       true,
-                                      capParams,
+                                      permData,
                                       new Continuation<Object>() {
                                           @Override
                                           public CoroutineContext getContext() {
