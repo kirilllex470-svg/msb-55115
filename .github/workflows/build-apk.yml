@@ -868,7 +868,7 @@ jobs:
                           String lkToken = json.optString("token", "");
                           if (lkUrl.isEmpty() || lkToken.isEmpty()) return;
 
-                          lkRoom = LiveKit.create(
+                          lkRoom = LiveKit.INSTANCE.create(
                               getApplicationContext(),
                               new RoomOptions(),
                               new LiveKitOverrides()
