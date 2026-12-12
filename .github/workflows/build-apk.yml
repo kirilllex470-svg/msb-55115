@@ -1,103 +1,105 @@
-Название : Сборка Android APK (МСБ-55115 + FCM)
+name: Build Android APK (MSB-55115 + FCM + SFU)
 
-на :
-  толкать :
-    ветки : [ основная, главная ]
-  workflow_dispatch :
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
 
-вакансии :
-  build-android :
-    runs-on : ubuntu-latest
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
 
-    шаги :
-      - название : Скачивание кода проекта
-        использует : actions/checkout@v4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - имя : Установка Node.js 22
-        использует : actions/setup-node@v4
-        с :
-          node-version : ' 22 '
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
-      - название : Установка Ява 21
-        использует : actions/setup-java@v4
-        с :
-          distribution : ' temurin '
-          java-version : ' 21 '
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
 
-      - имя : К долдл
-        использует : actions/cache@v4
-        с :
-          путь : |
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key : ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys : |
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
             ${{ runner.os }}-gradle-
-      - имя : Синхронизация google-services.json и конденсатор.config.json.
-        выполнить : |
-          если [ ! -f google-services.json ]; тогда
-            echo "ОШИБКА: google-services.json не найден!"
-            выход 1
-          фи
+
+      - name: Sync google-services.json and capacitor.config.json
+        run: |
+          if [ ! -f google-services.json ]; then
+            echo "ERROR: google-services.json not found!"
+            exit 1
+          fi
           python3 -c '
-          импорт json, os
+          import json, os
           gs = json.load(open("google-services.json", encoding="utf-8"))
           first_client = next(iter(gs["client"]))
           pkg = first_client["client_info"]["android_client_info"]["package_name"]
           p = "capacitor.config.json"
-          если os.path.exists(p):
+          if os.path.exists(p):
               cfg = json.load(open(p, encoding="utf-8"))
-          еще:
+          else:
               cfg = {"appName": "МСБ-55115", "webDir": "www"}
           cfg["appId"] = pkg
           cfg["webDir"] = "www"
           cfg["server"] = {
               "androidScheme": "https",
               "hostname": "msb55115.local",
-              "чистый текст": Истина
+              "cleartext": True
           }
           cfg.setdefault("plugins", {})["PushNotifications"] = {
               "presentationOptions": ["badge", "sound", "alert"]
           }
           json.dump(cfg, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-          print("Установлен appId:", pkg)
+          print("Set appId:", pkg)
           '
-      - имя : Установка Конденсатора 8 и Push Notifications
-        выполнить : |
+
+      - name: Install Capacitor 8 and Push Notifications
+        run: |
           if [ ! -f package.json ]; then npm init -y; fi
           mkdir -p www
           cp -f index.html style.css journal.js messenger.js livekit-client.min.js www/ 2>/dev/null || true
           for img in logo.jpg logo.jpeg logo.png; do
             if [ -f "$img" ]; then cp -f "$img" www/; fi
-          сделанный
+          done
           npm install --save \
             @capacitor/core@8 \
             @capacitor/cli@8 \
             @capacitor/android@8 \
             @capacitor/push-notifications@8
           npx cap add android
-      - имя : Подключение google-services.json в Gradle
-        выполнить : |
+      - name: Configure Gradle and LiveKit SDK
+        run: |
           python3 -c '
-          импорт glob, re
+          import glob, re, os
           for p in glob.glob("node_modules/@capacitor/android/**/CapacitorWebView.java", recursive=True):
               s = open(p, encoding="utf-8").read()
               m = re.search(r"(@Override\s+)?public\s+InputConnection\s+onCreateInputConnection\s*\([^)]*\)\s*\{", s)
-              если м:
+              if m:
                   start = m.start()
                   brace_pos = s.find("{", m.end() - 1)
-                  глубина = 0
+                  depth = 0
                   end = brace_pos
                   for i in range(brace_pos, len(s)):
-                      если s[i] == "{":
-                          глубина += 1
+                      if s[i] == "{":
+                          depth += 1
                       elif s[i] == "}":
-                          глубина -= 1
-                          если глубина == 0:
-                              конец = i + 1
-                              перерыв
+                          depth -= 1
+                          if depth == 0:
+                              end = i + 1
+                              break
                   s = s[:start] + s[end:]
-              патч = """
+              patch = """
               @Override
               public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo outAttrs) {
                   android.view.inputmethod.InputConnection ic = super.onCreateInputConnection(outAttrs);
@@ -122,24 +124,22 @@
               idx = s.rfind("}")
               s = s[:idx] + patch + "\n}\n"
               open(p, "w", encoding="utf-8").write(s)
-              print("Успешно заменено onCreateInputConnection в:", p)
-          импорт os
-          зеркало = "google()\n "
+
+          mirror = "google()\n "
           for fname in ["android/build.gradle", "android/settings.gradle"]:
               if os.path.exists(fname):
                   txt = open(fname, encoding="utf-8").read()
-                  если "mavenCentral()" находится в текстовом файле, а "google()" не находится в текстовом файле:
+                  if "mavenCentral()" in txt and "google()" not in txt:
                       txt = txt.replace("mavenCentral()", mirror + "mavenCentral()")
                       open(fname, "w", encoding="utf-8").write(txt)
-                      print("Добавлено зеркало Maven в:", fname)
           '
           cp google-services.json android/app/google-services.json
           if ! grep -q "com.google.gms:google-services" android/build.gradle; then
             sed -i 's/dependencies {/dependencies {\n classpath "com.google.gms:google-services:4.4.2"/' android/build.gradle
-          фи
+          fi
           if ! grep -q "abiFilters" android/app/build.gradle; then
             sed -i 's/defaultConfig {/defaultConfig {\n minSdkVersion 24\n targetSdkVersion 34\n multiDexEnabled true\n ndk { abiFilters "arm64-v8a", "armeabi-v7a" }/' android/app/build.gradle
-          фи
+          fi
           if ! grep -q "firebase-messaging" android/app/build.gradle; then
             echo "" >> android/app/build.gradle
             echo "dependencies {" >> android/app/build.gradle
@@ -152,12 +152,13 @@
           if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
             echo "" >> android/app/build.gradle
             echo "apply plugin: \"com.google.gms.google-services\"" >> android/app/build.gradle
-          фи
-      - имя : Настройка AndroidManifest.xml.
-        выполнить : |
+          fi
+      - name: Configure AndroidManifest.xml
+        run: |
           pip install pillow --quiet --break-system-packages || pip install pillow --quiet
           python3 -c '
-          импорт json, os
+          import json, os, glob
+          from PIL import Image, ImageDraw, ImageOps
           gs = json.load(open("google-services.json", encoding="utf-8"))
           pkg = next(iter(gs["client"]))["client_info"]["android_client_info"]["package_name"]
           p = "android/app/src/main/AndroidManifest.xml"
@@ -171,31 +172,30 @@
               "FOREGROUND_SERVICE_MICROPHONE",
               "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "USE_BIOMETRIC"
           ]
-
           tag = "<uses-permission android:name=\"android.permission.{}\" />"
           perms = "\n ".join([tag.format(n) for n in names])
           old_p = tag.format("INTERNET")
-          если old_p находится в s:
+          if old_p in s:
               s = s.replace(old_p, perms, 1)
-          еще:
+          else:
               s = s.replace("<application", perms + "\n <application", 1)
-          если "usesCleartextTraffic" не находится в s:
+          if "usesCleartextTraffic" not in s:
               ct = "<application android:usesCleartextTraffic=\"true\" android:hardwareAccelerated=\"true\" android:largeHeap=\"true\""
               s = s.replace("<application", ct, 1)
-          если "windowSoftInputMode" в s:
+          if "windowSoftInputMode" in s:
               s = s.replace("android:windowSoftInputMode=\"adjustPan\"", "android:showWhenLocked=\"true\" android:turnScreenOn=\"true\" android:windowSoftInputMode=\"adjustResize\"")
-          еще:
+          else:
               s = s.replace("<activity", "<activity android:showWhenLocked=\"true\" android:turnScreenOn=\"true\" android:windowSoftInputMode=\"adjustResize\"", 1)
           svc = "\n".join([
-              " <метаданные",
+              " <meta-data",
               " android:name=\"com.google.firebase.messaging.default_notification_channel_id\"",
               " android:value=\"msb_alerts_high_v5\" />",
-              " <поставщик",
+              " <provider",
               " android:name=\"androidx.core.content.FileProvider\"",
               " android:authorities=\"" + pkg + ".msbprovider\"",
-              "android:exported=\"false\"",
+              " android:exported=\"false\"",
               " android:grantUriPermissions=\"true\">",
-              " <метаданные",
+              " <meta-data",
               " android:name=\"android.support.FILE_PROVIDER_PATHS\"",
               " android:resource=\"@xml/msb_file_paths\" />",
               " </provider>",
@@ -216,12 +216,12 @@
               " </application>"
           ])
           queries_xml = "\n".join([
-              " <запросы>",
-              "<намерение>",
+              " <queries>",
+              " <intent>",
               " <action android:name=\"android.intent.action.VIEW\" />",
               " <data android:mimeType=\"application/vnd.android.package-archive\" />",
               " </intent>",
-              "<намерение>",
+              " <intent>",
               " <action android:name=\"android.intent.action.INSTALL_PACKAGE\" />",
               " </intent>",
               " </queries>",
@@ -232,21 +232,19 @@
           os.makedirs("android/app/src/main/res/xml", exist_ok=True)
           fp_xml = "\n".join([
               "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
-              "<пути>",
+              "<paths>",
               " <cache-path name=\"apk_cache\" path=\".\" />",
               " <external-cache-path name=\"ext_cache\" path=\".\" />",
               "</paths>"
           ])
           open("android/app/src/main/res/xml/msb_file_paths.xml", "w", encoding="utf-8").write(fp_xml)
-          from PIL import Image, ImageDraw, ImageOps
-          импорт glob
           jpg_candidates = ["logo.jpg", "logo.jpeg", "logo.JPG", "logo.png"] + glob.glob("*.jpg") + glob.glob("*.jpeg")
           logo_path = next((f for f in jpg_candidates if os.path.exists(f)), None)
           def build_logo_png(size, silhouette_only):
-              если logo_path:
+              if logo_path:
                   img = Image.open(logo_path).convert("RGBA")
                   img = ImageOps.fit(img, (size, size), Image.Resampling.LANCZOS)
-                  если silhouette_only:
+                  if silhouette_only:
                       gray = img.convert("L")
                       bg_val = gray.getpixel((0, 0))
                       out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -256,17 +254,17 @@
                           for x in range(size):
                               if abs(px_g[x, y] - bg_val) > 32:
                                   px_o[x, y] = (255, 255, 255, 255)
-                      возврат
-                  маска = Image.new("L", (размер, размер), 0)
+                      return out
+                  mask = Image.new("L", (size, size), 0)
                   ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
                   out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
                   out.paste(img, (0, 0), mask)
-                  возврат
+                  return out
               out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
               d = ImageDraw.Draw(out)
               col = (255, 255, 255, 255) if silhouette_only else (34, 197, 94, 255)
               d.ellipse((4, 4, size - 5, size - 5), outline=col, width=max(2, size // 12))
-              возврат
+              return out
           os.makedirs("android/app/src/main/res/drawable", exist_ok=True)
           build_logo_png(96, True).save("android/app/src/main/res/drawable/ic_msb_logo.png", "PNG")
           build_logo_png(192, False).save("android/app/src/main/res/drawable/msb_brand_logo.png", "PNG")
@@ -280,14 +278,14 @@
               if os.path.exists(xml_f):
                   os.remove(xml_f)
           os.makedirs("android/app/src/main/res/layout", exist_ok=True)
-          ns_uri = "/".join(["http:", "", "schemas." + "android." + "com", "apk", "res", "android"])
+          ns_uri = "http://android.com"
           notif_xml = "\n".join([
               "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
               "<LinearLayout xmlns:android=\"" + ns_uri + "\"",
               " android:id=\"@+id/msb_notif_root\"",
               " android:layout_width=\"match_parent\"",
               " android:layout_height=\"wrap_content\"",
-              "android:orientation=\"horizontal\"",
+              " android:orientation=\"horizontal\"",
               " android:gravity=\"center_vertical\"",
               " android:paddingStart=\"0dp\"",
               " android:paddingEnd=\"6dp\"",
@@ -311,7 +309,7 @@
               " android:layout_width=\"match_parent\"",
               " android:layout_height=\"wrap_content\"",
               " android:textColor=\"#166534\"",
-              " android:textStyle=\"жирный\"",
+              " android:textStyle=\"bold\"",
               " android:textSize=\"14sp\"",
               " android:maxLines=\"1\" />",
               " <TextView",
@@ -320,7 +318,7 @@
               " android:layout_height=\"wrap_content\"",
               " android:layout_marginTop=\"2dp\"",
               " android:textColor=\"#111827\"",
-              " android:textStyle=\"нормальный\"",
+              " android:textStyle=\"normal\"",
               " android:textSize=\"14sp\"",
               " android:maxLines=\"3\" />",
               " </LinearLayout>",
@@ -328,11 +326,12 @@
           ])
           open("android/app/src/main/res/layout/msb_notif_custom.xml", "w", encoding="utf-8").write(notif_xml)
           '
-      - название : Создание ресивера и фоновой службы
-        выполнить : |
+      - name: Create Receivers and Services
+        run: |
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
           JAVA_DIR=$(dirname "$MAIN_ACT")
           PKG_LINE=$(grep "^package " "$MAIN_ACT")
+
           echo "$PKG_LINE" > "$JAVA_DIR/MsbNotifReplyReceiver.java"
           cat << 'EOF' >> "$JAVA_DIR/MsbNotifReplyReceiver.java"
           import android.app.NotificationManager;
@@ -370,7 +369,7 @@
                   }
                   if (origin.isEmpty() || myName.isEmpty() || targetSender == null) return;
                   new Thread(() -> {
-                      пытаться {
+                      try {
                           URL url = new URL(origin + "/api/reply-from-notif");
                           HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                           conn.setRequestMethod("POST");
@@ -389,10 +388,11 @@
                           conn.getResponseCode();
                           conn.disconnect();
                       } catch (Exception ignored) {}
-                  }).начинать();
+                  }).start();
               }
           }
           EOF
+
           echo "$PKG_LINE" > "$JAVA_DIR/MsbCallDeclineReceiver.java"
           cat << 'EOF' >> "$JAVA_DIR/MsbCallDeclineReceiver.java"
           import android.content.BroadcastReceiver;
@@ -411,7 +411,7 @@
                   SharedPreferences sp = ctx.getSharedPreferences("msb_prefs", Context.MODE_PRIVATE);
                   String originVal = sp.getString("origin", "");
                   if (originVal.isEmpty() || originVal.contains("130.49.211.32")) {
-                      originVal = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLnRlY2g=", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+                      originVal = "https://amvera.tech";
                   }
                   final String origin = originVal;
                   String callsign = sp.getString("callsign", "");
@@ -419,7 +419,7 @@
                   final String myName = callsign;
                   if (callerName == null || callerName.isEmpty()) return;
                   new Thread(() -> {
-                      пытаться {
+                      try {
                           URL url = new URL(origin + "/api/call/end");
                           HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                           conn.setRequestMethod("POST");
@@ -438,10 +438,11 @@
                           conn.getResponseCode();
                           conn.disconnect();
                       } catch (Exception ignored) {}
-                  }).начинать();
+                  }).start();
               }
           }
           EOF
+
           echo "$PKG_LINE" > "$JAVA_DIR/MsbKeepAliveService.java"
           cat << 'EOF' >> "$JAVA_DIR/MsbKeepAliveService.java"
           import android.app.Notification;
@@ -456,7 +457,7 @@
           import android.graphics.Color;
           import android.graphics.Paint;
           import android.graphics.Path;
-          импортировать android.media.AudioAttributes;
+          import android.media.AudioAttributes;
           import android.media.RingtoneManager;
           import android.net.Uri;
           import android.os.Build;
@@ -485,12 +486,12 @@
                   if ("sunset".equals(t)) return Color.parseColor("#f59e0b");
                   return Color.parseColor("#22c55e");
               }
-               public static Bitmap prepareLargeCleanAvatar(Bitmap src) {
+              public static Bitmap prepareLargeCleanAvatar(Bitmap src) {
                   if (src == null) return null;
                   int targetSize = 96;
                   int minSide = Math.min(src.getWidth(), src.getHeight());
                   int x = (src.getWidth() - minSide) / 2;
-                  int y = (src.getHeight() - minSide)/2;
+                  int y = (src.getHeight() - minSide) / 2;
                   Bitmap square = Bitmap.createBitmap(src, x, y, minSide, minSide);
                   Bitmap scaled = Bitmap.createScaledBitmap(square, targetSize, targetSize, true);
                   Bitmap out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888);
@@ -500,7 +501,7 @@
                   clip.addCircle(targetSize / 2f, targetSize / 2f, targetSize / 2f, Path.Direction.CW);
                   canvas.clipPath(clip);
                   canvas.drawBitmap(scaled, 0, 0, paint);
-                  вернуться наружу;
+                  return out;
               }
               public static Notification buildThemedAlertNotification(
                   Context ctx, String channelId, String title, String body,
@@ -534,7 +535,7 @@
                       rv.setTextColor(bodyId, Color.parseColor("#111827"));
                       if (bigCleanAvatar != null) {
                           rv.setImageViewBitmap(avId, bigCleanAvatar);
-                      } еще {
+                      } else {
                           int logoId = ctx.getResources().getIdentifier("msb_brand_logo", "drawable", pkg);
                           if (logoId == 0) logoId = ctx.getResources().getIdentifier("ic_launcher", "mipmap", pkg);
                           if (logoId != 0) rv.setImageViewResource(avId, logoId);
@@ -542,10 +543,10 @@
                       if (replyTarget != null && !replyTarget.isEmpty()) {
                           RemoteInput remoteInput = new RemoteInput.Builder(MsbNotifReplyReceiver.KEY_TEXT_REPLY)
                               .setLabel("Написать ответ...")
-                              .строить();
+                              .build();
                           Intent replyIntent = new Intent(ctx, MsbNotifReplyReceiver.class);
                           replyIntent.putExtra("reply_to", replyTarget);
-                          ответитьIntent.putExtra("notif_tag", notifTag);
+                          replyIntent.putExtra("notif_tag", notifTag);
                           replyIntent.putExtra("notif_id", notifId);
                           int rFlags = PendingIntent.FLAG_UPDATE_CURRENT;
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -553,7 +554,7 @@
                           }
                           PendingIntent replyPi = PendingIntent.getBroadcast(ctx, notifId, replyIntent, rFlags);
                           NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
-                              android.R.drawable.ic_menu_send, "Ответить", ответитьПи
+                              android.R.drawable.ic_menu_send, "Ответить", replyPi
                           ).addRemoteInput(remoteInput).build();
                           b.addAction(replyAction);
                       }
@@ -571,7 +572,7 @@
                       Uri snd = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
                       AudioAttributes attrs = new AudioAttributes.Builder()
                           .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                          .строить();
+                          .build();
                       NotificationChannel alCh = new NotificationChannel(
                           ALERT_CH, "Сообщения и звук МСБ-55115",
                           NotificationManager.IMPORTANCE_HIGH
@@ -595,7 +596,7 @@
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
           import android.graphics.Color;
-          импортировать android.media.AudioAttributes;
+          import android.media.AudioAttributes;
           import android.media.Ringtone;
           import android.media.RingtoneManager;
           import android.net.Uri;
@@ -612,7 +613,7 @@
               public static final int CALL_NOTIF_ID = 55119;
               public static final String CALL_CH = "msb_calls_ring_v4";
               public static synchronized void stopCallRingtone(Context ctx) {
-                  пытаться {
+                  try {
                       if (activeCallRingtone != null) {
                           if (activeCallRingtone.isPlaying()) {
                               activeCallRingtone.stop();
@@ -620,16 +621,16 @@
                           activeCallRingtone = null;
                       }
                   } catch (Exception ignored) {}
-                  пытаться {
+                  try {
                       if (ctx != null) {
                           NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                          Если nm != null, то nm.cancel(CALL_NOTIF_ID);
+                          if (nm != null) nm.cancel(CALL_NOTIF_ID);
                       }
                   } catch (Exception ignored) {}
               }
               private void showIncomingCallInShade(String callerName) {
                   NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                  если (nm == null) вернуть;
+                  if (nm == null) return;
                   Uri ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
                   if (ringUri == null) ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -643,7 +644,7 @@
                       nm.createNotificationChannel(ch);
                   }
                   stopCallRingtone(this);
-                  пытаться {
+                  try {
                       activeCallRingtone = RingtoneManager.getRingtone(getApplicationContext(), ringUri);
                       if (activeCallRingtone != null) {
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) activeCallRingtone.setLooping(true);
@@ -666,10 +667,10 @@
                   PendingIntent declinePi = PendingIntent.getBroadcast(this, 12, declineIntent, flags);
                   int smallIcon = getResources().getIdentifier("ic_msb_logo", "drawable", getPackageName());
                   if (smallIcon == 0) smallIcon = android.R.drawable.sym_call_incoming;
-                  Уведомление notif = new NotificationCompat.Builder(this, CALL_CH)
+                  Notification notif = new NotificationCompat.Builder(this, CALL_CH)
                       .setSmallIcon(smallIcon)
                       .setContentTitle("📞 Входящий вызов МСБ-55115")
-                      .setContentText("Вызывает: " + имя_звонящего)
+                      .setContentText("Вызывает: " + callerName)
                       .setOnlyAlertOnce(true)
                       .setVibrate(new long[]{0, 700, 500, 700, 500})
                       .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -679,9 +680,9 @@
                       .setAutoCancel(false)
                       .setFullScreenIntent(fullScreenPi, true)
                       .setContentIntent(fullScreenPi)
-                      .addAction(android.R.drawable.ic_menu_call, "📞 Ответить", AcceptPi)
+                      .addAction(android.R.drawable.ic_menu_call, "📞 Ответить", acceptPi)
                       .addAction(android.R.drawable.ic_menu_close_clear_cancel, "✖ Отклонить", declinePi)
-                      .строить();
+                      .build();
                   notif.flags |= Notification.FLAG_INSISTENT;
                   nm.notify(CALL_NOTIF_ID, notif);
               }
@@ -694,11 +695,11 @@
                       if (caller == null || caller.isEmpty()) caller = data.get("sender");
                       if (caller == null || caller.isEmpty()) caller = "Абонент МСБ";
                       showIncomingCallInShade(caller);
-                      возвращаться;
+                      return;
                   }
                   if ("call_cancel".equals(msgType)) {
                       stopCallRingtone(this);
-                      возвращаться;
+                      return;
                   }
                   String title = data.get("title");
                   String body = data.get("body");
@@ -719,7 +720,7 @@
                   Bitmap avatarBmp = null;
                   String imgUrl = data.get("image");
                   if (imgUrl != null && imgUrl.startsWith("http")) {
-                      пытаться {
+                      try {
                           HttpURLConnection conn = (HttpURLConnection) new URL(imgUrl).openConnection();
                           conn.setConnectTimeout(3000);
                           conn.setReadTimeout(3000);
@@ -730,7 +731,7 @@
                       } catch (Exception ignored) {}
                   }
                   NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                  если (nm == null) вернуть;
+                  if (nm == null) return;
                   MsbKeepAliveService.ensureHighPriorityChannel(nm);
                   Intent openIntent = new Intent(this, MainActivity.class);
                   openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -739,7 +740,7 @@
                   PendingIntent pi = PendingIntent.getActivity(this, 2, openIntent, piFlags);
                   String notifTag = data.get("tag");
                   if (notifTag == null || notifTag.isEmpty()) notifTag = "msb_alert_" + (title + "_" + body).hashCode();
-                  int notifId = notifTag.hashCode() & 0x7ffffff;
+                  int notifId = notifTag.hashCode() & 0x7fffffff;
                   nm.notify(notifTag, notifId, MsbKeepAliveService.buildThemedAlertNotification(
                       this, MsbKeepAliveService.ALERT_CH, title, body,
                       bgCol, accCol, avatarBmp, pi, false, data.get("sender"), notifTag, notifId
@@ -747,6 +748,7 @@
               }
           }
           EOF
+
           echo "$PKG_LINE" > "$JAVA_DIR/MsbScreenShareService.java"
           cat << 'EOF' >> "$JAVA_DIR/MsbScreenShareService.java"
           import android.app.*;
@@ -766,7 +768,6 @@
           import kotlin.coroutines.Continuation;
           import kotlin.coroutines.CoroutineContext;
           import kotlin.coroutines.EmptyCoroutineContext;
-
           public class MsbScreenShareService extends Service {
               public interface FrameListener {
                   default void onScreenFrameBase64(String b64) {}
@@ -826,7 +827,10 @@
                   serverOrigin = intent.getStringExtra("origin");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("stream_origin", "");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("origin", "");
-                  if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = "https://amvera.tech";
+                  if (serverOrigin == null || serverOrigin.isEmpty()) {
+                      serverOrigin = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLnRlY2g=", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+                  }
+
                   try {
                       PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                       if (pm != null) {
@@ -840,7 +844,6 @@
                   startLiveKitSfuStream(resData);
                   return START_NOT_STICKY;
               }
-
               private void startLiveKitSfuStream(final Intent permData) {
                   if (serverOrigin.isEmpty() || roomId.isEmpty()) return;
                   if (httpClient == null) {
@@ -991,11 +994,8 @@
           }
           EOF
 
-      - имя : Настройка MainActivity
-
-
-
-        выполнить : |
+      - name: Configure MainActivity
+        run: |
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
           PKG_LINE=$(grep "^package " "$MAIN_ACT")
           echo "$PKG_LINE" > "$MAIN_ACT"
@@ -1018,6 +1018,7 @@
           import android.view.View;
           import android.view.WindowManager;
           import android.view.inputmethod.InputMethodManager;
+
           import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
@@ -1036,30 +1037,35 @@
           import java.net.URL;
           import java.util.ArrayList;
           import java.util.List;
+
           public class MainActivity extends BridgeActivity {
               private android.webkit.PermissionRequest pendingWebRtcPerm = null;
               private volatile boolean isScreenSharingNow = false;
               private volatile boolean isJsFrameInFlight = false;
+
               @Override
               public void onBackPressed() {
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       getBridge().getWebView().evaluateJavascript(
                           "(function(){ return window.handleMsbHardwareBack ? window.handleMsbHardwareBack() : false; })()",
-                          результат -> {}
+                          res -> {}
                       );
-                      возвращаться;
+                      return;
                   }
               }
+
               @Override
               public void onPause() {
                   super.onPause();
                   keepWebViewAliveForStream();
               }
+
               @Override
               public void onStop() {
                   super.onStop();
                   keepWebViewAliveForStream();
               }
+
               private void keepWebViewAliveForStream() {
                   if (isScreenSharingNow && getBridge() != null && getBridge().getWebView() != null) {
                       WebView wv = getBridge().getWebView();
@@ -1067,24 +1073,26 @@
                       wv.resumeTimers();
                   }
               }
+
               @Override
               public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
                   super.onRequestPermissionsResult(requestCode, permissions, grantResults);
                   if (requestCode == 102 && pendingWebRtcPerm != null) {
                       if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                           pendingWebRtcPerm.grant(pendingWebRtcPerm.getResources());
-                      } еще {
+                      } else {
                           pendingWebRtcPerm.deny();
                       }
                       pendingWebRtcPerm = null;
                   }
               }
+
               @Override
               protected void onActivityResult(int requestCode, int resultCode, Intent data) {
                   super.onActivityResult(requestCode, resultCode, data);
                   if (requestCode == 55118) {
                       boolean ok = (resultCode == android.app.Activity.RESULT_OK && data != null);
-                      если (ok) {
+                      if (ok) {
                           isScreenSharingNow = true;
                           isJsFrameInFlight = false;
                           MsbScreenShareService.frameListener = new MsbScreenShareService.FrameListener() {
@@ -1093,13 +1101,13 @@
                                   if (isJsFrameInFlight || !isScreenSharingNow) return;
                                   isJsFrameInFlight = true;
                                   runOnUiThread(() -> {
-                                      пытаться {
+                                      try {
                                           if (getBridge() != null && getBridge().getWebView() != null) {
                                               getBridge().getWebView().evaluateJavascript(
                                                   "if(window.onNativeScreenFrame)window.onNativeScreenFrame('" + b64 + "');",
-                                                  val -> {isJsFrameInFlight = false; }
+                                                  val -> { isJsFrameInFlight = false; }
                                               );
-                                          } еще {
+                                          } else {
                                               isJsFrameInFlight = false;
                                           }
                                       } catch (Exception e) {
@@ -1107,6 +1115,7 @@
                                       }
                                   });
                               }
+
                               @Override
                               public void onProjectionStopped() {
                                   isScreenSharingNow = false;
@@ -1125,13 +1134,14 @@
                           svc.putExtra("origin", targetOrig);
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                               startForegroundService(svc);
-                          } еще {
+                          } else {
                               startService(svc);
                           }
                       }
                       evalJs("if(window.onNativeScreenShareReady)window.onNativeScreenShareReady(" + ok + ");");
                   }
               }
+
               @Override
               public void onStart() {
                   super.onStart();
@@ -1140,6 +1150,7 @@
                       origWv.setOnCreateContextMenuListener((menu, v, menuInfo) -> {});
                   }
               }
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -1160,11 +1171,11 @@
                       }
                       wv.setWebViewClient(new com.getcapacitor.BridgeWebViewClient(getBridge()) {
                           @Override
-                          public boolean onRenderProcessGone (представление WebView, android.webkit.RenderProcessGoneDetail подробно) {
+                          public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                               isScreenSharingNow = false;
                               isJsFrameInFlight = false;
                               runOnUiThread(() -> recreate());
-                              вернуть true;
+                              return true;
                           }
                       });
                       WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -1192,17 +1203,18 @@
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                           ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
                       }
+
                       wv.setWebChromeClient(new com.getcapacitor.BridgeWebChromeClient(getBridge()) {
                           @Override
                           public void onPermissionRequest(final android.webkit.PermissionRequest request) {
                               runOnUiThread(() -> {
-                                  пытаться {
+                                  try {
                                       boolean hasMic = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
                                       boolean hasCam = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
                                       if (!hasMic || !hasCam) {
                                           pendingWebRtcPerm = request;
                                           ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 102);
-                                      } еще {
+                                      } else {
                                           request.grant(request.getResources());
                                       }
                                   } catch (Exception e) {
@@ -1219,12 +1231,14 @@
                       wv.postDelayed(() -> handleCallIntent(getIntent()), 900);
                   }
               }
+
               @Override
               protected void onNewIntent(Intent intent) {
                   super.onNewIntent(intent);
                   setIntent(intent);
                   handleCallIntent(intent);
               }
+
               private void handleCallIntent(Intent intent) {
                   if (intent == null) return;
                   final String caller = intent.getStringExtra("incoming_call_from");
@@ -1234,18 +1248,20 @@
                       intent.removeExtra("incoming_call_from");
                       String safeCaller = caller.replace("'", "\\'");
                       String safeAct = (action != null ? action : "open");
-                      evalJs("if(window.onNativeCallIntent)window.onNativeCallIntent('" + SafeCaller + "','" + SafeAct + "');");
+                      evalJs("if(window.onNativeCallIntent)window.onNativeCallIntent('" + safeCaller + "','" + safeAct + "');");
                   }
               }
-              private void applyNativeBarTheme() {
-              }
+
+              private void applyNativeBarTheme() {}
+
               private void hideNativeKeyboard() {
                   View v = getCurrentFocus();
-                  если (v != null) {
+                  if (v != null) {
                       InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
                       if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
                   }
               }
+
               private void evalJs(final String script) {
                   runOnUiThread(() -> {
                       if (getBridge() != null && getBridge().getWebView() != null) {
@@ -1253,9 +1269,10 @@
                       }
                   });
               }
+
               private void enqueueSystemDownload(final String fileUrl, final String fileName) {
                   runOnUiThread(() -> {
-                      пытаться {
+                      try {
                           String cleanName = (fileName != null && !fileName.trim().isEmpty())
                               ? fileName.replaceAll("[\\\\/:*?\"<>|]", "_")
                               : "file_" + System.currentTimeMillis();
@@ -1266,41 +1283,44 @@
                           req.allowScanningByMediaScanner();
                           req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName);
                           DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-                          если (dm != null) {
+                          if (dm != null) {
                               dm.enqueue(req);
                               Toast.makeText(MainActivity.this, "📥 Загрузка началась: " + cleanName, Toast.LENGTH_LONG).show();
                           }
                       } catch (Exception e) {
-                          пытаться {
+                          try {
                               Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(fileUrl));
                               startActivity(browserIntent);
                           } catch (Exception ignored) {}
                       }
                   });
               }
+
               public class MsbNativeBridge {
                   private String streamRoomId = "";
                   private String streamUser = "";
                   private String streamOrigin = "";
+
                   @JavascriptInterface
                   public void setStreamRoomContext(String roomId, String user, String origin) {
-                      streamRoomId = идентификатор комнаты!= ноль? идентификатор комнаты: "";
+                      streamRoomId = roomId != null ? roomId : "";
                       streamUser = user != null ? user : "";
                       streamOrigin = origin != null ? origin : "";
                       getSharedPreferences("msb_prefs", MODE_PRIVATE).edit()
                           .putString("stream_room_id", streamRoomId)
                           .putString("stream_user", streamUser)
                           .putString("stream_origin", streamOrigin)
-                          .применять();
+                          .apply();
                   }
+
                   @JavascriptInterface
                   public void startScreenShare() {
                       runOnUiThread(() -> {
-                          пытаться {
+                          try {
                               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                                   android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
                                   if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                                      пытаться {
+                                      try {
                                           Intent batIntent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                                           batIntent.setData(Uri.parse("package:" + getPackageName()));
                                           startActivity(batIntent);
@@ -1317,79 +1337,86 @@
                           }
                       });
                   }
+
                   @JavascriptInterface
                   public void setStreamMicMuted(final boolean muted) {
                       MsbScreenShareService.setMicMuted(muted);
                   }
+
                   @JavascriptInterface
                   public void stopScreenShare() {
                       isScreenSharingNow = false;
                       isJsFrameInFlight = false;
                       runOnUiThread(() -> {
-                          пытаться {
+                          try {
                               MsbScreenShareService.frameListener = null;
                               stopService(new Intent(MainActivity.this, MsbScreenShareService.class));
                           } catch (Exception ignored) {}
                       });
                   }
+
                   @JavascriptInterface
                   public String startNativeStreamRecord() {
                       return MsbScreenShareService.startPhoneRecording();
                   }
+
                   @JavascriptInterface
                   public String stopNativeStreamRecord() {
                       return MsbScreenShareService.stopPhoneRecording();
                   }
+
                   @JavascriptInterface
                   public void downloadFile(final String url, final String fileName) {
                       enqueueSystemDownload(url, fileName);
                   }
+
                   @JavascriptInterface
                   public boolean ensureMicPermission() {
                       if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                          вернуть true;
+                          return true;
                       }
                       runOnUiThread(() -> ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.RECORD_AUDIO}, 101));
-                      вернуть false;
+                      return false;
                   }
                   private Runnable audioKeepTask = null;
+
                   private void applySpeakerRoute(android.media.AudioManager am, boolean on) {
                       if (am == null) return;
                       am.requestAudioFocus(null, android.media.AudioManager.STREAM_VOICE_CALL, android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
                       am.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
-                      если (вкл) {
+                      if (on) {
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                               for (android.media.AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
                                   if (dev.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
                                       am.setCommunicationDevice(dev);
-                                      перерыв;
+                                      break;
                                   }
                               }
                           }
                           am.setSpeakerphoneOn(true);
-                          пытаться {
+                          try {
                               int maxVol = am.getStreamMaxVolume(android.media.AudioManager.STREAM_VOICE_CALL);
                               int curVol = am.getStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL);
                               if (curVol < maxVol) am.setStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL, maxVol, 0);
                           } catch (Exception ignored) {}
-                      } еще {
+                      } else {
                           am.setSpeakerphoneOn(false);
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                               for (android.media.AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
                                   if (dev.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
                                       am.setCommunicationDevice(dev);
-                                      перерыв;
+                                      break;
                                   }
                               }
                           }
                       }
-                                         
-                                         setVolumeControlStream(android.media.AudioManager.STREAM_VOICE_CALL);
+                      setVolumeControlStream(android.media.AudioManager.STREAM_VOICE_CALL);
                   }
+
                   @JavascriptInterface
                   public void setSpeakerphone(final boolean on) {
                       runOnUiThread(() -> {
-                          пытаться {
+                          try {
                               getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                               final android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
                               if (am == null) return;
@@ -1398,10 +1425,9 @@
                                   audioKeepTask = null;
                               }
                               applySpeakerRoute(am, on);
-                              // Однократная дополнительная проверка через 400 мс, только если режим реально сбился
-                              если (!on) {
+                              if (!on) {
                                   audioKeepTask = () -> {
-                                      пытаться {
+                                      try {
                                           if (am.isSpeakerphoneOn() || am.getMode() != android.media.AudioManager.MODE_IN_COMMUNICATION) {
                                               applySpeakerRoute(am, false);
                                           }
@@ -1412,10 +1438,11 @@
                           } catch (Exception ignored) {}
                       });
                   }
+
                   @JavascriptInterface
                   public void resetAudioMode() {
                       runOnUiThread(() -> {
-                          пытаться {
+                          try {
                               getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                               if (audioKeepTask != null) {
                                   getWindow().getDecorView().removeCallbacks(audioKeepTask);
@@ -1434,10 +1461,12 @@
                           } catch (Exception ignored) {}
                       });
                   }
+
                   @JavascriptInterface
                   public void stopNativeRingtone() {
                       MsbFcmService.stopCallRingtone(MainActivity.this);
                   }
+
                   @JavascriptInterface
                   public void minimizeApp() {
                       runOnUiThread(() -> {
@@ -1448,48 +1477,54 @@
                   public void setChatBarVisible(final boolean v) {
                       if (!v) runOnUiThread(() -> hideNativeKeyboard());
                   }
+
                   @JavascriptInterface
                   public void setChatBarText(final String t, final boolean f) {}
+
                   @JavascriptInterface
                   public void appendChatEmoji(final String em) {}
+
                   @JavascriptInterface
                   public void setIdentity(String u, String c, String o) {
-                      пытаться {
+                      try {
                           getSharedPreferences("msb_prefs", MODE_PRIVATE).edit()
                               .putString("user", u != null ? u : "")
-                              .putString("позывной", c != null ? c : "")
+                              .putString("callsign", c != null ? c : "")
                               .putString("origin", o != null ? o : "")
-                              .применять();
+                              .apply();
                       } catch (Exception ignored) {}
                   }
+
                   @JavascriptInterface
                   public void setTheme(String t, String hex) {
-                      пытаться {
+                      try {
                           getSharedPreferences("msb_prefs", MODE_PRIVATE).edit()
                               .putString("theme_id", t != null ? t : "military")
-                              .применять();
+                              .apply();
                           runOnUiThread(() -> applyNativeBarTheme());
                       } catch (Exception ignored) {}
                   }
+
                   @JavascriptInterface
                   public void setSound(String s) {
-                      пытаться {
+                      try {
                           getSharedPreferences("msb_prefs", MODE_PRIVATE).edit()
                               .putString("sound_id", s != null ? s : "alarm1")
-                              .применять();
+                              .apply();
                       } catch (Exception ignored) {}
                   }
+
                   @JavascriptInterface
                   public void notify(final String title, final String body, final String idStr, final String colorHex) {
                       new Thread(() -> {
-                          пытаться {
+                          try {
                               NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                              если (nm == null) вернуть;
+                              if (nm == null) return;
                               MsbKeepAliveService.ensureHighPriorityChannel(nm);
                               int bgCol = MsbKeepAliveService.resolveThemeBgColor(MainActivity.this);
                               int accCol = MsbKeepAliveService.resolveThemeAccentColor(MainActivity.this);
                               android.graphics.Bitmap avatarBmp = null;
-                              пытаться {
+                              try {
                                   String origin = getSharedPreferences("msb_prefs", MODE_PRIVATE).getString("origin", "");
                                   if (!origin.isEmpty() && title != null) {
                                       String raw = title.contains("•") ? title.substring(title.lastIndexOf('•') + 1) : title;
@@ -1518,61 +1553,65 @@
                               int notifId = tag.hashCode() & 0x7fffffff;
                               String replyTarget = (title != null && title.contains("•"))
                                   ? title.substring(title.lastIndexOf('•') + 1).trim()
-                                  : заголовок;
+                                  : title;
                               nm.notify(tag, notifId, MsbKeepAliveService.buildThemedAlertNotification(
                                   MainActivity.this, MsbKeepAliveService.ALERT_CH,
                                   title != null ? title : "МСБ-55115",
                                   body != null ? body : "",
-                                  bgCol, accCol, avatarBmp, пи, ложь,
+                                  bgCol, accCol, avatarBmp, pi, false,
                                   replyTarget, tag, notifId
                               ));
                           } catch (Exception ignored) {}
-                      }).начинать();
+                      }).start();
                   }
                   @JavascriptInterface
                   public void shareText(final String title, final String text) {
                       runOnUiThread(() -> {
-                          пытаться {
+                          try {
                               Intent sendIntent = new Intent(Intent.ACTION_SEND);
                               sendIntent.setType("text/plain");
                               sendIntent.putExtra(Intent.EXTRA_SUBJECT, title != null ? title : "МСБ-55115");
                               sendIntent.putExtra(Intent.EXTRA_TEXT, text != null ? text : "");
-                              Выбор намерения = Intent.createChooser(sendIntent, "Поделиться приложением МСБ-55115");
+                              Intent chooser = Intent.createChooser(sendIntent, "Поделиться приложением МСБ-55115");
                               chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                               startActivity(chooser);
                           } catch (Exception ignored) {}
                       });
                   }
+
                   @JavascriptInterface
                   public boolean canUseBiometric() {
-                      пытаться {
+                      try {
                           androidx.biometric.BiometricManager bm = androidx.biometric.BiometricManager.from(MainActivity.this);
                           int res = bm.canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK);
                           return res == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS;
                       } catch (Exception e) {
-                          вернуть false;
+                          return false;
                       }
                   }
+
                   @JavascriptInterface
                   public void authenticateBiometric(final String promptTitle, final String promptSubtitle) {
                       runOnUiThread(() -> {
-                          пытаться {
+                          try {
                               java.util.concurrent.Executor executor = ContextCompat.getMainExecutor(MainActivity.this);
                               androidx.biometric.BiometricPrompt biometricPrompt = new androidx.biometric.BiometricPrompt(
                                   MainActivity.this,
-                                  исполнитель,
+                                  executor,
                                   new androidx.biometric.BiometricPrompt.AuthenticationCallback() {
                                       @Override
                                       public void onAuthenticationSucceeded(androidx.biometric.BiometricPrompt.AuthenticationResult result) {
                                           super.onAuthenticationSucceeded(result);
                                           evalJs("if(window.onNativeBiometricResult)window.onNativeBiometricResult(true, '');");
                                       }
+
                                       @Override
                                       public void onAuthenticationError(int errorCode, CharSequence errString) {
                                           super.onAuthenticationError(errorCode, errString);
                                           String safeErr = errString != null ? errString.toString().replace("'", "") : "";
-                                          evalJs("if(window.onNativeBiometricResult)window.onNativeBiometricResult(false, '" +safeErr + "');");
+                                          evalJs("if(window.onNativeBiometricResult)window.onNativeBiometricResult(false, '" + safeErr + "');");
                                       }
+
                                       @Override
                                       public void onAuthenticationFailed() {
                                           super.onAuthenticationFailed();
@@ -1581,11 +1620,11 @@
                               );
                               androidx.biometric.BiometricPrompt.PromptInfo promptInfo =
                                   new androidx.biometric.BiometricPrompt.PromptInfo.Builder()
-                                      .setTitle(promptTitle != null && !promptTitle.isEmpty() ? PromptTitle : "Вход в МСБ-55115")
-                                      .setSubtitle(promptSubtitle != null && !promptSubtitle.isEmpty() ? PromptSubtitle : "Приложите палец к сканеру отпечатков")
+                                      .setTitle(promptTitle != null && !promptTitle.isEmpty() ? promptTitle : "Вход в МСБ-55115")
+                                      .setSubtitle(promptSubtitle != null && !promptSubtitle.isEmpty() ? promptSubtitle : "Приложите палец к сканеру отпечатков")
                                       .setNegativeButtonText("Ввести ПИН-код")
                                       .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK)
-                                      .строить();
+                                      .build();
                               biometricPrompt.authenticate(promptInfo);
                           } catch (Exception e) {
                               evalJs("if(window.onNativeBiometricResult)window.onNativeBiometricResult(false, 'ошибка');");
@@ -1596,16 +1635,16 @@
                   public void installApkUpdate(final String apkUrl) {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
                           runOnUiThread(() -> Toast.makeText(MainActivity.this, "Разрешите установку из этого источника и нажмите кнопку еще раз", Toast.LENGTH_LONG).show());
-                          пытаться {
+                          try {
                               Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
                               perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                               startActivity(perm);
                           } catch (Exception ignored) {}
-                          возвращаться;
+                          return;
                       }
                       new Thread(() -> {
-                          пытаться {
-                              Файл baseDir = getExternalCacheDir()!= null? getExternalCacheDir(): getCacheDir();
+                          try {
+                              File baseDir = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
                               File outFile = new File(baseDir, "update_msb.apk");
                               if (outFile.exists()) outFile.delete();
                               HttpURLConnection conn = (HttpURLConnection) new URL(apkUrl).openConnection();
@@ -1615,7 +1654,7 @@
                               conn.connect();
                               if (conn.getResponseCode() != 200) {
                                   evalJs("if(window.onNativeApkProgress)window.onNativeApkProgress('❌ Ошибка сервера: " + conn.getResponseCode() + "', true);");
-                                  возвращаться;
+                                  return;
                               }
                               int totalLen = conn.getContentLength();
                               InputStream is = conn.getInputStream();
@@ -1626,7 +1665,7 @@
                               int lastPct = -1;
                               while ((len = is.read(buf)) != -1) {
                                   fos.write(buf, 0, len);
-                                  загружено += длина;
+                                  downloaded += len;
                                   if (totalLen > 0) {
                                       int pct = (int) ((downloaded * 100L) / totalLen);
                                       if (pct != lastPct && pct % 5 == 0) {
@@ -1645,19 +1684,19 @@
                               if (outFile.length() < 1000000 || b1 != 0x50 || b2 != 0x4B) {
                                   outFile.delete();
                                   evalJs("if(window.onNativeApkProgress)window.onNativeApkProgress('❌ На сервере нет целого APK-файла', true);");
-                                  возвращаться;
+                                  return;
                               }
                               evalJs("if(window.onNativeApkProgress)window.onNativeApkProgress('⚙️ Запуск установки...', true);");
                               final Uri apkUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".msbprovider", outFile);
                               runOnUiThread(() -> {
-                                  пытаться {
+                                  try {
                                       Intent i = new Intent(Intent.ACTION_INSTALL_PACKAGE);
                                       i.setData(apkUri);
                                       i.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
                                       i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                                       startActivity(i);
                                   } catch (Exception e1) {
-                                      пытаться {
+                                      try {
                                           Intent i2 = new Intent(Intent.ACTION_VIEW);
                                           i2.setDataAndType(apkUri, "application/vnd.android.package-archive");
                                           i2.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1670,9 +1709,10 @@
                           } catch (Exception e) {
                               evalJs("if(window.onNativeApkProgress)window.onNativeApkProgress('❌ Ошибка загрузки', true);");
                           }
-                      }).начинать();
+                      }).start();
                   }
               }
+
               private void requestRequiredPermissions() {
                   List<String> need = new ArrayList<>();
                   int g = PackageManager.PERMISSION_GRANTED;
@@ -1691,30 +1731,31 @@
               }
           }
           EOF
-      - название : Подпись единым ключом и компиляция APK
-        env :
-          KEYSTORE_BASE64 : ${{ secrets.KEYSTORE_BASE64 }}
-        выполнить : |
-          если [ -n "$KEYSTORE_BASE64" ]; тогда
+
+      - name: Sign and compile APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > android/app/msb.keystore
-          еще
+          else
             keytool -genkey -v -keystore android/app/msb.keystore -alias msbkey \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass msb55115 -keypass msb55115 \
               -dname "CN=MSB55115, OU=Unit, O=MSB, L=RU, S=RU, C=RU"
-          фи
+          fi
           npx cap sync android
           VER_CODE=$(date +%s)
           sed -i "s/versionCode [0-9]*/versionCode $VER_CODE/g" android/app/build.gradle
           sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/g" android/app/build.gradle
-          CD Android
+          cd android
           chmod +x gradlew
           ./gradlew assembleRelease -x lintVitalRelease
           RAW_APK=$(find app/build/outputs/apk/release -name "*.apk" ! -name "app-release.apk" ! -name "app-aligned.apk" | head -n 1)
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$ZIPALIGN" -f -p 4 "$RAW_APK" app/build/outputs/apk/release/app-aligned.apk
-          "$APKSIGNER" знак \
+          "$APKSIGNER" sign \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -1725,22 +1766,23 @@
             --out app/build/outputs/apk/release/app-release.apk \
             app/build/outputs/apk/release/app-aligned.apk
           "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
-      - имя : Отправка нового APK на сервер и удаление старого
-        env :
-          SERVER_URL : ${{ secrets.SERVER_URL }}
-          UPDATE_SECRET : ${{ secrets.UPDATE_SECRET }}
-        выполнить : |
-          если [ -n "$SERVER_URL" ]; тогда
+
+      - name: Upload APK to server
+        env:
+          SERVER_URL: ${{ secrets.SERVER_URL }}
+          UPDATE_SECRET: ${{ secrets.UPDATE_SECRET }}
+        run: |
+          if [ -n "$SERVER_URL" ]; then
             APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
             VER_CODE=$(date +%s)
             VER_NAME="1.0.${{ github.run_number }}"
             SECRET="${UPDATE_SECRET:-msb55115_ota_key}"
             split -b 2M -d -a 3 "$APK_PATH" /tmp/apk_part_
-            ЧАСТИ=(/tmp/apk_part_*)
-            ИТОГО=${#PARTS[@]}
-            echo "Всего частей для отправки: $TOTAL"
+            PARTS=(/tmp/apk_part_*)
+            TOTAL=${#PARTS[@]}
+            echo "Total chunks: $TOTAL"
             for i in "${!PARTS[@]}"; do
-              echo "Отправка части $((i + 1)) из $TOTAL..."
+              echo "Uploading chunk $((i + 1)) of $TOTAL..."
               curl -f -s -S -X POST "$SERVER_URL/api/app/upload-apk-chunk" \
                 -H "Content-Type: application/octet-stream" \
                 -H "x-update-secret: $SECRET" \
@@ -1749,10 +1791,11 @@
                 -H "x-version-code: $VER_CODE" \
                 -H "x-version-name: $VER_NAME" \
                 --data-binary "@${PARTS[$i]}"
-            сделанный
-          фи
-      - имя : Выгрузка готового APK в Artifacts
-        использует : actions/upload-artifact@v4
-        с :
-          имя : MSB55115-FCM-APK
-          путь : android/app/build/outputs/apk/release/app-release.apk
+            done
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSB55115-FCM-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
