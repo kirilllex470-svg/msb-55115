@@ -125,7 +125,7 @@ jobs:
               s = s[:idx] + patch + "\n}\n"
               open(p, "w", encoding="utf-8").write(s)
 
-          mirror = "google()\n maven { url \"https://jitpack.io\" }\n "
+          mirror = "google()\n maven { url \"https://googleapis.com\" }\n maven { url \"https://jitpack.io\" }\n "
           for fname in ["android/build.gradle", "android/settings.gradle"]:
               if os.path.exists(fname):
                   txt = open(fname, encoding="utf-8").read()
