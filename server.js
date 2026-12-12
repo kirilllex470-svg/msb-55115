@@ -2270,7 +2270,10 @@ const server = http.createServer(function(req, res) {
             video: {
                 room: roomId,
                 roomJoin: true,
-                canPublish: canPublish,
+                canPublish: true,
+                canPublishSources: canPublish
+                    ? ['camera', 'microphone', 'screen_share', 'screen_share_audio']
+                    : ['microphone'],
                 canSubscribe: true,
                 canPublishData: true
             }

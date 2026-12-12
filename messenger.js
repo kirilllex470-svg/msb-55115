@@ -8039,14 +8039,12 @@ async function connectToLiveKitSfu(roomId, me) {
       }
       if (stBar) stBar.textContent = '🟢 Эфир SFU (Selectel): ' + (participant.name || participant.identity);
     } else if (track.kind === 'audio') {
-      var audEl = document.getElementById('msb-sroom-remote-audio');
-      if (!audEl) {
-        audEl = document.createElement('audio');
-        audEl.id = 'msb-sroom-remote-audio';
-        audEl.autoplay = true;
-        document.body.appendChild(audEl);
-      }
-      track.attach(audEl);
+      var audEl = track.attach();
+      audEl.className = 'msb-sroom-lk-audio';
+      audEl.autoplay = true;
+      audEl.setAttribute('playsinline', '');
+      document.body.appendChild(audEl);
+      audEl.play().catch(function () {});
     }
   });
 
