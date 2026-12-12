@@ -7991,7 +7991,7 @@ function ensureLiveKitScriptLoaded() {
       '/livekit-client.min.js',
       (window.API_ORIGIN || location.origin) + '/livekit-client.min.js',
       'https://' + 'cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js',
-      'https://' + 'https://unpkg.com'
+      'https://' + ['unpkg.com', 'livekit-client@2', 'dist', 'livekit-client.umd.min.js'].join('/')
     ];
 
     function tryNext(idx) {
@@ -8033,19 +8033,19 @@ async function connectToLiveKitSfu(roomId, me) {
   }
 
   var lkRoom = new LK.Room({
-    adaptiveStream: false,
+    adaptiveStream: true,
     dynacast: true,
-    videoCaptureDefaults: { resolution: LK.VideoPresets.h1080.resolution }
+    videoCaptureDefaults: { resolution: LK.VideoPresets.h1080.resolution },
+    publishDefaults: {
+      simulcast: true,
+      degradationPreference: 'maintain-framerate'
+    }
   });
 
   lkRoom.on(LK.RoomEvent.TrackSubscribed, function (track, pub, participant) {
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (track.kind === 'video') {
       msbStreamHub.activeVideoPub = pub;
-      if (pub && typeof pub.setVideoQuality === 'function' && LK.VideoQuality) {
-        var slow = (typeof isSlowEdgeConnection === 'function') && isSlowEdgeConnection();
-        pub.setVideoQuality(slow ? LK.VideoQuality.LOW : LK.VideoQuality.HIGH);
-      }
       var player = document.getElementById('msb-sroom-player');
 
       if (player) {
@@ -9158,7 +9158,10 @@ window.handleMsbHardwareBack = function() {
         handleUnifiedMessengerBack();
         return true;
     }
-    return true;
+    if (window.MsbNative && typeof window.MsbNative.minimizeApp === 'function') {
+        try { window.MsbNative.minimizeApp(); } catch (e) {}
+    }
+    return false;
 };
 
 (function initEdgeSwipeRightBack() {

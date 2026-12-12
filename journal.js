@@ -3400,10 +3400,28 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
         msbCall.lkRoom = null;
     }
 
+    var slowNet = (typeof isSlowEdgeConnection === 'function') && isSlowEdgeConnection();
     var room = new LK.Room({
         adaptiveStream: true,
-        dynacast: true
+        dynacast: true,
+        videoCaptureDefaults: {
+            resolution: slowNet ? LK.VideoPresets.h540.resolution : LK.VideoPresets.h720.resolution,
+            facingMode: msbCall.facingMode || 'user'
+        },
+        publishDefaults: {
+            simulcast: true,
+            videoEncoding: {
+                maxBitrate: slowNet ? 700000 : 1800000,
+                maxFramerate: slowNet ? 20 : 30
+            },
+            videoSimulcastLayers: [
+                LK.VideoPresets.h360,
+                LK.VideoPresets.h180
+            ],
+            degradationPreference: 'maintain-framerate'
+        }
     });
+
     msbCall.lkRoom = room;
 
     function attachRemoteTrack(track) {
@@ -3472,7 +3490,8 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
         var camPub = null;
         try {
             camPub = await room.localParticipant.setCameraEnabled(true, {
-                facingMode: msbCall.facingMode || 'user'
+                facingMode: msbCall.facingMode || 'user',
+                resolution: slowNet ? LK.VideoPresets.h540.resolution : LK.VideoPresets.h720.resolution
             });
         } catch (camErr1) {
             await new Promise(function(r) { setTimeout(r, 500); });
@@ -4364,8 +4383,16 @@ window.switchMsbCallCamera = async function() {
 window.startMsbAudioCall = async function(targetName, isVideoCall) {
     var me = getMsbCallerName();
     if (!me) return alert('Сначала войдите под своим позывным!');
-    if (msbCall.state !== 'idle') return;
-    if (msbCall._startingLock && (Date.now() - msbCall._startingLock < 2000)) return;
+    var callModalEl = document.getElementById('msb-audio-call-modal');
+    var isCallUiHidden = !callModalEl || callModalEl.style.display === 'none';
+    if (msbCall.state !== 'idle') {
+        if (isCallUiHidden && !msbCall.minimized) {
+            window.endMsbAudioCall(false);
+        } else {
+            return;
+        }
+    }
+    if (msbCall._startingLock && (Date.now() - msbCall._startingLock < 1200)) return;
     msbCall._startingLock = Date.now();
     var partner = String(targetName || '').trim();
     if (!partner && typeof isCurrentGroup !== 'undefined' && !isCurrentGroup && typeof currentPartner !== 'undefined' && currentPartner) {
