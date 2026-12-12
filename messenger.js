@@ -6814,9 +6814,9 @@ var MSB_SROOM_RTC_CFG = {
   iceServers: [
     {
       urls: [
-        'stun:' + SROOM_TURN_IP + ':443',
-        'turn:' + SROOM_TURN_IP + ':443?transport=udp',
-        'turn:' + SROOM_TURN_IP + ':443?transport=tcp'
+        'stun:' + SROOM_TURN_IP + ':3478',
+        'turn:' + SROOM_TURN_IP + ':3478?transport=udp',
+        'turn:' + SROOM_TURN_IP + ':3478?transport=tcp'
       ],
       username: 'msb55115',
       credential: 'msb_pass_55115'
@@ -7970,10 +7970,17 @@ var msbLiveKitRoom = null;
 function ensureLiveKitScriptLoaded() {
   if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
   return new Promise(function (resolve) {
+    var baseOrig = window.API_ORIGIN || location.origin;
     var sc = document.createElement('script');
     sc.src = '/livekit-client.min.js';
     sc.onload = function () { resolve(window.LivekitClient || null); };
-    sc.onerror = function () { resolve(null); };
+    sc.onerror = function () {
+      var fb = document.createElement('script');
+      fb.src = baseOrig + '/livekit-client.min.js';
+      fb.onload = function () { resolve(window.LivekitClient || null); };
+      fb.onerror = function () { resolve(null); };
+      document.head.appendChild(fb);
+    };
     document.head.appendChild(sc);
   });
 }
@@ -8000,13 +8007,13 @@ async function connectToLiveKitSfu(roomId, me) {
   lkRoom.on(LK.RoomEvent.TrackSubscribed, function (track, pub, participant) {
     var stBar = document.getElementById('msb-sroom-status-bar');
     if (track.kind === 'video') {
+      msbStreamHub.activeVideoPub = pub;
       if (pub && typeof pub.setVideoQuality === 'function' && LK.VideoQuality) {
-        pub.setVideoQuality(LK.VideoQuality.HIGH);
-      }
-      if (pub && typeof pub.setVideoQuality === 'function' && LK.VideoQuality) {
-        pub.setVideoQuality(LK.VideoQuality.HIGH); // Принудительно максимальное качество HD
+        var slow = (typeof isSlowEdgeConnection === 'function') && isSlowEdgeConnection();
+        pub.setVideoQuality(slow ? LK.VideoQuality.LOW : LK.VideoQuality.HIGH);
       }
       var player = document.getElementById('msb-sroom-player');
+
       if (player) {
         track.attach(player);
         player.style.display = 'block';
@@ -8344,14 +8351,15 @@ window.handleMsbStreamRoomWS = async function (msg) {
     return;
   }
   if (msg.type === 'sroom_viewer_ready' && msg.viewer && msbStreamHub.isBroadcaster) {
-    createBroadcasterOfferForViewer(msg.viewer);
+    if (!msbLiveKitRoom && !msbStreamHub.nativeCaptureActive) {
+      createBroadcasterOfferForViewer(msg.viewer);
+    }
     return;
   }
   if (msg.type === 'sroom_State' || msg.type === 'sroom_broadcaster_started') {
     updateStreamRoomViewersUI(msg.participants, msg.broadcaster);
 
-    // [НОВЫЙ КОД] Если у нас включён микрофон — подключаем голос к новым участникам комнаты:
-    if (msbStreamHub.localVoiceStream && Array.isArray(msg.participants)) {
+    if (!msbLiveKitRoom && !msbStreamHub.nativeCaptureActive && msbStreamHub.localVoiceStream && Array.isArray(msg.participants)) {
       msg.participants.forEach(function (p) {
         var pk = String(p).trim().toLowerCase();
         if (pk && pk !== meLow && !msbStreamHub.voicePeers[pk]) {
@@ -8359,6 +8367,7 @@ window.handleMsbStreamRoomWS = async function (msg) {
         }
       });
     }
+
     if (!msbLiveKitRoom && !msbStreamHub.nativeCaptureActive && msbStreamHub.currentRoom) {
       connectToLiveKitSfu(msbStreamHub.currentRoom.id, me).catch(function () {});
     }
@@ -8472,7 +8481,15 @@ window.toggleSroomVoiceMic = async function () {
 
   msbStreamHub.voiceMuted = !msbStreamHub.voiceMuted;
 
-  if (!msbStreamHub.voiceMuted && !msbStreamHub.localVoiceStream && !msbStreamHub.nativeCaptureActive) {
+  if (!msbStreamHub.nativeCaptureActive && msbLiveKitRoom && msbLiveKitRoom.localParticipant) {
+    try {
+      await msbLiveKitRoom.localParticipant.setMicrophoneEnabled(!msbStreamHub.voiceMuted);
+    } catch (e) {
+      msbStreamHub.voiceMuted = true;
+      alert('❌ Нет доступа к микрофону!');
+      return;
+    }
+  } else if (!msbStreamHub.voiceMuted && !msbStreamHub.localVoiceStream && !msbStreamHub.nativeCaptureActive) {
     try {
       msbStreamHub.localVoiceStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -8491,6 +8508,7 @@ window.toggleSroomVoiceMic = async function () {
       return;
     }
   }
+
 
   if (window.MsbNative && typeof window.MsbNative.setStreamMicMuted === 'function') {
     try { window.MsbNative.setStreamMicMuted(Boolean(msbStreamHub.voiceMuted)); } catch (e) {}
