@@ -3396,10 +3396,9 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
     if (!auth || !auth.ok || !auth.token) throw new Error('Ошибка токена SFU');
 
     if (msbCall.lkRoom) {
-        try { msbCall.lkRoom.disconnect(); } catch (e) {}
+        try { await msbCall.lkRoom.disconnect(); } catch (e) {}
         msbCall.lkRoom = null;
     }
-
 
     var room = new LK.Room({
         adaptiveStream: true,
@@ -3407,7 +3406,8 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
     });
     msbCall.lkRoom = room;
 
-    room.on(LK.RoomEvent.TrackSubscribed, function(track) {
+    function attachRemoteTrack(track) {
+        if (!track) return;
         ensureMsbCallModal();
         if (track.kind === 'video') {
             var vEl = document.getElementById('msb-remote-call-video');
@@ -3427,7 +3427,9 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
             }
             onMsbCallConnected();
         }
-    });
+    }
+
+    room.on(LK.RoomEvent.TrackSubscribed, attachRemoteTrack);
 
     room.on(LK.RoomEvent.ParticipantConnected, function() {
         onMsbCallConnected();
@@ -3438,6 +3440,17 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
     });
 
     await room.connect(auth.url, auth.token);
+
+    if (room.remoteParticipants) {
+        room.remoteParticipants.forEach(function(p) {
+            onMsbCallConnected();
+            if (p.trackPublications) {
+                p.trackPublications.forEach(function(pub) {
+                    if (pub.track) attachRemoteTrack(pub.track);
+                });
+            }
+        });
+    }
 
     if (window.MsbNative && typeof window.MsbNative.ensureMicPermission === 'function') {
         try { window.MsbNative.ensureMicPermission(); } catch (e) {}
@@ -3455,10 +3468,6 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
             locVid.style.transform = (msbCall.facingMode === 'environment') ? 'none' : 'scaleX(-1)';
             locVid.play().catch(function() {});
         }
-    }
-
-    if (room.remoteParticipants && room.remoteParticipants.size > 0) {
-        onMsbCallConnected();
     }
 }
 
@@ -4632,17 +4641,7 @@ window.handleMsbAudioCallWS = async function(msg) {
         return;
     }
 
-    if (msg.type === 'call_renegotiate' && msbCall.pc && msg.sdp) {
-        try {
-            if (msg.sdp.type === 'offer') {
-                await msbCall.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-                var reAns = await msbCall.pc.createAnswer();
-                await msbCall.pc.setLocalDescription(reAns);
-                sendMsbCallWS({ type: 'call_renegotiate', from: me, to: msg.from, sdp: msbCall.pc.localDescription });
-            } else if (msg.sdp.type === 'answer') {
-                await msbCall.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-            }
-        } catch (e) {}
+    if (msg.type === 'call_renegotiate' || msg.type === 'call_ice') {
         return;
     }
 
