@@ -3783,6 +3783,21 @@ function startMsbRing(isIncoming) {
     var ringStartedAt = Date.now();
     var isApkEnv = Boolean(window.MsbNative);
 
+    var beep = function() {
+        if ((msbCall.state !== 'calling' && msbCall.state !== 'incoming') || (Date.now() - ringStartedAt > 46000)) {
+            stopMsbRing();
+            return;
+        }
+        if (isIncoming) {
+            if (!isApkEnv) {
+                playSoundById('nice1', true);
+            }
+        } else {
+            playToneNotes([
+                { f: 425, t: 0.00, d: 1.0, v: 0.55, type: 'sine' }
+            ]);
+        }
+    };
     beep();
     msbCall.ringTimer = setInterval(beep, 2600);
 }
