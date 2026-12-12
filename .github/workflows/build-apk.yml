@@ -209,6 +209,10 @@ jobs:
               " android:enabled=\"true\" android:exported=\"false\" />",
               " <receiver android:name=\".MsbCallDeclineReceiver\"",
               " android:enabled=\"true\" android:exported=\"false\" />",
+              " <service android:name=\".MsbKeepAliveService\"",
+              " android:enabled=\"true\"",
+              " android:exported=\"false\"",
+              " android:foregroundServiceType=\"dataSync\" />",
               " <service android:name=\".MsbScreenShareService\"",
               " android:enabled=\"true\"",
               " android:exported=\"false\"",
@@ -611,7 +615,7 @@ jobs:
           public class MsbFcmService extends FirebaseMessagingService {
               public static Ringtone activeCallRingtone = null;
               public static final int CALL_NOTIF_ID = 55119;
-              public static final String CALL_CH = "msb_calls_ring_v4";
+              public static final String CALL_CH = "msb_calls_ring_v5";
               public static synchronized void stopCallRingtone(Context ctx) {
                   try {
                       if (activeCallRingtone != null) {
@@ -634,23 +638,28 @@ jobs:
                   Uri ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
                   if (ringUri == null) ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      AudioAttributes callAttrs = new AudioAttributes.Builder()
+                          .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                          .build();
                       NotificationChannel ch = new NotificationChannel(
                           CALL_CH, "Входящие звонки МСБ-55115", NotificationManager.IMPORTANCE_HIGH
                       );
                       ch.enableVibration(true);
                       ch.setVibrationPattern(new long[]{0, 700, 500, 700, 500});
-                      ch.setSound(null, null);
+                      ch.setSound(ringUri, callAttrs);
                       ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                       nm.createNotificationChannel(ch);
                   }
                   stopCallRingtone(this);
-                  try {
-                      activeCallRingtone = RingtoneManager.getRingtone(getApplicationContext(), ringUri);
-                      if (activeCallRingtone != null) {
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) activeCallRingtone.setLooping(true);
-                          activeCallRingtone.play();
-                      }
-                  } catch (Exception ignored) {}
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                      try {
+                          activeCallRingtone = RingtoneManager.getRingtone(getApplicationContext(), ringUri);
+                          if (activeCallRingtone != null) {
+                              activeCallRingtone.play();
+                          }
+                      } catch (Exception ignored) {}
+                  }
                   int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
                   Intent openIntent = new Intent(this, MainActivity.class);
                   openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -968,7 +977,13 @@ jobs:
                       .setContentText("МСБ-55115 • Передача экрана на сервер")
                       .setOngoing(true)
                       .build();
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      startForeground(
+                          NOTIF_ID,
+                          notif,
+                          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                      );
+                  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                       startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
                   } else {
                       startForeground(NOTIF_ID, notif);
@@ -1496,6 +1511,12 @@ jobs:
                               .putString("callsign", c != null ? c : "")
                               .putString("origin", o != null ? o : "")
                               .apply();
+                          Intent svc = new Intent(MainActivity.this, MsbKeepAliveService.class);
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              startForegroundService(svc);
+                          } else {
+                              startService(svc);
+                          }
                       } catch (Exception ignored) {}
                   }
 
