@@ -3388,18 +3388,13 @@ var MSB_RTC_CFG = {
     iceServers: [
         {
             urls: [
-                'stun:' + MSB_TURN_IP + ':443',
-                'turn:' + MSB_TURN_IP + ':443?transport=udp',
-                'turn:' + MSB_TURN_IP + ':443?transport=tcp'
+                'stun:' + MSB_TURN_IP + ':3478',
+                'turn:' + MSB_TURN_IP + ':3478?transport=udp',
+                'turn:' + MSB_TURN_IP + ':3478?transport=tcp'
             ],
             username: 'msb55115',
             credential: 'msb_pass_55115'
         },
-        {
-            urls: 'stun:' + ['stun', 'l', 'google', 'com'].join('.') + ':19302'
-        }
-    ]
-};
 
 function getMsbCallerName() {
     var name = '';
