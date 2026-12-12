@@ -3381,7 +3381,7 @@ var msbCall = {
 var DOT = String.fromCharCode(46);
 var MSB_TURN_IP = ['130', '49', '211', '32'].join(DOT);
 var MSB_RTC_CFG = {
-    iceCandidatePoolSize: 4,
+    iceCandidatePoolSize: 2,
     bundlePolicy: 'max-bundle',
     rtcpMuxPolicy: 'require',
     iceTransportPolicy: 'all',
@@ -3394,7 +3394,9 @@ var MSB_RTC_CFG = {
             ],
             username: 'msb55115',
             credential: 'msb_pass_55115'
-        },
+        }
+    ]
+};
 
 function getMsbCallerName() {
     var name = '';
@@ -4019,7 +4021,10 @@ function createMsbPeer(partnerName) {
     pc.oniceconnectionstatechange = function() {
         if (!msbCall.pc) return;
         var ice = msbCall.pc.iceConnectionState;
-        if (ice === 'connected' || ice === 'completed') {
+        if (ice === 'checking') {
+            var stChk = document.getElementById('msb-call-status');
+            if (stChk && msbCall.state !== 'connected') stChk.textContent = '🔄 Пробиваем канал (TURN :3478)...';
+        } else if (ice === 'connected' || ice === 'completed') {
             if (msbCall.discTimer) { clearTimeout(msbCall.discTimer); msbCall.discTimer = null; }
             onMsbCallConnected();
             startMsbCallAdaptiveLoop(pc);
@@ -4607,7 +4612,7 @@ window.handleMsbAudioCallWS = async function(msg) {
         msbCall.answerReceived = true;
         stopMsbRing();
         var stWait = document.getElementById('msb-call-status');
-        if (stWait) stWait.textContent = '🔄 Установка канала...';
+        if (stWait && msbCall.state !== 'connected') stWait.textContent = '🔄 Установка канала...';
         if (msbCall.pc && msg.sdp) {
             try {
                 await msbCall.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
@@ -4615,10 +4620,16 @@ window.handleMsbAudioCallWS = async function(msg) {
                     var ic = msbCall.iceQueue.shift();
                     try { await msbCall.pc.addIceCandidate(new RTCIceCandidate(ic)); } catch (e) {}
                 }
-            } catch (e) {}
+                if (msbCall.pc.iceConnectionState === 'connected' || msbCall.pc.iceConnectionState === 'completed') {
+                    onMsbCallConnected();
+                }
+            } catch (e) {
+                if (stWait) stWait.textContent = '❌ Ошибка SDP: ' + (e && e.message ? e.message : 'сбой');
+            }
         }
         return;
     }
+
 
     if (msg.type === 'call_ice' && msg.candidate) {
         if (msbCall.pc && msbCall.pc.remoteDescription && msbCall.pc.remoteDescription.type) {
