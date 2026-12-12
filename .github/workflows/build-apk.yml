@@ -282,7 +282,7 @@ jobs:
               if os.path.exists(xml_f):
                   os.remove(xml_f)
           os.makedirs("android/app/src/main/res/layout", exist_ok=True)
-          ns_uri = "http://android.com"
+          ns_uri = "http://" + "https://android.com"
           notif_xml = "\n".join([
               "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
               "<LinearLayout xmlns:android=\"" + ns_uri + "\"",
@@ -727,11 +727,11 @@ jobs:
                       .setOngoing(ongoing)
                       .setAutoCancel(!ongoing)
                       .setContentIntent(pi);
-                  if (!ongoing && layoutId != 0) {
-                      int rootId = ctx.getResources().getIdentifier("msb_notif_root", "id", pkg);
-                      int avId = ctx.getResources().getIdentifier("msb_notif_avatar", "id", pkg);
-                      int titleId = ctx.getResources().getIdentifier("msb_notif_title", "id", pkg);
-                      int bodyId = ctx.getResources().getIdentifier("msb_notif_body", "id", pkg);
+                  int rootId = ctx.getResources().getIdentifier("msb_notif_root", "id", pkg);
+                  int avId = ctx.getResources().getIdentifier("msb_notif_avatar", "id", pkg);
+                  int titleId = ctx.getResources().getIdentifier("msb_notif_title", "id", pkg);
+                  int bodyId = ctx.getResources().getIdentifier("msb_notif_body", "id", pkg);
+                  if (!ongoing && layoutId != 0 && rootId != 0 && titleId != 0 && bodyId != 0) {
                       RemoteViews rv = new RemoteViews(pkg, layoutId);
                       rv.setInt(rootId, "setBackgroundColor", Color.TRANSPARENT);
                       rv.setTextViewText(titleId, title);
