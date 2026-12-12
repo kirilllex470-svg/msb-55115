@@ -3781,20 +3781,22 @@ window.toggleMsbCallMinimize = function(minimize) {
 function startMsbRing(isIncoming) {
     stopMsbRing();
     var ringStartedAt = Date.now();
-    var isApkEnv = Boolean(window.MsbNative);
 
     var beep = function() {
         if ((msbCall.state !== 'calling' && msbCall.state !== 'incoming') || (Date.now() - ringStartedAt > 46000)) {
             stopMsbRing();
             return;
         }
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (e) {}
+
         if (isIncoming) {
-            if (!isApkEnv) {
-                playSoundById('nice1', true);
-            }
+            playSoundById('nice1', true);
         } else {
             playToneNotes([
-                { f: 425, t: 0.00, d: 1.0, v: 0.55, type: 'sine' }
+                { f: 425, t: 0.00, d: 1.0, v: 0.65, type: 'sine' }
             ]);
         }
     };
@@ -4426,7 +4428,6 @@ window.startMsbAudioCall = async function(targetName, isVideoCall) {
 };
 
 window.acceptMsbAudioCall = async function() {
-
     if (msbCall.state !== 'incoming') return;
     msbCall.offer = null;
     msbCall.state = 'connecting';
@@ -4441,6 +4442,18 @@ window.acceptMsbAudioCall = async function() {
     if (audEl) { audEl.muted = false; audEl.play().catch(function() {}); }
 
     try {
+        if (!msbCall.callId) {
+            var pRes = await fetch('/api/call/pending?user=' + encodeURIComponent(me) + '&t=' + Date.now());
+            var pData = await pRes.json();
+            if (pData && pData.ok && pData.offerMsg && pData.offerMsg.callId) {
+                msbCall.callId = pData.offerMsg.callId;
+                msbCall.isVideo = Boolean(pData.offerMsg.isVideo);
+            }
+        }
+        if (!msbCall.callId) {
+            throw new Error('Вызов уже завершён или не найден');
+        }
+
         sendMsbCallWS({
             type: 'call_answer',
             callId: msbCall.callId,
