@@ -169,7 +169,7 @@ jobs:
               "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "VIBRATE",
               "WAKE_LOCK", "USE_FULL_SCREEN_INTENT",
               "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION",
-              "FOREGROUND_SERVICE_MICROPHONE",
+              "FOREGROUND_SERVICE_MICROPHONE", "FOREGROUND_SERVICE_DATA_SYNC",
               "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "USE_BIOMETRIC"
           ]
           tag = "<uses-permission android:name=\"android.permission.{}\" />"
@@ -449,27 +449,176 @@ jobs:
 
           echo "$PKG_LINE" > "$JAVA_DIR/MsbKeepAliveService.java"
           cat << 'EOF' >> "$JAVA_DIR/MsbKeepAliveService.java"
-          import android.app.Notification;
-          import android.app.NotificationChannel;
-          import android.app.NotificationManager;
-          import android.app.PendingIntent;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.SharedPreferences;
-          import android.graphics.Bitmap;
-          import android.graphics.Canvas;
-          import android.graphics.Color;
-          import android.graphics.Paint;
-          import android.graphics.Path;
-          import android.media.AudioAttributes;
-          import android.media.RingtoneManager;
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.*;
+          import android.media.*;
           import android.net.Uri;
-          import android.os.Build;
+          import android.os.*;
           import android.widget.RemoteViews;
           import androidx.core.app.NotificationCompat;
           import androidx.core.app.RemoteInput;
-          public class MsbKeepAliveService {
+          import java.util.concurrent.TimeUnit;
+          import okhttp3.*;
+          import org.json.JSONObject;
+
+          public class MsbKeepAliveService extends Service {
               public static final String ALERT_CH = "msb_alerts_high_v5";
+              public static final String BG_CH = "msb_keepalive_ch_v2";
+              public static final int BG_NOTIF_ID = 55110;
+
+              private OkHttpClient wsClient;
+              private volatile WebSocket bgWs;
+              private volatile boolean isRunning = false;
+              private Handler mainHandler;
+              private Runnable pingTask;
+
+              @Override
+              public IBinder onBind(Intent intent) { return null; }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int id) {
+                  isRunning = true;
+                  if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
+                  startAsBgForeground();
+                  connectBgWs();
+                  return START_STICKY;
+              }
+
+              private void startAsBgForeground() {
+                  NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+                      NotificationChannel ch = new NotificationChannel(
+                          BG_CH, "Фоновая связь МСБ-55115", NotificationManager.IMPORTANCE_MIN
+                      );
+                      ch.setShowBadge(false);
+                      nm.createNotificationChannel(ch);
+                  }
+                  int smallIcon = getResources().getIdentifier("ic_msb_logo", "drawable", getPackageName());
+                  if (smallIcon == 0) smallIcon = android.R.drawable.ic_dialog_info;
+                  Intent openIntent = new Intent(this, MainActivity.class);
+                  int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+                  PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, piFlags);
+                  Notification notif = new NotificationCompat.Builder(this, BG_CH)
+                      .setSmallIcon(smallIcon)
+                      .setContentTitle("МСБ-55115 • Канал связи активен")
+                      .setContentText("Ожидание вызовов и сообщений")
+                      .setPriority(NotificationCompat.PRIORITY_MIN)
+                      .setOngoing(true)
+                      .setContentIntent(pi)
+                      .build();
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          startForeground(BG_NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                      } else {
+                          startForeground(BG_NOTIF_ID, notif);
+                      }
+                  } catch (Exception ignored) {}
+              }
+              private void connectBgWs() {
+                  if (!isRunning) return;
+                  SharedPreferences sp = getSharedPreferences("msb_prefs", MODE_PRIVATE);
+                  String origin = sp.getString("origin", "");
+                  if (origin.isEmpty() || origin.contains("130.49.211.32")) {
+                      origin = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLnRlY2g=", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+                  }
+                  String c = sp.getString("callsign", "");
+                  String u = sp.getString("user", "");
+                  final String myKey = (!c.isEmpty() ? c : u).trim().toLowerCase();
+                  if (myKey.isEmpty() || "гость".equals(myKey)) return;
+
+                  if (bgWs != null) {
+                      try { bgWs.close(1000, "reconnect"); } catch (Exception ignored) {}
+                      bgWs = null;
+                  }
+                  if (wsClient == null) {
+                      wsClient = new OkHttpClient.Builder()
+                          .pingInterval(15, TimeUnit.SECONDS)
+                          .connectTimeout(10, TimeUnit.SECONDS)
+                          .build();
+                  }
+                  Request req = new Request.Builder().url(origin.replaceFirst("^http", "ws")).build();
+                  wsClient.newWebSocket(req, new WebSocketListener() {
+                      @Override
+                      public void onOpen(WebSocket ws, Response resp) {
+                          bgWs = ws;
+                          sendHiddenPing(ws);
+                          if (pingTask != null) mainHandler.removeCallbacks(pingTask);
+                          pingTask = new Runnable() {
+                              @Override
+                              public void run() {
+                                  if (isRunning && bgWs != null) {
+                                      sendHiddenPing(bgWs);
+                                      mainHandler.postDelayed(this, 12000);
+                                  }
+                              }
+                          };
+                          mainHandler.postDelayed(pingTask, 12000);
+                      }
+                      @Override
+                      public void onMessage(WebSocket ws, String text) {
+                          handleBgPacket(text);
+                      }
+                      @Override
+                      public void onClosed(WebSocket ws, int code, String reason) {
+                          bgWs = null;
+                          if (isRunning) mainHandler.postDelayed(() -> connectBgWs(), 3000);
+                      }
+                      @Override
+                      public void onFailure(WebSocket ws, Throwable t, Response r) {
+                          bgWs = null;
+                          if (isRunning) mainHandler.postDelayed(() -> connectBgWs(), 4000);
+                      }
+                  });
+              }
+
+              private void sendHiddenPing(WebSocket ws) {
+                  try {
+                      SharedPreferences sp = getSharedPreferences("msb_prefs", MODE_PRIVATE);
+                      JSONObject obj = new JSONObject();
+                      obj.put("type", "ping");
+                      obj.put("user", sp.getString("user", ""));
+                      obj.put("callsign", sp.getString("callsign", ""));
+                      obj.put("hidden", true);
+                      ws.send(obj.toString());
+                  } catch (Exception ignored) {}
+              }
+
+              private void handleBgPacket(String raw) {
+                  try {
+                      JSONObject msg = new JSONObject(raw);
+                      String type = msg.optString("type", "");
+                      SharedPreferences sp = getSharedPreferences("msb_prefs", MODE_PRIVATE);
+                      String c = sp.getString("callsign", "");
+                      String u = sp.getString("user", "");
+                      String myLow = (!c.isEmpty() ? c : u).trim().toLowerCase();
+                      if (myLow.isEmpty()) return;
+
+                      if ("call_offer".equals(type)) {
+                          String to = msg.optString("to", "").trim().toLowerCase();
+                          String from = msg.optString("from", "Абонент МСБ");
+                          if (to.equals(myLow) || ("муравей".equals(myLow) && "админ".equals(to))) {
+                              Intent callIntent = new Intent(this, MainActivity.class);
+                              callIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                              callIntent.putExtra("incoming_call_from", from);
+                              callIntent.putExtra("incoming_call_action", "open");
+                              try { startActivity(callIntent); } catch (Exception ignored) {}
+                          }
+                      } else if ("call_end".equals(type)) {
+                          String to = msg.optString("to", "").trim().toLowerCase();
+                          if (to.equals(myLow)) MsbFcmService.stopCallRingtone(this);
+                      }
+                  } catch (Exception ignored) {}
+              }
+              @Override
+              public void onDestroy() {
+                  isRunning = false;
+                  if (pingTask != null && mainHandler != null) mainHandler.removeCallbacks(pingTask);
+                  if (bgWs != null) { try { bgWs.close(1000, "stop"); } catch (Exception ignored) {} }
+                  super.onDestroy();
+              }
+
               public static int resolveThemeBgColor(Context ctx) {
                   SharedPreferences sp = ctx.getSharedPreferences("msb_prefs", Context.MODE_PRIVATE);
                   String t = sp.getString("theme_id", "military");
@@ -480,6 +629,7 @@ jobs:
                   if ("sunset".equals(t)) return Color.parseColor("#3b1506");
                   return Color.parseColor("#102a1a");
               }
+
               public static int resolveThemeAccentColor(Context ctx) {
                   SharedPreferences sp = ctx.getSharedPreferences("msb_prefs", Context.MODE_PRIVATE);
                   String t = sp.getString("theme_id", "military");
@@ -490,6 +640,7 @@ jobs:
                   if ("sunset".equals(t)) return Color.parseColor("#f59e0b");
                   return Color.parseColor("#22c55e");
               }
+
               public static Bitmap prepareLargeCleanAvatar(Bitmap src) {
                   if (src == null) return null;
                   int targetSize = 96;
@@ -507,6 +658,7 @@ jobs:
                   canvas.drawBitmap(scaled, 0, 0, paint);
                   return out;
               }
+
               public static Notification buildThemedAlertNotification(
                   Context ctx, String channelId, String title, String body,
                   int bgCol, int accentCol, Bitmap avatarBmp, PendingIntent pi, boolean ongoing,
@@ -571,6 +723,7 @@ jobs:
                   }
                   return b.build();
               }
+
               public static void ensureHighPriorityChannel(NotificationManager nm) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
                       Uri snd = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
@@ -589,6 +742,7 @@ jobs:
               }
           }
           EOF
+
           echo "$PKG_LINE" > "$JAVA_DIR/MsbFcmService.java"
           cat << 'EOF' >> "$JAVA_DIR/MsbFcmService.java"
           import android.app.Notification;
