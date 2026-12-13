@@ -3102,6 +3102,13 @@ function verifyUnlockPin() {
             enteredLockPin = '';
             updateBankPinDots();
             openFriendsListDirectly();
+            if (window._msbPendingChatAfterPin) {
+                const pendingChat = window._msbPendingChatAfterPin;
+                window._msbPendingChatAfterPin = '';
+                setTimeout(function() {
+                    if (typeof openMessengerWindow === 'function') openMessengerWindow(pendingChat);
+                }, 150);
+            }
         } else {
             enteredLockPin = '';
             updateBankPinDots();
@@ -3287,6 +3294,13 @@ window.onNativeBiometricResult = function(success, errMsg) {
         enteredLockPin = '';
         updateBankPinDots();
         openFriendsListDirectly();
+        if (window._msbPendingChatAfterPin) {
+            var pendingChatBio = window._msbPendingChatAfterPin;
+            window._msbPendingChatAfterPin = '';
+            setTimeout(function() {
+                if (typeof openMessengerWindow === 'function') openMessengerWindow(pendingChatBio);
+            }, 150);
+        }
     }
 };
 

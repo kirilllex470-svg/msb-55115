@@ -841,7 +841,7 @@ window.handleIncomingChatWS = function(packet) {
                 renderSingleRow(mDiv, msg, isMy, checkIcon);
                 renderPendingBubbles();
                 mDiv.scrollTop = mDiv.scrollHeight;
-                if (!isMy && isModalOpen) {
+                if (!isMy && isModalOpen && document.visibilityState === 'visible') {
                     markChatAsRead(currentRoomId);
                 }
             }
@@ -3457,9 +3457,25 @@ function closeChatMobile() {
 
 
 
+function clearNativeChatShadeForPartner(partnerTitle) {
+    if (!partnerTitle) return;
+    if (window.MsbNative && typeof window.MsbNative.cancelChatNotification === 'function') {
+        try {
+            window.MsbNative.cancelChatNotification(String(partnerTitle).trim());
+            var noGroupPrefix = String(partnerTitle).replace(/^👥\s*/, '').trim();
+            if (noGroupPrefix !== String(partnerTitle).trim()) {
+                window.MsbNative.cancelChatNotification(noGroupPrefix);
+            }
+        } catch (e) {}
+    }
+}
+
 function markChatAsRead(roomId) {
     chatUser = getActiveChatIdentity();
     if (!chatUser || !roomId) return;
+    if (currentPartner) {
+        clearNativeChatShadeForPartner(currentPartner);
+    }
     var now = Date.now();
     if (lastMarkReadMap[roomId] && (now - lastMarkReadMap[roomId] < 1800)) return;
     lastMarkReadMap[roomId] = now;
@@ -9247,6 +9263,28 @@ window.transcribeMsbVoiceCard = async function(ev, btnEl) {
         btnEl.textContent = 'Текст';
         btnEl.disabled = false;
     }
+};
+window.onNativeChatIntent = function(senderName) {
+    if (!senderName) return;
+    var clean = String(senderName).trim();
+    clearNativeChatShadeForPartner(clean);
+
+    var openTargetChat = function(attempt) {
+        var me = getActiveChatIdentity();
+        if (!me) {
+            if (attempt < 25) setTimeout(function() { openTargetChat(attempt + 1); }, 300);
+            return;
+        }
+        var lockModal = document.getElementById('msb-pin-lock-modal');
+        if (lockModal && lockModal.style.display === 'flex') {
+            window._msbPendingChatAfterPin = clean;
+            return;
+        }
+        if (typeof openMessengerWindow === 'function') {
+            openMessengerWindow(clean);
+        }
+    };
+    openTargetChat(0);
 };
 
 
