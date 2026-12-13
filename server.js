@@ -1008,41 +1008,25 @@ const server = http.createServer(function(req, res) {
         });
     }
 
+
     if (req.method === 'GET' && urlPath === '/api/user/me') {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const user = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
         const skipAv = myUrl.searchParams.get('noav') === '1';
+        const exists = Boolean(user && usersDB[user] && usersDB[user].approved !== false);
+        if (user && !exists && user !== 'админ' && user !== 'гость' && user !== 'просмотр') {
+            return sendJsonCompressed(req, res, 200, { deleted: true });
+        }
         const u = usersDB[user] || {};
         if (user) markUserOnline(user);
         const avHash = u.avatar ? String(u.avatar.length) : '';
         return sendJsonCompressed(req, res, 200, {
+            deleted: false,
             avatar: skipAv ? undefined : (u.avatar || ''),
             avatarHash: avHash,
             hasPin: Boolean(u.pinCode),
             unit: u.unit || '',
             permissions: u.permissions || { row: false, stream: false, maps: false, archive: false, table: false }
-        });
-    }
-
-    if (req.method === 'GET' && urlPath === '/api/user/avatar') {
-        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
-        const user = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
-        const u = usersDB[user] || {};
-        return sendJsonCompressed(req, res, 200, { user: user, avatar: u.avatar || '' });
-    }
-    if (req.method === 'POST' && urlPath === '/api/user/avatar') {
-        return readBodyJSON(req, function(err, data) {
-            if (!err && data && data.user && data.avatar) {
-                const k = data.user.trim().toLowerCase();
-                if (!usersDB[k]) {
-                    usersDB[k] = { username: data.user.trim(), password: '', unit: '', approved: true };
-                }
-                usersDB[k].avatar = data.avatar;
-                writeJSON(USERS_FILE, usersDB);
-                broadcastWS({ type: 'avatar_updated', user: k });
-                broadcastWS({ type: 'users_updated' });
-            }
-            return sendJsonCompressed(req, res, 200, { ok: true });
         });
     }
 
@@ -1223,6 +1207,8 @@ const server = http.createServer(function(req, res) {
                     delete usersDB[data.key];
                     delete friendsDB[delKey];
                     delete requestsDB[delKey];
+                    delete lastSeenDB[delKey];
+                    delete onlinePresenceCache[delKey];
                     Object.keys(friendsDB).forEach(function(k) {
                         if (Array.isArray(friendsDB[k])) {
                             friendsDB[k] = friendsDB[k].filter(function(n) { return String(n).trim().toLowerCase() !== delKey; });
@@ -1233,8 +1219,13 @@ const server = http.createServer(function(req, res) {
                             requestsDB[k] = requestsDB[k].filter(function(n) { return String(n).trim().toLowerCase() !== delKey; });
                         }
                     });
+                    fcmTokens = fcmTokens.filter(function(t) {
+                        return String(t.callsign || '').trim().toLowerCase() !== delKey;
+                    });
+                    writeJSON(FCM_FILE, fcmTokens, true);
                     writeJSON(FRIENDS_FILE, friendsDB, true);
                     writeJSON(REQUESTS_FILE, requestsDB, true);
+                    broadcastWS({ type: 'user_deleted', user: delKey });
                 }
 
                 else if (data.action === 'approve_pin_reset') {

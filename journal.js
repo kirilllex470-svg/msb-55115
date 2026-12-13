@@ -1180,6 +1180,15 @@ function handleWsIncomingEvent(event) {
         return;
     }
 
+    if (msg.type === 'user_deleted' && msg.user) {
+        const meLow = String(currentCallsign || currentUser || '').trim().toLowerCase();
+        if (meLow && meLow === String(msg.user).trim().toLowerCase() && meLow !== 'муравей') {
+            alert('⛔ Ваш аккаунт был удалён администратором.');
+            logoutUser();
+        }
+        return;
+    }
+
     if (msg.type === 'users_updated') {
         if (currentUser === ADMIN_NAME) fetchAdminUsersList();
         refreshMyPermissionsFromServer();
@@ -1773,6 +1782,11 @@ function refreshMyPermissionsFromServer() {
     fetch('/api/user/me?noav=1&user=' + encodeURIComponent(currentCallsign) + '&t=' + Date.now())
         .then(function(r) { return r.json(); })
         .then(function(data) {
+            if (data && data.deleted) {
+                alert('⛔ Ваш аккаунт был удалён администратором.');
+                logoutUser();
+                return;
+            }
             if (data && data.permissions) {
                 myPermissions = data.permissions;
                 saveLocalJournalCache('my_perms', myPermissions);
