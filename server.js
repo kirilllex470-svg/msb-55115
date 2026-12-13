@@ -1049,11 +1049,14 @@ const server = http.createServer(function(req, res) {
     if (req.method === 'GET' && urlPath === '/api/users/directory') {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        const reqUserObj = usersDB[reqUser];
+        const isReqCivil = Boolean(reqUserObj && String(reqUserObj.unit || '').trim() === 'Гражданские/Дом');
         const list = [];
         let totalRegistered = 0;
         Object.keys(usersDB).forEach(function(k) {
             const u = usersDB[k];
             if (!u || u.approved === false) return;
+            if (isReqCivil && String(u.unit || '').trim() !== 'Гражданские/Дом') return;
             totalRegistered++;
             if (u.visibleInDirectory === false && k !== reqUser) return;
             const avStr = u.avatar || '';
@@ -1072,7 +1075,6 @@ const server = http.createServer(function(req, res) {
             users: list
         }, 'no-store');
     }
-
 
     if (req.method === 'POST' && urlPath === '/api/user/visibility') {
         return readBodyJSON(req, function(err, data) {

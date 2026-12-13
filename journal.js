@@ -1500,20 +1500,32 @@ function initApp() {
 
     const loginSelect = document.getElementById('login-select');
     const regSelect = document.getElementById('reg-unit-select');
-    if (loginSelect) loginSelect.innerHTML = '';
-    if (regSelect) regSelect.innerHTML = '';
-    USERS_CONFIG.forEach(function(u, index) {
-        let opt = document.createElement('option');
-        opt.value = index;
-        opt.innerText = u.name;
-        if (loginSelect) loginSelect.appendChild(opt);
-        if (regSelect && u.name !== ADMIN_NAME) {
-            let optR = document.createElement('option');
-            optR.value = u.name;
-            optR.innerText = u.name;
-            regSelect.appendChild(optR);
-        }
-    });
+    if (loginSelect) {
+        loginSelect.innerHTML = '';
+        USERS_CONFIG.forEach(function(u, index) {
+            let opt = document.createElement('option');
+            opt.value = index;
+            opt.innerText = u.name;
+            loginSelect.appendChild(opt);
+        });
+        Array.of('Батальон 2', 'Батальон 3', 'Полк БПС', 'Гражданские/Дом').forEach(function(extraName) {
+            let optE = document.createElement('option');
+            optE.value = extraName;
+            optE.innerText = extraName;
+            loginSelect.appendChild(optE);
+        });
+    }
+    if (regSelect) {
+        regSelect.innerHTML = '';
+        Array.of('Батальон 1', 'Батальон 2', 'Батальон 3', 'Полк БПС', 'Гражданские/Дом').forEach(function(grpName) {
+            let optG = document.createElement('option');
+            optG.value = grpName;
+            optG.innerText = grpName;
+            regSelect.appendChild(optG);
+        });
+        regSelect.onchange = handleRegMainGroupChange;
+        handleRegMainGroupChange();
+    }
 
     const headerRow = document.getElementById('table-headers');
     const archHeaderRow = document.getElementById('archive-table-headers');
@@ -1598,6 +1610,53 @@ function hideAuthMessages() {
     if (err) err.style.display = 'none';
 }
 
+function handleRegMainGroupChange() {
+    const regSelect = document.getElementById('reg-unit-select');
+    let subSelect = document.getElementById('reg-sub-unit-select');
+    const callsignInp = document.getElementById('reg-callsign');
+    if (!regSelect) return;
+
+    if (!subSelect) {
+        subSelect = document.createElement('select');
+        subSelect.id = 'reg-sub-unit-select';
+        subSelect.style.marginTop = '8px';
+        regSelect.insertAdjacentElement('afterend', subSelect);
+    }
+
+    if (subSelect.options.length === 0) {
+        USERS_CONFIG.forEach(function(u) {
+            if (u.name !== ADMIN_NAME) {
+                const o = document.createElement('option');
+                o.value = u.name;
+                o.innerText = u.name;
+                subSelect.appendChild(o);
+            }
+        });
+        subSelect.addEventListener('change', toggleRegBplaPinField);
+    }
+
+    const mainVal = regSelect.value;
+    const isBat1 = (mainVal === 'Батальон 1');
+    const isCivil = (mainVal === 'Гражданские/Дом');
+
+    subSelect.style.display = isBat1 ? 'block' : 'none';
+    if (callsignInp) {
+        callsignInp.placeholder = isCivil ? 'Придумайте свой ник...' : 'Придумайте свой позывной...';
+    }
+    toggleRegBplaPinField();
+}
+window.handleRegMainGroupChange = handleRegMainGroupChange;
+
+function getSelectedRegUnitValue() {
+    const mainSel = document.getElementById('reg-unit-select');
+    const subSel = document.getElementById('reg-sub-unit-select');
+    if (!mainSel) return '';
+    if (mainSel.value === 'Батальон 1' && subSel && subSel.value) {
+        return subSel.value;
+    }
+    return mainSel.value;
+}
+
 function ensureRegBplaPinInput() {
     const unitSel = document.getElementById('reg-unit-select');
     const passInp = document.getElementById('reg-pass');
@@ -1605,7 +1664,7 @@ function ensureRegBplaPinInput() {
 
     if (!unitSel.getAttribute('data-bpla-bound')) {
         unitSel.setAttribute('data-bpla-bound', '1');
-        unitSel.addEventListener('change', toggleRegBplaPinField);
+        unitSel.addEventListener('change', handleRegMainGroupChange);
     }
 
     let pinInp = document.getElementById('reg-bpla-pin');
@@ -1626,10 +1685,10 @@ function ensureRegBplaPinInput() {
 }
 
 function toggleRegBplaPinField() {
-    const unitSel = document.getElementById('reg-unit-select');
     const pinInp = ensureRegBplaPinInput();
-    if (!unitSel || !pinInp) return;
-    const isBpla = String(unitSel.value || '').trim().toUpperCase() === 'БПЛА';
+    const effectiveUnit = getSelectedRegUnitValue();
+    if (!pinInp) return;
+    const isBpla = String(effectiveUnit || '').trim().toUpperCase() === 'БПЛА';
     pinInp.style.display = isBpla ? 'block' : 'none';
     if (!isBpla) pinInp.value = '';
 }
@@ -1638,7 +1697,7 @@ window.toggleRegBplaPinField = toggleRegBplaPinField;
 function openRegisterModal() {
     document.getElementById('register-modal').style.display = 'flex';
     document.getElementById('reg-status-msg').style.display = 'none';
-    toggleRegBplaPinField();
+    handleRegMainGroupChange();
 }
 
 function closeRegisterModal() {
@@ -1646,7 +1705,8 @@ function closeRegisterModal() {
 }
 
 function submitRegistration() {
-    const unit = document.getElementById('reg-unit-select').value;
+    const unit = getSelectedRegUnitValue();
+    const isCivil = (unit === 'Гражданские/Дом');
     const callsign = document.getElementById('reg-callsign').value.trim();
     const password = document.getElementById('reg-pass').value.trim();
     const bplaPinInp = document.getElementById('reg-bpla-pin');
@@ -1655,7 +1715,7 @@ function submitRegistration() {
     const msgEl = document.getElementById('reg-status-msg');
     if (!unit || !callsign || !password) {
         msgEl.style.color = '#ef4444';
-        msgEl.innerText = '❌ Заполните позывной и пароль!';
+        msgEl.innerText = isCivil ? '❌ Заполните ник и пароль!' : '❌ Заполните позывной и пароль!';
         msgEl.style.display = 'block';
         return;
     }
@@ -1675,7 +1735,7 @@ function submitRegistration() {
         msgEl.style.display = 'block';
         if (data.success) {
             msgEl.style.color = '#4ade80';
-            msgEl.innerText = '✅ Заявка отправлена АДМИНУ! Ожидайте одобрения.';
+            msgEl.innerText = '✅ Заявка отправлена в МСБ! Ожидайте одобрения,нажмите (Отмена),попробуйте ввести ваш позывной или ник через 2-5 минут';
             document.getElementById('reg-callsign').value = '';
             document.getElementById('reg-pass').value = '';
             if (bplaPinInp) bplaPinInp.value = '';
@@ -1707,10 +1767,12 @@ function refreshMyPermissionsFromServer() {
 
 function attemptLogin() {
     unlockMobileFeatures();
-    const userIndex = Number(document.getElementById('login-select').value);
+    const rawSelVal = document.getElementById('login-select').value;
     const callsignInput = document.getElementById('login-callsign').value.trim();
     const pass = document.getElementById('login-pass').value.trim();
-    const unitObj = USERS_CONFIG.at(userIndex);
+    const unitObj = !isNaN(Number(rawSelVal))
+        ? USERS_CONFIG.at(Number(rawSelVal))
+        : { name: rawSelVal, color: rawSelVal === 'Гражданские/Дом' ? '#38bdf8' : '#22c55e' };
     const errEl = document.getElementById('login-error');
     if (!unitObj || !pass) {
         errEl.innerText = '❌ Введите пароль!';

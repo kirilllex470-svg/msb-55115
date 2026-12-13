@@ -2790,19 +2790,34 @@ function updateMsbPopulationBadge(countNum) {
     if (el) el.textContent = String(num);
 }
 
+function isCivilUserMode() {
+    var u = (typeof currentUser !== 'undefined' && currentUser)
+        ? String(currentUser).trim()
+        : String(localStorage.getItem('journal_user') || '').trim();
+    return u === 'Гражданские/Дом';
+}
+
 function refreshMsbPopulationCounter() {
     var u = getActiveChatIdentity() || '';
     fetch('/api/users/directory?user=' + encodeURIComponent(u) + '&t=' + Date.now(), { cache: 'no-store' })
         .then(function(r) { return r.json(); })
         .then(function(data) {
             if (!data) return;
-            if (Array.isArray(data.users)) {
-                window._msbLastSystemUsers = data.users;
-                renderSystemDirectoryItems(data.users);
+            var usersRaw = Array.isArray(data.users) ? data.users : [];
+            if (isCivilUserMode()) {
+                usersRaw = usersRaw.filter(function(x) {
+                    return x && String(x.unit || '').trim() === 'Гражданские/Дом';
+                });
+                window._msbLastSystemUsers = usersRaw;
+                renderSystemDirectoryItems(usersRaw);
+                updateMsbPopulationBadge(usersRaw.length);
+                return;
             }
+            window._msbLastSystemUsers = usersRaw;
+            renderSystemDirectoryItems(usersRaw);
             var total = (typeof data.totalRegistered === 'number')
                 ? data.totalRegistered
-                : (Array.isArray(data.users) ? data.users.length : 0);
+                : usersRaw.length;
             updateMsbPopulationBadge(total);
         })
         .catch(function() {});
@@ -2902,7 +2917,7 @@ function openSystemDirectoryModal() {
             '<div id="msb-space-list-view" class="modal-box msb-themed-card msb-space-list-card" style="display:none;">',
             '  <h3 class="msb-themed-title" style="gap:8px;">',
             '    <button type="button" class="msb-space-back-planet-btn" onclick="backToSpacePlanetsView()" title="К планетам">🪐</button>',
-            '    <span style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
+            '    <span id="msb-sys-list-header-title" style="flex:1; text-align:left;">Кто в системе МСБ-55115</span>',
             '    <button type="button" class="modal-close" onclick="backToSpacePlanetsView()">&times;</button>',
             '  </h3>',
             '  <div class="msb-sys-search-wrap">',
@@ -2936,11 +2951,17 @@ function openSystemDirectoryModal() {
     var listEl = document.getElementById('msb-sys-dir-list');
     var searchInp = document.getElementById('msb-sys-dir-search');
     if (searchInp) searchInp.value = '';
-    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">Загрузка списка бойцов...</div>';
+    var civilNow = isCivilUserMode();
+    var workPlanetEl = modal.querySelector('.planet-work-user');
+    if (workPlanetEl) workPlanetEl.style.display = civilNow ? 'none' : 'flex';
+    var mainPlanetLbl = modal.querySelector('.msb-planet-label');
+    if (mainPlanetLbl) mainPlanetLbl.textContent = civilNow ? 'МЫ' : 'МСБ-55115';
+    var sysListTitle = document.getElementById('msb-sys-list-header-title');
+    if (sysListTitle) sysListTitle.textContent = civilNow ? 'Кто в системе МЫ' : 'Кто в системе МСБ-55115';
+    if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:16px;">' + (civilNow ? 'Загрузка списка...' : 'Загрузка списка бойцов...') + '</div>';
     modal.style.display = 'flex';
 
     refreshMsbPopulationCounter();
-}
 
 window.closeSystemDirectoryModal = closeSystemDirectoryModal;
 window.revealSystemDirectoryList = revealSystemDirectoryList;
@@ -2962,13 +2983,17 @@ function renderSystemDirectoryItems(usersArr) {
     var listEl = document.getElementById('msb-sys-dir-list');
     if (!listEl) return;
     listEl.innerHTML = '';
+    if (isCivilUserMode()) {
+        usersArr = (Array.isArray(usersArr) ? usersArr : []).filter(function(u) {
+            return u && String(u.unit || '').trim() === 'Гражданские/Дом';
+        });
+    }
     var meLow = String(chatUser || '').trim().toLowerCase();
     var myFriendKeys = new Set(
         (Array.isArray(friendsList) ? friendsList : [])
             .filter(function(f) { return f && !f.isGroup; })
             .map(function(f) { return String(f.name || '').trim().toLowerCase(); })
     );
-
     var sorted = usersArr.slice().sort(function(a, b) {
         if (a.online !== b.online) return a.online ? -1 : 1;
         return Number(b.lastSeenTs || 0) - Number(a.lastSeenTs || 0);
