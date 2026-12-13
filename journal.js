@@ -3590,14 +3590,24 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
         }
         var camPub = null;
         try {
-            camPub = await room.localParticipant.setCameraEnabled(true, {
-                facingMode: msbCall.facingMode || 'user',
-                resolution: slowNet ? LK.VideoPresets.h540.resolution : LK.VideoPresets.h720.resolution
-            });
+            var frontTrack = await openMsbCallVideoTrack(msbCall.facingMode || 'user');
+            if (frontTrack) {
+                camPub = await room.localParticipant.publishTrack(frontTrack, {
+                    name: 'camera',
+                    source: LK.Track.Source.Camera,
+                    simulcast: true,
+                    videoEncoding: {
+                        maxBitrate: slowNet ? 700000 : 1800000,
+                        maxFramerate: slowNet ? 20 : 30
+                    }
+                });
+            }
         } catch (camErr1) {
-            await new Promise(function(r) { setTimeout(r, 500); });
+            await new Promise(function(r) { setTimeout(r, 400); });
             try {
-                camPub = await room.localParticipant.setCameraEnabled(true);
+                camPub = await room.localParticipant.setCameraEnabled(true, {
+                    facingMode: msbCall.facingMode || 'user'
+                });
             } catch (camErr2) {
                 var stWarn = document.getElementById('msb-call-status');
                 if (stWarn) stWarn.textContent = '⚠️ Камера занята (идёт аудио)';
@@ -4468,15 +4478,33 @@ async function getMsbMicStream(withVideo) {
 window.switchMsbCallCamera = async function() {
     if (!msbCall.isVideo || !msbCall.lkRoom || !msbCall.lkRoom.localParticipant) return;
     var nextFacing = (msbCall.facingMode === 'user') ? 'environment' : 'user';
+    var localVid = document.getElementById('msb-local-call-video');
+    var LK = window.LivekitClient;
     try {
-        await msbCall.lkRoom.localParticipant.setCameraEnabled(false);
-        var pub = await msbCall.lkRoom.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
-        msbCall.facingMode = nextFacing;
-        var localVid = document.getElementById('msb-local-call-video');
-        if (localVid && pub && pub.track) {
-            pub.track.attach(localVid);
-            localVid.style.transform = (nextFacing === 'user') ? 'scaleX(-1)' : 'none';
-            localVid.play().catch(function() {});
+        var oldCamPub = null;
+        msbCall.lkRoom.localParticipant.videoTrackPublications.forEach(function(pub) {
+            if (pub && pub.track) {
+                oldCamPub = pub;
+                try { pub.track.detach(); } catch (e) {}
+                try { pub.track.stop(); } catch (e) {}
+            }
+        });
+        if (oldCamPub && oldCamPub.track) {
+            await msbCall.lkRoom.localParticipant.unpublishTrack(oldCamPub.track, true);
+        }
+
+        var newTrack = await openMsbCallVideoTrack(nextFacing);
+        if (newTrack) {
+            var newPub = await msbCall.lkRoom.localParticipant.publishTrack(newTrack, {
+                name: 'camera',
+                source: LK ? LK.Track.Source.Camera : undefined
+            });
+            msbCall.facingMode = nextFacing;
+            if (localVid && newPub && newPub.track) {
+                newPub.track.attach(localVid);
+                localVid.style.transform = (nextFacing === 'user') ? 'scaleX(-1)' : 'none';
+                localVid.play().catch(function() {});
+            }
         }
     } catch (e) {}
 };
