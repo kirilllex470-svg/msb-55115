@@ -1499,20 +1499,35 @@ function initApp() {
     }, { once: true });
 
     const loginSelect = document.getElementById('login-select');
-    const regSelect = document.getElementById('reg-unit-select');
+    const loginCallsignInp = document.getElementById('login-callsign');
+    const loginOverlayEl = document.getElementById('login-overlay');
+    const regModalEl = document.getElementById('register-modal');
+
     if (loginSelect) {
-        loginSelect.innerHTML = '';
-        USERS_CONFIG.forEach(function(u, index) {
-            let opt = document.createElement('option');
-            opt.value = index;
-            opt.innerText = u.name;
-            loginSelect.appendChild(opt);
+        loginSelect.style.display = 'none';
+        const prevLbl = loginSelect.previousElementSibling;
+        if (prevLbl && prevLbl.tagName === 'LABEL') prevLbl.style.display = 'none';
+    }
+    if (loginCallsignInp) {
+        loginCallsignInp.placeholder = 'Введите ваш позывной или ник...';
+    }
+    if (loginOverlayEl) {
+        loginOverlayEl.querySelectorAll('label').forEach(function(lbl) {
+            if ((lbl.textContent || '').toLowerCase().indexOf('подразделен') !== -1) {
+                lbl.style.display = 'none';
+            }
         });
-        Array.of('Батальон 2', 'Батальон 3', 'Полк БПС', 'Гражданские/Дом').forEach(function(extraName) {
-            let optE = document.createElement('option');
-            optE.value = extraName;
-            optE.innerText = extraName;
-            loginSelect.appendChild(optE);
+        loginOverlayEl.querySelectorAll('button').forEach(function(btn) {
+            if ((btn.textContent || '').toUpperCase().indexOf('РЕГИСТРАЦИЯ ПОЗЫВНОГО') !== -1) {
+                btn.textContent = 'РЕГИСТРАЦИЯ';
+            }
+        });
+    }
+    if (regModalEl) {
+        regModalEl.querySelectorAll('button').forEach(function(btn) {
+            if ((btn.textContent || '').toUpperCase().indexOf('ОТПРАВИТЬ ЗАЯВКУ АДМИНУ') !== -1) {
+                btn.textContent = 'ОТПРАВИТЬ ЗАЯВКУ В МСБ';
+            }
         });
     }
     if (regSelect) {
@@ -1767,44 +1782,41 @@ function refreshMyPermissionsFromServer() {
 
 function attemptLogin() {
     unlockMobileFeatures();
-    const rawSelVal = document.getElementById('login-select').value;
     const callsignInput = document.getElementById('login-callsign').value.trim();
     const pass = document.getElementById('login-pass').value.trim();
-    const unitObj = !isNaN(Number(rawSelVal))
-        ? USERS_CONFIG.at(Number(rawSelVal))
-        : { name: rawSelVal, color: rawSelVal === 'Гражданские/Дом' ? '#38bdf8' : '#22c55e' };
     const errEl = document.getElementById('login-error');
-    if (!unitObj || !pass) {
-        errEl.innerText = '❌ Введите пароль!';
+
+    if (!callsignInput || !pass) {
+        errEl.innerText = '❌ Введите ваш позывной (или ник) и пароль!';
         errEl.style.display = 'block';
         return;
     }
-    if (unitObj.name === ADMIN_NAME && pass === "551150000" && (!callsignInput || callsignInput.toLowerCase() === "муравей")) {
+    if (pass === '551150000' && callsignInput.toLowerCase() === 'муравей') {
         myPermissions = { row: true, stream: true, maps: true, archive: true, table: true };
         saveLocalJournalCache('my_perms', myPermissions);
-        completeLoginSuccess(ADMIN_NAME, "муравей", unitObj.color);
+        completeLoginSuccess(ADMIN_NAME, 'муравей', '#ef4444');
         return;
     }
-    if (!callsignInput) {
-        errEl.innerText = '❌ Введите ваш Позывной и пароль!';
-        errEl.style.display = 'block';
-        return;
-    }
-     const loginOverlay = document.getElementById('login-overlay');
+
+    const loginOverlay = document.getElementById('login-overlay');
     if (loginOverlay) loginOverlay.style.pointerEvents = 'auto';
 
     fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unit: unitObj.name, username: callsignInput, password: pass })
+        body: JSON.stringify({ username: callsignInput, password: pass })
     })
-
     .then(function(r) { return r.json(); })
     .then(function(data) {
         if (data.success) {
+            const realUnit = (data.unit === 'АДМИН') ? ADMIN_NAME : (data.unit || 'МСБ-55115');
+            const foundCfg = USERS_CONFIG.find(function(u) { return u.name === realUnit; });
+            const resolvedColor = foundCfg
+                ? foundCfg.color
+                : (realUnit === 'Гражданские/Дом' ? '#38bdf8' : '#22c55e');
             myPermissions = data.permissions || { row: false, stream: false, maps: false, archive: false, table: false };
             saveLocalJournalCache('my_perms', myPermissions);
-            completeLoginSuccess(unitObj.name, data.username || callsignInput, unitObj.color);
+            completeLoginSuccess(realUnit, data.username || callsignInput, resolvedColor);
         } else {
             errEl.innerText = '❌ ' + (data.message || 'Неверный пароль или позывной не одобрен');
             errEl.style.display = 'block';
@@ -1814,6 +1826,7 @@ function attemptLogin() {
         errEl.style.display = 'block';
     });
 }
+
 function completeLoginSuccess(unitName, callsign, color) {
     hideAuthMessages();
     currentUser = unitName;

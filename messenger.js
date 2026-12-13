@@ -2962,7 +2962,7 @@ function openSystemDirectoryModal() {
     modal.style.display = 'flex';
 
     refreshMsbPopulationCounter();
-
+}
 window.closeSystemDirectoryModal = closeSystemDirectoryModal;
 window.revealSystemDirectoryList = revealSystemDirectoryList;
 window.backToSpacePlanetsView = backToSpacePlanetsView;
