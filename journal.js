@@ -1499,6 +1499,7 @@ function initApp() {
     }, { once: true });
 
     const loginSelect = document.getElementById('login-select');
+    const regSelect = document.getElementById('reg-unit-select');
     const loginCallsignInp = document.getElementById('login-callsign');
     const loginOverlayEl = document.getElementById('login-overlay');
     const regModalEl = document.getElementById('register-modal');
