@@ -605,57 +605,6 @@ jobs:
                       } else if ("call_end".equals(type)) {
                           String to = msg.optString("to", "").trim().toLowerCase();
                           if (to.equals(myLow)) MsbFcmService.stopCallRingtone(this);
-                      } else if ("chat_new_msg".equals(type)) {
-                          String room = msg.optString("room", "").toLowerCase();
-                          JSONObject m = msg.optJSONObject("msg");
-                          if (m == null) return;
-                          String sender = m.optString("sender", "");
-                          if (sender.trim().toLowerCase().equals(myLow)) return;
-                          String pair = room.contains("_") ? room.substring(0, room.indexOf('_')) : room;
-                          if (!pair.contains(myLow) && !room.startsWith("group_")) return;
-
-                          String mType = m.optString("type", "text");
-                          String body = "audio".equals(mType) ? "🎙️ Голосовое сообщение"
-                              : "video".equals(mType) ? "🎥 Видео-кружок"
-                              : "file".equals(mType) ? "📎 Файл"
-                              : m.optString("text", "Новое сообщение");
-
-                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                          if (nm == null) return;
-                          ensureHighPriorityChannel(nm);
-                          Intent openIntent = new Intent(this, MainActivity.class);
-                          openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                          int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-                          PendingIntent pi = PendingIntent.getActivity(this, 3, openIntent, piFlags);
-                          String tag = "msb_bg_" + m.optString("id", String.valueOf(System.currentTimeMillis()));
-                          int nid = tag.hashCode() & 0x7fffffff;
-                          nm.notify(tag, nid, buildThemedAlertNotification(
-                              this, ALERT_CH, sender, body,
-                              resolveThemeBgColor(this), resolveThemeAccentColor(this),
-                              null, pi, false, sender, tag, nid
-                          ));
-                      } else if ("admin_alert".equals(type)) {
-                          String target = msg.optString("target", "").trim().toLowerCase();
-                          String sender = msg.optString("sender", "МСБ-55115");
-                          String text = msg.optString("text", "Новое оповещение");
-                          String uLow = u.trim().toLowerCase();
-                          boolean match = "всем".equals(target) || target.equals(myLow) || (!uLow.isEmpty() && target.equals(uLow));
-                          if (!match || sender.toLowerCase().contains(myLow)) return;
-
-                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                          if (nm == null) return;
-                          ensureHighPriorityChannel(nm);
-                          Intent openIntent = new Intent(this, MainActivity.class);
-                          openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                          int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-                          PendingIntent pi = PendingIntent.getActivity(this, 4, openIntent, piFlags);
-                          String tag = "msb_bg_alert_" + System.currentTimeMillis();
-                          int nid = tag.hashCode() & 0x7fffffff;
-                          nm.notify(tag, nid, buildThemedAlertNotification(
-                              this, ALERT_CH, sender, text,
-                              resolveThemeBgColor(this), resolveThemeAccentColor(this),
-                              null, pi, false, sender, tag, nid
-                          ));
                       }
                   } catch (Exception ignored) {}
               }
