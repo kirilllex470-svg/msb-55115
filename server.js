@@ -986,19 +986,19 @@ const server = http.createServer(function(req, res) {
     if (req.method === 'POST' && urlPath === '/api/auth/login') {
         return readBodyJSON(req, function(err, data) {
             if (err || !data || !data.username || !data.password) {
-                return sendJsonCompressed(req, res, 400, { success: false, message: 'Пустые поля' });
+                return sendJsonCompressed(req, res, 400, { success: false, message: 'Заполните позывной (ник) и пароль' });
             }
-            const u = usersDB[data.username.trim().toLowerCase()];
-            if (!u) {
-                return sendJsonCompressed(req, res, 200, { success: false, message: 'Позывной не найден. Нажмите "Регистрация"!' });
+            const unit = String(data.unit || '').trim();
+            const key = String(data.username).trim().toLowerCase();
+            const pass = String(data.password).trim();
+            const u = usersDB[key];
+            if (!u || (unit && u.unit !== unit) || u.password !== pass) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Неверный позывной (ник) или пароль!' });
             }
-            if (u.password !== data.password.trim()) {
-                return sendJsonCompressed(req, res, 200, { success: false, message: 'Неверный пароль!' });
+            if (!u.approved) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Ваша заявка еще на проверке у АДМИНА!' });
             }
-            if (u.approved === false) {
-                return sendJsonCompressed(req, res, 200, { success: false, message: '⏳ Заявка еще не одобрена АДМИНОМ!' });
-            }
-            markUserOnline(u.username);
+            markUserOnline(key);
             return sendJsonCompressed(req, res, 200, {
                 success: true,
                 username: u.username,
