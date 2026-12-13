@@ -912,17 +912,29 @@ jobs:
                   NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm == null) return;
                   MsbKeepAliveService.ensureHighPriorityChannel(nm);
+                  String rawSender = data.get("sender");
+                  String cleanSenderKey = (rawSender != null && !rawSender.trim().isEmpty())
+                      ? rawSender.trim().toLowerCase()
+                      : "";
+                  String notifTag = !cleanSenderKey.isEmpty()
+                      ? ("msb_chat_" + cleanSenderKey)
+                      : (data.get("tag") != null && !data.get("tag").isEmpty()
+                          ? data.get("tag")
+                          : ("msb_alert_" + (title + "_" + body).hashCode()));
+                  int notifId = notifTag.hashCode() & 0x7fffffff;
+
                   Intent openIntent = new Intent(this, MainActivity.class);
                   openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  if (rawSender != null && !rawSender.trim().isEmpty()) {
+                      openIntent.putExtra("open_chat_sender", rawSender.trim());
+                  }
                   int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) piFlags |= PendingIntent.FLAG_IMMUTABLE;
-                  PendingIntent pi = PendingIntent.getActivity(this, 2, openIntent, piFlags);
-                  String notifTag = data.get("tag");
-                  if (notifTag == null || notifTag.isEmpty()) notifTag = "msb_alert_" + (title + "_" + body).hashCode();
-                  int notifId = notifTag.hashCode() & 0x7fffffff;
+                  PendingIntent pi = PendingIntent.getActivity(this, notifId, openIntent, piFlags);
+
                   nm.notify(notifTag, notifId, MsbKeepAliveService.buildThemedAlertNotification(
                       this, MsbKeepAliveService.ALERT_CH, title, body,
-                      bgCol, accCol, avatarBmp, pi, false, data.get("sender"), notifTag, notifId
+                      bgCol, accCol, avatarBmp, pi, false, rawSender, notifTag, notifId
                   ));
               }
           }
@@ -1459,6 +1471,18 @@ jobs:
                       String safeAct = (action != null ? action : "open");
                       evalJs("if(window.onNativeCallIntent)window.onNativeCallIntent('" + safeCaller + "','" + safeAct + "');");
                   }
+                  final String chatSender = intent.getStringExtra("open_chat_sender");
+                  if (chatSender != null && !chatSender.isEmpty()) {
+                      intent.removeExtra("open_chat_sender");
+                      String cleanKey = chatSender.trim().toLowerCase();
+                      String tag = "msb_chat_" + cleanKey;
+                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) {
+                          nm.cancel(tag, tag.hashCode() & 0x7fffffff);
+                      }
+                      String safeSender = chatSender.replace("'", "\\'");
+                      evalJs("if(window.onNativeChatIntent)window.onNativeChatIntent('" + safeSender + "');");
+                  }
               }
 
               private void applyNativeBarTheme() {}
@@ -1677,11 +1701,24 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public void cancelChatNotification(final String senderName) {
+                      try {
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm == null) return;
+                          if (senderName != null && !senderName.trim().isEmpty()) {
+                              String tag = "msb_chat_" + senderName.trim().toLowerCase();
+                              nm.cancel(tag, tag.hashCode() & 0x7fffffff);
+                          }
+                      } catch (Exception ignored) {}
+                  }
+
+                  @JavascriptInterface
                   public void minimizeApp() {
                       runOnUiThread(() -> {
                           try { moveTaskToBack(true); } catch (Exception ignored) {}
                       });
                   }
+
                   @JavascriptInterface
                   public void setChatBarVisible(final boolean v) {
                       if (!v) runOnUiThread(() -> hideNativeKeyboard());
