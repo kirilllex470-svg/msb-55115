@@ -2049,10 +2049,7 @@ function sendLocalNotification(target, text, sender, notifId) {
     const meta = getMsbThemeMeta();
 
     if (window.MsbNative && typeof window.MsbNative.notify === 'function') {
-        try {
-            window.MsbNative.notify(title, body, String(notifId || dedupKey), '#00000000|' + meta.color);
-            return;
-        } catch (e) {}
+        return;
     }
 
     if (window.MsbDesktop && typeof window.MsbDesktop.notify === 'function') {
