@@ -984,6 +984,7 @@ jobs:
               private Room lkRoom;
 
               private android.media.MediaRecorder phoneRecorder = null;
+              private livekit.org.webrtc.EglBase sharedEglBase = null;
               private livekit.org.webrtc.EglRenderer recEglRenderer = null;
               private io.livekit.android.room.track.VideoTrack attachedRecTrack = null;
               private String activeRecDisplayPath = "";
@@ -1078,9 +1079,11 @@ jobs:
                       phoneRecorder.setVideoEncodingBitRate(2200000);
                       phoneRecorder.prepare();
 
-                      livekit.org.webrtc.EglBase eglBase = livekit.org.webrtc.EglBase.create();
+                      if (sharedEglBase == null) {
+                          sharedEglBase = livekit.org.webrtc.EglBase.create(null, livekit.org.webrtc.EglBase.CONFIG_RECORDABLE);
+                      }
                       recEglRenderer = new livekit.org.webrtc.EglRenderer("MsbMp4Rec");
-                      recEglRenderer.init(eglBase.getEglBaseContext(), livekit.org.webrtc.EglBase.CONFIG_RECORDABLE, new livekit.org.webrtc.GlRectDrawer());
+                      recEglRenderer.init(sharedEglBase.getEglBaseContext(), livekit.org.webrtc.EglBase.CONFIG_RECORDABLE, new livekit.org.webrtc.GlRectDrawer());
                       recEglRenderer.createEglSurface(phoneRecorder.getSurface());
 
                       attachedRecTrack = foundTrack;
@@ -1195,10 +1198,17 @@ jobs:
                           String lkToken = json.optString("token", "");
                           if (lkUrl.isEmpty() || lkToken.isEmpty()) return;
 
+                          if (sharedEglBase == null) {
+                              sharedEglBase = livekit.org.webrtc.EglBase.create(null, livekit.org.webrtc.EglBase.CONFIG_RECORDABLE);
+                          }
                           lkRoom = LiveKit.INSTANCE.create(
                               getApplicationContext(),
                               new RoomOptions(),
-                              new LiveKitOverrides()
+                              new LiveKitOverrides(
+                                  null, null, null, null, null,
+                                  sharedEglBase,
+                                  null, null, null, null, null, null, null
+                              )
                           );
 
                           lkRoom.connect(lkUrl, lkToken, new ConnectOptions(), new Continuation<Unit>() {
@@ -1331,7 +1341,12 @@ jobs:
                       try { lkRoom.disconnect(); lkRoom.release(); } catch (Exception ignored) {}
                       lkRoom = null;
                   }
+                  if (sharedEglBase != null) {
+                      try { sharedEglBase.release(); } catch (Exception ignored) {}
+                      sharedEglBase = null;
+                  }
                   sendJson(directWs, "sroom_stop_broadcast");
+
                   if (directWs != null) {
                       try { directWs.close(1000, "stop"); } catch (Exception ignored) {}
                   }
