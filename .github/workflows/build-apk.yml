@@ -1207,9 +1207,9 @@ jobs:
                               getApplicationContext(),
                               new RoomOptions(),
                               new LiveKitOverrides(
-                                  null, null, null, null, null,
+                                  null, null, null, null,
                                   sharedEglBase,
-                                  null, null, null, null, null, null, null
+                                  null
                               )
                           );
 
