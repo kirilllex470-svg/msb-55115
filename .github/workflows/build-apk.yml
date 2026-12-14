@@ -1751,8 +1751,11 @@ jobs:
                       WebSettings ws = wv.getSettings();
                       ws.setJavaScriptEnabled(true);
                       ws.setDomStorageEnabled(true);
+                      ws.setLoadsImagesAutomatically(true);
+                      ws.setBlockNetworkImage(false);
                       ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                       ws.setMediaPlaybackRequiresUserGesture(false);
+
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                           ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
                       }
