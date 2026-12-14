@@ -38,11 +38,18 @@ window.probeWhiteListRoute = async function() {
 
 window.resolveMsbMediaUrl = function(u) {
     if (!u) return '';
-    if (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//')) {
-        return API_ORIGIN + u;
+    if (typeof u === 'string') {
+        if (u.startsWith('data:') || u.startsWith('blob:')) return u;
+        if (u.startsWith('/') && !u.startsWith('//')) {
+            return (window.API_ORIGIN || API_ORIGIN || AMVERA_ORIGIN) + u;
+        }
+        if (IS_LOCAL_APK && u.indexOf('http://130.49.211') === 0 && (window.API_ORIGIN || API_ORIGIN) === AMVERA_ORIGIN) {
+            return u.replace('http://130.49.211.32', AMVERA_ORIGIN);
+        }
     }
     return u;
 };
+
 
 if (IS_LOCAL_APK) {
     const origFetch = window.fetch.bind(window);
@@ -4480,7 +4487,7 @@ function onMsbCallConnected() {
     }, 1000);
 }
 async function openMsbCallVideoTrack(facing) {
-    var base = { width: { ideal: 720, max: 1280 }, height: { ideal: 960, max: 1280 }, frameRate: { ideal: 24, max: 30 } };
+    var base = { width: { ideal: 720, max: 1280 }, height: { ideal: 1280, max: 1920 }, aspectRatio: { ideal: 0.5625 }, frameRate: { ideal: 24, max: 30 } };
     try {
         var s1 = await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { facingMode: { exact: facing } }), audio: false });
         if (s1 && s1.getVideoTracks().length > 0) return s1.getVideoTracks()[0];
