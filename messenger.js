@@ -7521,26 +7521,43 @@ window.toggleSroomScreenRecording = async function () {
 
   if (msbStreamHub.localScreenStream && msbStreamHub.localScreenStream.getVideoTracks().length > 0) {
     recordStream = msbStreamHub.localScreenStream;
-  } else if (player && player.srcObject && player.srcObject.getVideoTracks().length > 0) {
+  } else if (msbLiveKitRoom && msbLiveKitRoom.localParticipant) {
+    var lkTracks = [];
+    msbLiveKitRoom.localParticipant.trackPublications.forEach(function (pub) {
+      if (pub && pub.track && pub.track.mediaStreamTrack) {
+        lkTracks.push(pub.track.mediaStreamTrack);
+      }
+    });
+    if (lkTracks.length > 0) recordStream = new MediaStream(lkTracks);
+  }
+
+  if (!recordStream && player && player.srcObject && player.srcObject.getVideoTracks().length > 0) {
     recordStream = player.srcObject;
-  } else if (player && typeof player.captureStream === 'function' && player.readyState >= 2) {
+  } else if (!recordStream && player && typeof player.captureStream === 'function' && player.readyState >= 2) {
     try { recordStream = player.captureStream(); } catch (e) {}
   }
 
+  // Если ведущий нажал «⏺ Запись» до запуска «🖥 Экран» или в APK — запрашиваем захват экрана и автоматически запускаем трансляцию!
   if (!recordStream && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
     try {
       recordStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 20, max: 24 } },
+        video: { cursor: 'always', width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 24, max: 30 } },
         audio: true
       });
       sroomRecState.ownCaptureStream = recordStream;
+      if (msbStreamHub.currentRoom && !msbStreamHub.isBroadcaster) {
+        var meHost = getActiveChatIdentity();
+        if (meHost) activateLocalBroadcastStream(recordStream, meHost);
+      }
     } catch (e) {
       return;
     }
   }
 
   if (!recordStream) {
-    alert('⚠️ Дождитесь появления картинки трансляции на экране, затем нажмите «⏺ Запись».');
+    alert(msbStreamHub.isBroadcaster
+      ? '⚠️ На этом устройстве запись экрана доступна через системный захват Android (проверьте обновление APK).'
+      : '⚠️ Дождитесь появления картинки трансляции на экране, затем нажмите «⏺ Запись».');
     return;
   }
 
@@ -8717,8 +8734,9 @@ window.onNativeScreenShareReady = function (granted) {
   }
   if (btn) btn.textContent = '⏹ Стоп';
   if (stBar) stBar.textContent = '🟢 Захват экрана запущен (Selectel SFU)!';
+  var recStartBtn = document.getElementById('msb-sroom-rec-start-btn');
+  if (recStartBtn) recStartBtn.style.display = 'inline-block';
 };
-
 
 // Обратная совместимость со старыми версиями APK (покадровая передача Base64)
 /* === МОДУЛЬ ОБНОВЛЕНИЙ МСБ-55115 (ЧАСТЬ 1/5: КАСТОМНЫЕ SVG-СМАЙЛЫ) === */
