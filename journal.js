@@ -3545,6 +3545,14 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
                 aEl.play().catch(function() {});
             }
             onMsbCallConnected();
+            if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
+                setTimeout(function() {
+                    if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
+                }, 300);
+                setTimeout(function() {
+                    if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
+                }, 1200);
+            }
         }
     }
 
@@ -3705,8 +3713,8 @@ function ensureMsbCallModal() {
     videoStage.id = 'msb-call-video-stage';
     videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45);';
     videoStage.innerHTML =
-        '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:cover; background:#000;"></video>' +
-        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:cover; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>';
+        '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:contain; background:#000;"></video>' +
+        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:contain; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>';
 
     var av = document.createElement('div');
     av.id = 'msb-call-avatar';
@@ -4435,7 +4443,7 @@ function onMsbCallConnected() {
     }, 1000);
 }
 async function openMsbCallVideoTrack(facing) {
-    var base = { width: { ideal: 720, max: 1280 }, height: { ideal: 960, max: 1280 }, frameRate: { ideal: 24, max: 30 } };
+    var base = { width: { ideal: 640, max: 960 }, height: { ideal: 480, max: 720 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 24, max: 30 } };
     try {
         var s1 = await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { facingMode: { exact: facing } }), audio: false });
         if (s1 && s1.getVideoTracks().length > 0) return s1.getVideoTracks()[0];
