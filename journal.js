@@ -3543,31 +3543,17 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
                 aEl.muted = false;
                 aEl.volume = 1.0;
                 aEl.play().catch(function() {});
-                try {
-                    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-                    if (audioCtx.state === 'suspended') audioCtx.resume();
-                    var ms = aEl.srcObject || (track.mediaStreamTrack ? new MediaStream([track.mediaStreamTrack]) : null);
-                    if (ms) {
-                        var srcN = audioCtx.createMediaStreamSource(ms);
-                        var compN = audioCtx.createDynamicsCompressor();
-                        compN.threshold.value = -22;
-                        compN.knee.value = 18;
-                        compN.ratio.value = 6;
-                        compN.attack.value = 0.005;
-                        compN.release.value = 0.12;
-                        var gainN = audioCtx.createGain();
-                        gainN.gain.value = msbCall.speaker ? 2.8 : 1.15;
-                        srcN.connect(compN);
-                        compN.connect(gainN);
-                        gainN.connect(audioCtx.destination);
-                        msbCall._gainNode = gainN;
-                        aEl.muted = true;
-                    }
-                } catch (eAmp) {
-                    aEl.muted = false;
-                }
             }
             onMsbCallConnected();
+            if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
+                setTimeout(function() {
+                    if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
+                }, 300);
+                setTimeout(function() {
+                    if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
+                }, 1200);
+            }
+
             if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
                 setTimeout(function() {
                     if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
@@ -4494,10 +4480,7 @@ function onMsbCallConnected() {
     }, 1000);
 }
 async function openMsbCallVideoTrack(facing) {
-    var isPortraitPhone = window.innerHeight > window.innerWidth;
-    var base = isPortraitPhone
-        ? { width: { ideal: 540, max: 720 }, height: { ideal: 720, max: 960 }, aspectRatio: { ideal: 0.75 }, frameRate: { ideal: 24, max: 30 } }
-        : { width: { ideal: 640, max: 960 }, height: { ideal: 480, max: 720 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 24, max: 30 } };
+    var base = { width: { ideal: 720, max: 1280 }, height: { ideal: 960, max: 1280 }, frameRate: { ideal: 24, max: 30 } };
     try {
         var s1 = await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { facingMode: { exact: facing } }), audio: false });
         if (s1 && s1.getVideoTracks().length > 0) return s1.getVideoTracks()[0];
