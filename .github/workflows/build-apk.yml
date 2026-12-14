@@ -127,7 +127,7 @@ jobs:
 
           import base64
           g_url = base64.b64decode("aHR0cHM6Ly9tYXZlbi1jZW50cmFsLnN0b3JhZ2UtZG93bmxvYWQuZ29vZ2xlYXBpcy5jb20vbWF2ZW4y").decode("utf-8")
-          mirror = f'google()\n maven {{ url "{g_url}" }}\n maven {{ url "https://jitpack.io" }}\n '
+          mirror = "google()\n maven { url \"" + g_url + "\" }\n maven { url \"https://jitpack.io\" }\n "
           for fname in ["android/build.gradle", "android/settings.gradle"]:
               if os.path.exists(fname):
                   txt = open(fname, encoding="utf-8").read()
