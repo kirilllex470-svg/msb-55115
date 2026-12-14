@@ -1952,8 +1952,24 @@ jobs:
                       return false;
                   }
                   private Runnable audioKeepTask = null;
+                  private android.media.audiofx.LoudnessEnhancer callLoudnessBoost = null;
+
+                  private void setSpeakerLoudnessBoost(boolean enable) {
+                      try {
+                          if (enable) {
+                              if (callLoudnessBoost == null) {
+                                  callLoudnessBoost = new android.media.audiofx.LoudnessEnhancer(0);
+                              }
+                              callLoudnessBoost.setTargetGain(1100);
+                              callLoudnessBoost.setEnabled(true);
+                          } else if (callLoudnessBoost != null) {
+                              callLoudnessBoost.setEnabled(false);
+                          }
+                      } catch (Exception ignored) {}
+                  }
 
                   private void applySpeakerRoute(android.media.AudioManager am, boolean on) {
+
                       if (am == null) return;
                       am.requestAudioFocus(null, android.media.AudioManager.STREAM_VOICE_CALL, android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
                       am.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
@@ -1967,6 +1983,7 @@ jobs:
                               }
                           }
                           am.setSpeakerphoneOn(true);
+                          setSpeakerLoudnessBoost(true);
                           try {
                               int maxVol = am.getStreamMaxVolume(android.media.AudioManager.STREAM_VOICE_CALL);
                               int curVol = am.getStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL);
@@ -1974,6 +1991,7 @@ jobs:
                           } catch (Exception ignored) {}
                       } else {
                           am.setSpeakerphoneOn(false);
+                          setSpeakerLoudnessBoost(false);
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                               for (android.media.AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
                                   if (dev.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
@@ -2023,6 +2041,11 @@ jobs:
                       runOnUiThread(() -> {
                           try {
                               setIncomingCallLockScreenMode(false);
+                              setSpeakerLoudnessBoost(false);
+                              if (callLoudnessBoost != null) {
+                                  try { callLoudnessBoost.release(); } catch (Exception ignored) {}
+                                  callLoudnessBoost = null;
+                              }
                               if (audioKeepTask != null) {
                                   getWindow().getDecorView().removeCallbacks(audioKeepTask);
                                   audioKeepTask = null;
