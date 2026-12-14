@@ -3484,13 +3484,11 @@ if (msg.type === 'sroom_start_broadcast') {
                                 cl.isNativeCastWs = false;
                             }
                         });
-                        broadcastToStreamRoom(r.id, { type: 'sroom_closed', roomId: r.id });
-                        delete msbStreamRooms[r.id];
+                        broadcastToStreamRoom(r.id, { type: 'sroom_broadcast_stopped', roomId: r.id });
                         broadcastWS({ type: 'sroom_list_updated' });
                     }
                     return;
                 }
-
 
                 if (msg.type === 'sroom_media_chunk' && msg.chunk) {
                     if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
@@ -4010,14 +4008,12 @@ function transcribeAudioOfflineWhisper(inputAudioPath) {
     });
 }
 
-// Прогрев Whisper при старте отключён для экономии RAM при запуске на Amvera
-// setTimeout(function() {
-//     try { getWhisperWorker(); } catch (e) {}
-// }, 3000);
+setTimeout(function() {
+    try { getWhisperWorker(); } catch (e) {}
+}, 3000);
 
 
 const PORT = process.env.PORT || 3000;
-
 server.listen(PORT, '0.0.0.0', function() {
     console.log('🚀 ЕДИНЫЙ СЕРВЕР МСБ-55115 ЗАПУЩЕН НА ПОРТУ ' + PORT + ' | СБОРКА: ' + SERVER_BOOT_TIME);
 });
