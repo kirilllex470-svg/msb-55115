@@ -3543,6 +3543,29 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
                 aEl.muted = false;
                 aEl.volume = 1.0;
                 aEl.play().catch(function() {});
+                try {
+                    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (audioCtx.state === 'suspended') audioCtx.resume();
+                    var ms = aEl.srcObject || (track.mediaStreamTrack ? new MediaStream([track.mediaStreamTrack]) : null);
+                    if (ms) {
+                        var srcN = audioCtx.createMediaStreamSource(ms);
+                        var compN = audioCtx.createDynamicsCompressor();
+                        compN.threshold.value = -22;
+                        compN.knee.value = 18;
+                        compN.ratio.value = 6;
+                        compN.attack.value = 0.005;
+                        compN.release.value = 0.12;
+                        var gainN = audioCtx.createGain();
+                        gainN.gain.value = msbCall.speaker ? 2.8 : 1.15;
+                        srcN.connect(compN);
+                        compN.connect(gainN);
+                        gainN.connect(audioCtx.destination);
+                        msbCall._gainNode = gainN;
+                        aEl.muted = true;
+                    }
+                } catch (eAmp) {
+                    aEl.muted = false;
+                }
             }
             onMsbCallConnected();
             if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
