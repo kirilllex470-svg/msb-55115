@@ -5048,21 +5048,113 @@ window.seekMsbVoice = seekMsbVoice;
 
 
 function downloadChatAttachment(e, filePath, fileName) {
+    if (e) e.preventDefault();
+    var triggerEl = (e && e.currentTarget) ? e.currentTarget : null;
+    if (triggerEl && triggerEl.getAttribute('data-downloading') === '1') return false;
+
     var baseOrig = window.API_ORIGIN || location.origin;
     var fullUrl = filePath.indexOf('http') === 0 ? filePath : (baseOrig + filePath);
     var dlUrl = fullUrl + (fullUrl.indexOf('?') === -1 ? '?' : '&') + 'dl=1&name=' + encodeURIComponent(fileName || 'file');
+
+    var origHTML = triggerEl ? triggerEl.innerHTML : '';
+    var progressBar = null;
+    var labelSpan = null;
+
+    if (triggerEl) {
+        triggerEl.setAttribute('data-downloading', '1');
+        triggerEl.classList.add('msb-dl-anim-btn', 'is-downloading');
+        triggerEl.classList.remove('is-done');
+        triggerEl.innerHTML =
+            '<span class="msb-dl-progress-bg"></span>' +
+            '<span class="msb-dl-btn-content">' +
+                '<span class="msb-dl-spinner"></span>' +
+                '<span class="msb-dl-label">Загрузка... 0%</span>' +
+            '</span>';
+        progressBar = triggerEl.querySelector('.msb-dl-progress-bg');
+        labelSpan = triggerEl.querySelector('.msb-dl-label');
+    }
+
+    var finishAnim = function(isError) {
+        if (!triggerEl) return;
+        triggerEl.removeAttribute('data-downloading');
+        triggerEl.classList.remove('is-downloading');
+        if (!isError) {
+            triggerEl.classList.add('is-done');
+            if (progressBar) progressBar.style.width = '100%';
+            if (triggerEl.querySelector('.msb-dl-spinner')) {
+                triggerEl.querySelector('.msb-dl-spinner').outerHTML = '<span>✅</span>';
+            }
+            if (labelSpan) labelSpan.textContent = 'Сохранено!';
+        } else {
+            if (labelSpan) labelSpan.textContent = '❌ Ошибка загрузки';
+        }
+        setTimeout(function() {
+            if (triggerEl) {
+                triggerEl.classList.remove('is-done');
+                triggerEl.innerHTML = origHTML;
+            }
+        }, 2200);
+    };
+
+    // В Android APK запускаем нативную загрузку в Download с имитацией плавной шкалы прогресса
     if (window.MsbNative && typeof window.MsbNative.downloadFile === 'function') {
-        if (e) e.preventDefault();
         window.MsbNative.downloadFile(dlUrl, fileName || 'file');
+        var fakePct = 10;
+        var fakeTimer = setInterval(function() {
+            fakePct = Math.min(95, fakePct + 18);
+            if (progressBar) progressBar.style.width = fakePct + '%';
+            if (labelSpan) labelSpan.textContent = 'Скачивание... ' + fakePct + '%';
+        }, 180);
+        setTimeout(function() {
+            clearInterval(fakeTimer);
+            finishAnim(false);
+        }, 1150);
         return false;
     }
-    if (e) e.preventDefault();
-    var a = document.createElement('a');
-    a.href = dlUrl;
-    a.download = fileName || 'file';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+
+    // В браузере скачиваем через поток fetch с точным расчётом процентов по байтам
+    fetch(dlUrl)
+        .then(function(res) {
+            if (!res.ok) throw new Error('HTTP_' + res.status);
+            var total = Number(res.headers.get('Content-Length') || 0);
+            if (!res.body || typeof res.body.getReader !== 'function') {
+                return res.blob();
+            }
+            var reader = res.body.getReader();
+            var received = 0;
+            var chunks = [];
+            function pump() {
+                return reader.read().then(function(step) {
+                    if (step.done) {
+                        return new Blob(chunks);
+                    }
+                    chunks.push(step.value);
+                    received += step.value.byteLength;
+                    var pct = total > 0
+                        ? Math.min(99, Math.round((received / total) * 100))
+                        : Math.min(95, Math.round(received / 10240));
+                    if (progressBar) progressBar.style.width = pct + '%';
+                    if (labelSpan) labelSpan.textContent = 'Скачивание... ' + pct + '%';
+                    return pump();
+                });
+            }
+            return pump();
+        })
+        .then(function(blob) {
+            var blobUrl = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = fileName || 'file';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function() { URL.revokeObjectURL(blobUrl); }, 5000);
+            finishAnim(false);
+        })
+        .catch(function() {
+            finishAnim(true);
+        });
+
     return false;
 }
 window.downloadChatAttachment = downloadChatAttachment;
