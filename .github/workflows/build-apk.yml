@@ -185,9 +185,9 @@ jobs:
               ct = "<application android:usesCleartextTraffic=\"true\" android:hardwareAccelerated=\"true\" android:largeHeap=\"true\""
               s = s.replace("<application", ct, 1)
           if "windowSoftInputMode" in s:
-              s = s.replace("android:windowSoftInputMode=\"adjustPan\"", "android:showWhenLocked=\"true\" android:turnScreenOn=\"true\" android:windowSoftInputMode=\"adjustResize\"")
+              s = s.replace("android:windowSoftInputMode=\"adjustPan\"", "android:windowSoftInputMode=\"adjustResize\"")
           else:
-              s = s.replace("<activity", "<activity android:showWhenLocked=\"true\" android:turnScreenOn=\"true\" android:windowSoftInputMode=\"adjustResize\"", 1)
+              s = s.replace("<activity", "<activity android:windowSoftInputMode=\"adjustResize\"", 1)
           svc = "\n".join([
               " <meta-data",
               " android:name=\"com.google.firebase.messaging.default_notification_channel_id\"",
@@ -1676,10 +1676,33 @@ jobs:
                   }
               }
 
+              private void setIncomingCallLockScreenMode(boolean enable) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                      setShowWhenLocked(enable);
+                      setTurnScreenOn(enable);
+                  }
+                  if (enable) {
+                      getWindow().addFlags(
+                          WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED |
+                          WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                      );
+                  } else {
+                      getWindow().clearFlags(
+                          WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED |
+                          WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                      );
+                  }
+              }
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  if (getIntent() != null && getIntent().getStringExtra("incoming_call_from") != null) {
+                      setIncomingCallLockScreenMode(true);
+                  }
+                  getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0f172a"));
                   getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0f172a"));
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationManager nm = getSystemService(NotificationManager.class);
@@ -1774,6 +1797,7 @@ jobs:
                   final String caller = intent.getStringExtra("incoming_call_from");
                   final String action = intent.getStringExtra("incoming_call_action");
                   if (caller != null && !caller.isEmpty()) {
+                      setIncomingCallLockScreenMode(true);
                       MsbFcmService.stopCallRingtone(this);
                       intent.removeExtra("incoming_call_from");
                       String safeCaller = caller.replace("'", "\\'");
@@ -1992,7 +2016,7 @@ jobs:
                   public void resetAudioMode() {
                       runOnUiThread(() -> {
                           try {
-                              getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                              setIncomingCallLockScreenMode(false);
                               if (audioKeepTask != null) {
                                   getWindow().getDecorView().removeCallbacks(audioKeepTask);
                                   audioKeepTask = null;
