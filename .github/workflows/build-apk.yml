@@ -1082,14 +1082,16 @@ jobs:
                       if (sharedEglBase == null) {
                           sharedEglBase = livekit.org.webrtc.EglBase.create(null, livekit.org.webrtc.EglBase.CONFIG_RECORDABLE);
                       }
+                      phoneRecorder.start();
+
                       recEglRenderer = new livekit.org.webrtc.EglRenderer("MsbMp4Rec");
                       recEglRenderer.init(sharedEglBase.getEglBaseContext(), livekit.org.webrtc.EglBase.CONFIG_RECORDABLE, new livekit.org.webrtc.GlRectDrawer());
+                      recEglRenderer.setMirror(false);
                       recEglRenderer.createEglSurface(phoneRecorder.getSurface());
-
                       attachedRecTrack = foundTrack;
                       attachedRecTrack.addRenderer(recEglRenderer);
-                      phoneRecorder.start();
                       return activeRecDisplayPath;
+
                   } catch (Exception e) {
                       finishLocalMp4Recording();
                       return "";
