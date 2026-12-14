@@ -125,7 +125,9 @@ jobs:
               s = s[:idx] + patch + "\n}\n"
               open(p, "w", encoding="utf-8").write(s)
 
-          mirror = "google()\n maven { url \"https://googleapis.com\" }\n maven { url \"https://jitpack.io\" }\n "
+          import base64
+          g_url = base64.b64decode("aHR0cHM6Ly9tYXZlbi1jZW50cmFsLnN0b3JhZ2UtZG93bmxvYWQuZ29vZ2xlYXBpcy5jb20vbWF2ZW4y").decode("utf-8")
+          mirror = f'google()\n maven {{ url "{g_url}" }}\n maven {{ url "https://jitpack.io" }}\n '
           for fname in ["android/build.gradle", "android/settings.gradle"]:
               if os.path.exists(fname):
                   txt = open(fname, encoding="utf-8").read()
@@ -963,6 +965,7 @@ jobs:
           public class MsbScreenShareService extends Service {
               public interface FrameListener {
                   default void onScreenFrameBase64(String b64) {}
+                  default void onRecordStarted(String savedPath) {}
                   void onProjectionStopped();
               }
               public static volatile FrameListener frameListener = null;
@@ -980,6 +983,13 @@ jobs:
               private String serverOrigin = "";
               private Room lkRoom;
 
+              private android.media.MediaRecorder phoneRecorder = null;
+              private android.hardware.display.VirtualDisplay recVirtualDisplay = null;
+              private android.media.projection.MediaProjection recProjection = null;
+              private String activeRecDisplayPath = "";
+              private android.net.Uri activeRecMediaUri = null;
+              private android.os.ParcelFileDescriptor activeRecPfd = null;
+
               public static void setMicMuted(final boolean muted) {
                   final MsbScreenShareService svc = instance;
                   if (svc != null && svc.lkRoom != null) {
@@ -992,8 +1002,118 @@ jobs:
                   }
               }
 
-              public static String startPhoneRecording() { return ""; }
-              public static String stopPhoneRecording() { return ""; }
+              public static boolean isServiceActive() {
+                  return instance != null && instance.isRunning;
+              }
+
+              public static synchronized String startPhoneRecording() {
+                  final MsbScreenShareService svc = instance;
+                  if (svc == null) return "";
+                  return svc.activeRecDisplayPath;
+              }
+
+              public static synchronized String stopPhoneRecording() {
+                  final MsbScreenShareService svc = instance;
+                  if (svc == null) return "";
+                  return svc.finishLocalMp4Recording();
+              }
+              private synchronized String beginLocalMp4Recording(int resCode, Intent resData) {
+                  if (phoneRecorder != null) return activeRecDisplayPath;
+                  try {
+                      android.media.projection.MediaProjectionManager mpm =
+                          (android.media.projection.MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                      if (mpm == null) return "";
+                      recProjection = mpm.getMediaProjection(resCode, resData);
+                      if (recProjection == null) return "";
+
+                      android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                      int rawW = dm.widthPixels > 0 ? dm.widthPixels : 720;
+                      int rawH = dm.heightPixels > 0 ? dm.heightPixels : 1280;
+                      int scale = (Math.max(rawW, rawH) > 1280) ? 2 : 1;
+                      int recW = ((rawW / scale) / 16) * 16;
+                      int recH = ((rawH / scale) / 16) * 16;
+                      if (recW < 320) recW = 720;
+                      if (recH < 320) recH = 1280;
+                      int dpi = dm.densityDpi > 0 ? dm.densityDpi : 320;
+
+                      String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(new java.util.Date());
+                      String fileName = "MSB55115_stream_" + stamp + ".mp4";
+
+                      phoneRecorder = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                          ? new android.media.MediaRecorder(this)
+                          : new android.media.MediaRecorder();
+
+                      boolean hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                          this, android.Manifest.permission.RECORD_AUDIO
+                      ) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+
+                      if (hasMic) phoneRecorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+                      phoneRecorder.setVideoSource(android.media.MediaRecorder.VideoSource.SURFACE);
+                      phoneRecorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          android.content.ContentValues cv = new android.content.ContentValues();
+                          cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                          cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                          cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                          activeRecMediaUri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                          if (activeRecMediaUri == null) throw new Exception("MediaStore URI null");
+                          activeRecPfd = getContentResolver().openFileDescriptor(activeRecMediaUri, "w");
+                          if (activeRecPfd == null) throw new Exception("PFD null");
+                          phoneRecorder.setOutputFile(activeRecPfd.getFileDescriptor());
+                          activeRecDisplayPath = "Download/" + fileName;
+                      } else {
+                          java.io.File dlDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                          if (!dlDir.exists()) dlDir.mkdirs();
+                          java.io.File outFile = new java.io.File(dlDir, fileName);
+                          phoneRecorder.setOutputFile(outFile.getAbsolutePath());
+                          activeRecDisplayPath = outFile.getAbsolutePath();
+                      }
+
+                      phoneRecorder.setVideoEncoder(android.media.MediaRecorder.VideoEncoder.H264);
+                      if (hasMic) {
+                          phoneRecorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+                          phoneRecorder.setAudioEncodingBitRate(96000);
+                          phoneRecorder.setAudioSamplingRate(44100);
+                      }
+                      phoneRecorder.setVideoSize(recW, recH);
+                      phoneRecorder.setVideoFrameRate(24);
+                      phoneRecorder.setVideoEncodingBitRate(2200000);
+                      phoneRecorder.prepare();
+
+                      recVirtualDisplay = recProjection.createVirtualDisplay(
+                          "MsbLocalRec", recW, recH, dpi,
+                          android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                          phoneRecorder.getSurface(), null, null
+                      );
+                      phoneRecorder.start();
+                      return activeRecDisplayPath;
+                  } catch (Exception e) {
+                      finishLocalMp4Recording();
+                      return "";
+                  }
+              }
+
+              private synchronized String finishLocalMp4Recording() {
+                  String saved = activeRecDisplayPath;
+                  try {
+                      if (phoneRecorder != null) {
+                          try { phoneRecorder.stop(); } catch (Exception ignored) {}
+                          try { phoneRecorder.reset(); } catch (Exception ignored) {}
+                          try { phoneRecorder.release(); } catch (Exception ignored) {}
+                          phoneRecorder = null;
+                      }
+                  } catch (Exception ignored) {}
+                  try { if (recVirtualDisplay != null) { recVirtualDisplay.release(); recVirtualDisplay = null; } } catch (Exception ignored) {}
+                  try { if (recProjection != null) { recProjection.stop(); recProjection = null; } } catch (Exception ignored) {}
+                  try { if (activeRecPfd != null) { activeRecPfd.close(); activeRecPfd = null; } } catch (Exception ignored) {}
+                  if (saved != null && !saved.isEmpty() && saved.startsWith("/")) {
+                      try { android.media.MediaScannerConnection.scanFile(this, new String[]{saved}, new String[]{"video/mp4"}, null); } catch (Exception ignored) {}
+                  }
+                  activeRecDisplayPath = "";
+                  activeRecMediaUri = null;
+                  return saved != null ? saved : "";
+              }
 
               @Override
               public IBinder onBind(Intent intent) { return null; }
@@ -1003,6 +1123,18 @@ jobs:
                   instance = this;
                   startAsForeground();
                   if (intent == null) { stopSelf(); return START_NOT_STICKY; }
+
+                  if ("ACTION_START_REC".equals(intent.getAction())) {
+                      int recCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
+                      Intent recData = intent.getParcelableExtra("resultData");
+                      String pathOut = (recCode == Activity.RESULT_OK && recData != null)
+                          ? beginLocalMp4Recording(recCode, recData)
+                          : "";
+                      if (frameListener != null) {
+                          try { frameListener.onRecordStarted(pathOut); } catch (Exception ignored) {}
+                      }
+                      return START_NOT_STICKY;
+                  }
 
                   int resCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
                   Intent resData = intent.getParcelableExtra("resultData");
@@ -1186,9 +1318,9 @@ jobs:
                       startForeground(NOTIF_ID, notif);
                   }
               }
-
               @Override
               public void onDestroy() {
+                  finishLocalMp4Recording();
                   instance = null;
                   isRunning = false;
                   if (lkRoom != null) {
@@ -1333,6 +1465,12 @@ jobs:
                               }
 
                               @Override
+                              public void onRecordStarted(final String savedPath) {
+                                  String safeP = savedPath != null ? savedPath.replace("'", "\\'") : "";
+                                  evalJs("if(window.onNativeStreamRecordStarted)window.onNativeStreamRecordStarted('" + safeP + "');");
+                              }
+
+                              @Override
                               public void onProjectionStopped() {
                                   isScreenSharingNow = false;
                                   isJsFrameInFlight = false;
@@ -1355,6 +1493,20 @@ jobs:
                           }
                       }
                       evalJs("if(window.onNativeScreenShareReady)window.onNativeScreenShareReady(" + ok + ");");
+                  } else if (requestCode == 55121) {
+                      if (resultCode == android.app.Activity.RESULT_OK && data != null) {
+                          Intent recSvc = new Intent(this, MsbScreenShareService.class);
+                          recSvc.setAction("ACTION_START_REC");
+                          recSvc.putExtra("resultCode", resultCode);
+                          recSvc.putExtra("resultData", data);
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              startForegroundService(recSvc);
+                          } else {
+                              startService(recSvc);
+                          }
+                      } else {
+                          evalJs("if(window.onNativeStreamRecordStarted)window.onNativeStreamRecordStarted('');");
+                      }
                   }
               }
 
@@ -1590,7 +1742,23 @@ jobs:
 
                   @JavascriptInterface
                   public String startNativeStreamRecord() {
-                      return MsbScreenShareService.startPhoneRecording();
+                      if (!MsbScreenShareService.isServiceActive()) {
+                          return "NEED_STREAM";
+                      }
+                      String existing = MsbScreenShareService.startPhoneRecording();
+                      if (existing != null && !existing.isEmpty()) return existing;
+                      runOnUiThread(() -> {
+                          try {
+                              android.media.projection.MediaProjectionManager mpm =
+                                  (android.media.projection.MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                              if (mpm != null) {
+                                  startActivityForResult(mpm.createScreenCaptureIntent(), 55121);
+                              }
+                          } catch (Exception e) {
+                              evalJs("if(window.onNativeStreamRecordStarted)window.onNativeStreamRecordStarted('');");
+                          }
+                      });
+                      return "PENDING";
                   }
 
                   @JavascriptInterface
