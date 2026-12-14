@@ -1016,9 +1016,9 @@ jobs:
               private synchronized String beginLocalMp4RecordingFromLiveKit() {
                   try {
                       io.livekit.android.room.track.VideoTrack foundTrack = null;
-                      for (io.livekit.android.room.track.TrackPublication pub : lkRoom.getLocalParticipant().getVideoTrackPublications().values()) {
-                          if (pub != null && pub.getTrack() instanceof io.livekit.android.room.track.VideoTrack) {
-                              foundTrack = (io.livekit.android.room.track.VideoTrack) pub.getTrack();
+                      for (kotlin.Pair<io.livekit.android.room.track.TrackPublication, io.livekit.android.room.track.Track> pair : lkRoom.getLocalParticipant().getVideoTrackPublications()) {
+                          if (pair != null && pair.getSecond() instanceof io.livekit.android.room.track.VideoTrack) {
+                              foundTrack = (io.livekit.android.room.track.VideoTrack) pair.getSecond();
                               break;
                           }
                       }
