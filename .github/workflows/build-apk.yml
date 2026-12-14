@@ -984,8 +984,8 @@ jobs:
               private Room lkRoom;
 
               private android.media.MediaRecorder phoneRecorder = null;
-              private android.hardware.display.VirtualDisplay recVirtualDisplay = null;
-              private android.media.projection.MediaProjection recProjection = null;
+              private livekit.org.webrtc.EglRenderer recEglRenderer = null;
+              private io.livekit.android.room.track.VideoTrack attachedRecTrack = null;
               private String activeRecDisplayPath = "";
               private android.net.Uri activeRecMediaUri = null;
               private android.os.ParcelFileDescriptor activeRecPfd = null;
@@ -1008,23 +1008,21 @@ jobs:
 
               public static synchronized String startPhoneRecording() {
                   final MsbScreenShareService svc = instance;
-                  if (svc == null) return "";
-                  return svc.activeRecDisplayPath;
+                  if (svc == null || !svc.isRunning || svc.lkRoom == null) return "NEED_STREAM";
+                  if (svc.phoneRecorder != null) return svc.activeRecDisplayPath;
+                  return svc.beginLocalMp4RecordingFromLiveKit();
               }
 
-              public static synchronized String stopPhoneRecording() {
-                  final MsbScreenShareService svc = instance;
-                  if (svc == null) return "";
-                  return svc.finishLocalMp4Recording();
-              }
-              private synchronized String beginLocalMp4Recording(int resCode, Intent resData) {
-                  if (phoneRecorder != null) return activeRecDisplayPath;
+              private synchronized String beginLocalMp4RecordingFromLiveKit() {
                   try {
-                      android.media.projection.MediaProjectionManager mpm =
-                          (android.media.projection.MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-                      if (mpm == null) return "";
-                      recProjection = mpm.getMediaProjection(resCode, resData);
-                      if (recProjection == null) return "";
+                      io.livekit.android.room.track.VideoTrack foundTrack = null;
+                      for (io.livekit.android.room.track.TrackPublication pub : lkRoom.getLocalParticipant().getVideoTrackPublications().values()) {
+                          if (pub != null && pub.getTrack() instanceof io.livekit.android.room.track.VideoTrack) {
+                              foundTrack = (io.livekit.android.room.track.VideoTrack) pub.getTrack();
+                              break;
+                          }
+                      }
+                      if (foundTrack == null) return "NEED_STREAM";
 
                       android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
                       int rawW = dm.widthPixels > 0 ? dm.widthPixels : 720;
@@ -1034,7 +1032,6 @@ jobs:
                       int recH = ((rawH / scale) / 16) * 16;
                       if (recW < 320) recW = 720;
                       if (recH < 320) recH = 1280;
-                      int dpi = dm.densityDpi > 0 ? dm.densityDpi : 320;
 
                       String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(new java.util.Date());
                       String fileName = "MSB55115_stream_" + stamp + ".mp4";
@@ -1081,11 +1078,13 @@ jobs:
                       phoneRecorder.setVideoEncodingBitRate(2200000);
                       phoneRecorder.prepare();
 
-                      recVirtualDisplay = recProjection.createVirtualDisplay(
-                          "MsbLocalRec", recW, recH, dpi,
-                          android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                          phoneRecorder.getSurface(), null, null
-                      );
+                      livekit.org.webrtc.EglBase eglBase = livekit.org.webrtc.EglBase.create();
+                      recEglRenderer = new livekit.org.webrtc.EglRenderer("MsbMp4Rec");
+                      recEglRenderer.init(eglBase.getEglBaseContext(), livekit.org.webrtc.EglBase.CONFIG_RECORDABLE, new livekit.org.webrtc.GlRectDrawer());
+                      recEglRenderer.createEglSurface(phoneRecorder.getSurface());
+
+                      attachedRecTrack = foundTrack;
+                      attachedRecTrack.addRenderer(recEglRenderer);
                       phoneRecorder.start();
                       return activeRecDisplayPath;
                   } catch (Exception e) {
@@ -1094,8 +1093,27 @@ jobs:
                   }
               }
 
+              public static synchronized String stopPhoneRecording() {
+                  final MsbScreenShareService svc = instance;
+                  if (svc == null) return "";
+                  return svc.finishLocalMp4Recording();
+              }
+
               private synchronized String finishLocalMp4Recording() {
                   String saved = activeRecDisplayPath;
+                  try {
+                      if (attachedRecTrack != null && recEglRenderer != null) {
+                          attachedRecTrack.removeRenderer(recEglRenderer);
+                      }
+                  } catch (Exception ignored) {}
+                  attachedRecTrack = null;
+                  try {
+                      if (recEglRenderer != null) {
+                          recEglRenderer.releaseEglSurface(() -> {});
+                          recEglRenderer.release();
+                          recEglRenderer = null;
+                      }
+                  } catch (Exception ignored) {}
                   try {
                       if (phoneRecorder != null) {
                           try { phoneRecorder.stop(); } catch (Exception ignored) {}
@@ -1104,8 +1122,6 @@ jobs:
                           phoneRecorder = null;
                       }
                   } catch (Exception ignored) {}
-                  try { if (recVirtualDisplay != null) { recVirtualDisplay.release(); recVirtualDisplay = null; } } catch (Exception ignored) {}
-                  try { if (recProjection != null) { recProjection.stop(); recProjection = null; } } catch (Exception ignored) {}
                   try { if (activeRecPfd != null) { activeRecPfd.close(); activeRecPfd = null; } } catch (Exception ignored) {}
                   if (saved != null && !saved.isEmpty() && saved.startsWith("/")) {
                       try { android.media.MediaScannerConnection.scanFile(this, new String[]{saved}, new String[]{"video/mp4"}, null); } catch (Exception ignored) {}
@@ -1123,18 +1139,6 @@ jobs:
                   instance = this;
                   startAsForeground();
                   if (intent == null) { stopSelf(); return START_NOT_STICKY; }
-
-                  if ("ACTION_START_REC".equals(intent.getAction())) {
-                      int recCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
-                      Intent recData = intent.getParcelableExtra("resultData");
-                      String pathOut = (recCode == Activity.RESULT_OK && recData != null)
-                          ? beginLocalMp4Recording(recCode, recData)
-                          : "";
-                      if (frameListener != null) {
-                          try { frameListener.onRecordStarted(pathOut); } catch (Exception ignored) {}
-                      }
-                      return START_NOT_STICKY;
-                  }
 
                   int resCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
                   Intent resData = intent.getParcelableExtra("resultData");
@@ -1492,21 +1496,7 @@ jobs:
                               startService(svc);
                           }
                       }
-                      evalJs("if(window.onNativeScreenShareReady)window.onNativeScreenShareReady(" + ok + ");");
-                  } else if (requestCode == 55121) {
-                      if (resultCode == android.app.Activity.RESULT_OK && data != null) {
-                          Intent recSvc = new Intent(this, MsbScreenShareService.class);
-                          recSvc.setAction("ACTION_START_REC");
-                          recSvc.putExtra("resultCode", resultCode);
-                          recSvc.putExtra("resultData", data);
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                              startForegroundService(recSvc);
-                          } else {
-                              startService(recSvc);
-                          }
-                      } else {
-                          evalJs("if(window.onNativeStreamRecordStarted)window.onNativeStreamRecordStarted('');");
-                      }
+                       evalJs("if(window.onNativeScreenShareReady)window.onNativeScreenShareReady(" + ok + ");");
                   }
               }
 
@@ -1742,23 +1732,7 @@ jobs:
 
                   @JavascriptInterface
                   public String startNativeStreamRecord() {
-                      if (!MsbScreenShareService.isServiceActive()) {
-                          return "NEED_STREAM";
-                      }
-                      String existing = MsbScreenShareService.startPhoneRecording();
-                      if (existing != null && !existing.isEmpty()) return existing;
-                      runOnUiThread(() -> {
-                          try {
-                              android.media.projection.MediaProjectionManager mpm =
-                                  (android.media.projection.MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-                              if (mpm != null) {
-                                  startActivityForResult(mpm.createScreenCaptureIntent(), 55121);
-                              }
-                          } catch (Exception e) {
-                              evalJs("if(window.onNativeStreamRecordStarted)window.onNativeStreamRecordStarted('');");
-                          }
-                      });
-                      return "PENDING";
+                      return MsbScreenShareService.startPhoneRecording();
                   }
 
                   @JavascriptInterface
