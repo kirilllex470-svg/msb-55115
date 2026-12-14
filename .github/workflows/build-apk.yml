@@ -1998,16 +1998,22 @@ jobs:
                                   audioKeepTask = null;
                               }
                               applySpeakerRoute(am, on);
-                              if (!on) {
-                                  audioKeepTask = () -> {
+                              audioKeepTask = new Runnable() {
+                                  int checks = 0;
+                                  @Override
+                                  public void run() {
                                       try {
-                                          if (am.isSpeakerphoneOn() || am.getMode() != android.media.AudioManager.MODE_IN_COMMUNICATION) {
-                                              applySpeakerRoute(am, false);
+                                          if (am.isSpeakerphoneOn() != on || am.getMode() != android.media.AudioManager.MODE_IN_COMMUNICATION) {
+                                              applySpeakerRoute(am, on);
+                                          }
+                                          checks++;
+                                          if (checks < 6) {
+                                              getWindow().getDecorView().postDelayed(this, 500);
                                           }
                                       } catch (Exception ignored) {}
-                                  };
-                                  getWindow().getDecorView().postDelayed(audioKeepTask, 400);
-                              }
+                                  }
+                              };
+                              getWindow().getDecorView().postDelayed(audioKeepTask, 450);
                           } catch (Exception ignored) {}
                       });
                   }
