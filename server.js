@@ -2089,6 +2089,43 @@ const server = http.createServer(function(req, res) {
       broadcastWS({ type: 'all_chats_cleared' });
       return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
   }
+  if (req.method === 'POST' && urlPath === '/api/call/offer') {
+      return readBodyJSON(req, function(err, data) {
+          if (!err && data && data.to && data.from && data.callId) {
+              let targetKey = String(data.to).trim().toLowerCase();
+              if (targetKey === 'админ') targetKey = 'муравей';
+              let fromUser = String(data.from).trim();
+              if (fromUser.toLowerCase() === 'админ') fromUser = 'муравей';
+              const fromKey = fromUser.toLowerCase();
+
+              const existing = pendingCalls[targetKey];
+              if (!existing || !existing.offerMsg || existing.offerMsg.callId !== data.callId) {
+                  const offerMsg = {
+                      type: 'call_offer',
+                      callId: String(data.callId),
+                      from: fromUser,
+                      to: targetKey,
+                      isVideo: Boolean(data.isVideo),
+                      sdp: data.sdp || { type: 'sfu' }
+                  };
+                  pendingCalls[targetKey] = {
+                      offerMsg: offerMsg,
+                      iceList: [],
+                      fromKey: fromKey,
+                      ts: Date.now()
+                  };
+                  const rawPacket = JSON.stringify(offerMsg);
+                  wss.clients.forEach(function(client) {
+                      if (client.readyState === WebSocket.OPEN && client.userIdentity === targetKey) {
+                          try { client.send(rawPacket); } catch (e) {}
+                      }
+                  });
+                  sendIncomingCallFcm(fromUser, targetKey, offerMsg.callId, Boolean(data.isVideo));
+              }
+          }
+          return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+      });
+  }
 
   if (req.method === 'POST' && urlPath === '/api/call/end') {
       return readBodyJSON(req, function(err, data) {

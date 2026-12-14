@@ -3554,15 +3554,35 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
         onMsbCallConnected();
     });
 
+    room.on(LK.RoomEvent.Reconnecting, function() {
+        var stRec = document.getElementById('msb-call-status');
+        if (stRec && msbCall.state !== 'idle') stRec.textContent = '⏳ Слабая сеть, переподключение...';
+    });
+
+    room.on(LK.RoomEvent.Reconnected, function() {
+        var stRecOk = document.getElementById('msb-call-status');
+        if (stRecOk && msbCall.state === 'connected') stRecOk.textContent = '🟢 На связи';
+    });
+
     room.on(LK.RoomEvent.Disconnected, function() {
         if (msbCall.state !== 'idle') window.endMsbAudioCall(false, 'network_fail');
     });
 
-        try {
-        await room.connect(auth.url, auth.token);
+    var lkConnectOpts = {
+        autoSubscribe: true,
+        peerConnectionTimeout: 6000,
+        websocketTimeout: 5500,
+        rtcConfig: {
+            iceServers: MSB_RTC_CFG.iceServers,
+            iceTransportPolicy: 'all'
+        }
+    };
+
+    try {
+        await room.connect(auth.url, auth.token, lkConnectOpts);
     } catch (connErr) {
         var directIpUrl = 'ws://' + [130, 49, 211, 32].join('.') + '/lk';
-        await room.connect(directIpUrl, auth.token);
+        await room.connect(directIpUrl, auth.token, lkConnectOpts);
     }
 
     if (room.remoteParticipants) {
@@ -4549,14 +4569,21 @@ window.startMsbAudioCall = async function(targetName, isVideoCall) {
     startMsbRing(false);
 
     try {
-        sendMsbCallWS({
+        var offerPayload = {
             type: 'call_offer',
             callId: msbCall.callId,
             from: me,
             to: partner,
             isVideo: msbCall.isVideo,
             sdp: { type: 'sfu' }
-        });
+        };
+        sendMsbCallWS(offerPayload);
+        fetch('/api/call/offer', {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(offerPayload)
+        }).catch(function() {});
 
         await connectMsbCallToLiveKit(msbCall.callId, msbCall.isVideo);
 
