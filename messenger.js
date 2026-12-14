@@ -8430,11 +8430,24 @@ window.handleMsbStreamRoomWS = async function (msg) {
     return;
   }
   if (msg.type === 'sroom_denied') { alert('🔒 Доступ закрыт.'); return; }
-  if (msg.type === 'sroom_closed' || msg.type === 'sroom_broadcast_stopped' || msg.type === 'sroom_stop_broadcast') {
+  if (msg.type === 'sroom_closed') {
     if (msbStreamHub.currentRoom && msbStreamHub.currentRoom.id === msg.roomId) {
       leaveMsbStreamRoom();
       if (typeof openSystemDirectoryModal === 'function') {
         openSystemDirectoryModal();
+      }
+    }
+    return;
+  }
+
+  if (msg.type === 'sroom_broadcast_stopped' || msg.type === 'sroom_stop_broadcast') {
+    if (msbStreamHub.currentRoom && msbStreamHub.currentRoom.id === msg.roomId) {
+      var stBarStop = document.getElementById('msb-sroom-status-bar');
+      if (stBarStop) stBarStop.textContent = '⏹ Трансляция остановлена. Комната открыта.';
+      var plStop = document.getElementById('msb-sroom-player');
+      if (plStop) plStop.srcObject = null;
+      if (!msbStreamHub.isBroadcaster) {
+        updateStreamRoomViewersUI(msbStreamHub.participants, '');
       }
     }
     return;
