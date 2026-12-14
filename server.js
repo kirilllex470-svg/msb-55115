@@ -4010,12 +4010,14 @@ function transcribeAudioOfflineWhisper(inputAudioPath) {
     });
 }
 
-setTimeout(function() {
-    try { getWhisperWorker(); } catch (e) {}
-}, 3000);
+// Прогрев Whisper при старте отключён для экономии RAM при запуске на Amvera
+// setTimeout(function() {
+//     try { getWhisperWorker(); } catch (e) {}
+// }, 3000);
 
 
 const PORT = process.env.PORT || 3000;
+
 server.listen(PORT, '0.0.0.0', function() {
     console.log('🚀 ЕДИНЫЙ СЕРВЕР МСБ-55115 ЗАПУЩЕН НА ПОРТУ ' + PORT + ' | СБОРКА: ' + SERVER_BOOT_TIME);
 });
