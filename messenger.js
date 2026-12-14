@@ -141,13 +141,15 @@ function getActiveChatIdentity() {
 }
 
 function makeDirectRoomId(u1, u2) {
-    var sorted = Array.of(
-        String(u1 || '').trim().toLowerCase(),
-        String(u2 || '').trim().toLowerCase()
-    ).sort();
+    var n1 = String(u1 || '').trim().toLowerCase();
+    var n2 = String(u2 || '').trim().toLowerCase();
+    if (n1 === 'админ' || n1 === 'администратирование') n1 = 'муравей';
+    if (n2 === 'админ' || n2 === 'администратирование') n2 = 'муравей';
+    var sorted = Array.of(n1, n2).sort();
     var pair = sorted.join(',');
     return pair + '_' + pair;
 }
+
 
 function escapeEdgeHtml(str) {
     return String(str || '')
@@ -9223,14 +9225,7 @@ fetchMessages = function() {
                 var incoming = Array.isArray(resp) ? resp : (resp && Array.isArray(resp.messages) ? resp.messages : []);
                 var totalServerCount = (resp && typeof resp.totalCount === 'number') ? resp.totalCount : incoming.length;
 
-                if (lastTs > 0 && totalServerCount === 0 && phoneMsgs.length > 0 && !resp.isDelta) {
-                    msbHistoryMemCache[requestedRoom] = [];
-                    openMsbChatHistoryIDB().then(function(db) {
-                        if (db) { try { db.transaction(MSB_HISTORY_STORE, 'readwrite').objectStore(MSB_HISTORY_STORE).delete(requestedRoom); } catch (e) {} }
-                    });
-                    renderedMsgIds.clear();
-                    mDiv.innerHTML = '';
-                }
+                // Не стираем локальную историю телефона, если резервный сервер вернул пустой список
 
                 var byId = {};
                 phoneMsgs.forEach(function(m) {

@@ -771,6 +771,27 @@ const server = http.createServer(function(req, res) {
         return res.end(TACTICAL_ICON_512);
     }
 
+    if (req.method === 'POST' && urlPath === '/api/user/avatar') {
+        return readBodyJSON(req, function(err, data) {
+            if (!err && data && data.user && typeof data.avatar === 'string') {
+                const k = String(data.user).trim().toLowerCase();
+                if (usersDB[k]) {
+                    usersDB[k].avatar = data.avatar;
+                    writeJSON(USERS_FILE, usersDB, true);
+                    broadcastWS({ type: 'avatar_updated', user: k });
+                }
+            }
+            return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
+        });
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/user/avatar') {
+        const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+        const k = String(myUrl.searchParams.get('user') || '').trim().toLowerCase();
+        const av = (k && usersDB[k] && usersDB[k].avatar) ? usersDB[k].avatar : '';
+        return sendJsonCompressed(req, res, 200, { ok: true, avatar: av }, 'no-store');
+    }
+
     if (urlPath.startsWith('/api/avatar-img/')) {
         const isSvgReq = urlPath.toLowerCase().endsWith('.svg');
         const rawName = decodeURIComponent(urlPath.replace('/api/avatar-img/', '').replace(/\.(jpg|svg)$/i, '')).trim().toLowerCase();
@@ -2055,7 +2076,11 @@ const server = http.createServer(function(req, res) {
                 if (foundGId) roomId = foundGId;
             }
             if (!roomId) {
-                const sorted = [fromUser.toLowerCase(), toRaw.toLowerCase()].sort();
+                let u1 = fromUser.toLowerCase();
+                let u2 = toRaw.toLowerCase();
+                if (u1 === 'админ' || u1 === 'администратирование') u1 = 'муравей';
+                if (u2 === 'админ' || u2 === 'администратирование') u2 = 'муравей';
+                const sorted = [u1, u2].sort();
                 const pair = sorted.join(',');
                 roomId = pair + '_' + pair;
             }
