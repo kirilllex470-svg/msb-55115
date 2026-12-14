@@ -3713,8 +3713,15 @@ function ensureMsbCallModal() {
     videoStage.id = 'msb-call-video-stage';
     videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45);';
     videoStage.innerHTML =
-        '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:contain; background:#000;"></video>' +
-        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:contain; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>';
+        '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:cover; object-position:center 28%; background:#000; transition:all 0.2s ease;"></video>' +
+        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:cover; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>';
+    var remVidClick = videoStage.querySelector('#msb-remote-call-video');
+    if (remVidClick) {
+        remVidClick.onclick = function() {
+            var isContain = (this.style.objectFit === 'contain');
+            this.style.objectFit = isContain ? 'cover' : 'contain';
+        };
+    }
 
     var av = document.createElement('div');
     av.id = 'msb-call-avatar';
@@ -3808,9 +3815,11 @@ function ensureMsbCallModal() {
         camFlip: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-2H9L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M15 13a3 3 0 1 1-2.83-2.99"/><polyline points="15 8 15 11 12 11"/></svg>',
         spkOn: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
         spkOff: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
+        fitToggle: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
         chatMin: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
         endCall: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" y1="2" x2="2" y2="22"/></svg>'
     };
+
     window.MSB_CALL_SVGS = MSB_CALL_SVGS;
 
     var videoBottomHub = document.createElement('div');
@@ -3822,6 +3831,7 @@ function ensureMsbCallModal() {
             '<button type="button" id="msb-vid-mini-mute" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(30,41,59,0.95);border:1.5px solid #38bdf8;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Микрофон">' + MSB_CALL_SVGS.micOn + '</button>' +
             '<button type="button" id="msb-vid-mini-flip" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(30,41,59,0.95);border:1.5px solid #38bdf8;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Перевернуть камеру">' + MSB_CALL_SVGS.camFlip + '</button>' +
             '<button type="button" id="msb-vid-mini-spk" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(22,101,52,0.95);border:1.5px solid #4ade80;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Громкая связь">' + MSB_CALL_SVGS.spkOn + '</button>' +
+            '<button type="button" id="msb-vid-mini-fit" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(30,41,59,0.95);border:1.5px solid #38bdf8;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Масштаб видео (Весь экран / Целиком)">' + MSB_CALL_SVGS.fitToggle + '</button>' +
             '<button type="button" id="msb-vid-mini-chat" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:rgba(30,41,59,0.95);border:1.5px solid #38bdf8;color:#38bdf8;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Свернуть в чат">' + MSB_CALL_SVGS.chatMin + '</button>' +
         '</div>' +
         '<button type="button" id="msb-vid-mini-hangup" style="width:40px;height:40px;min-width:40px;margin:0;padding:0;border-radius:50%;background:#dc2626;border:1.5px solid #f87171;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Завершить">' + MSB_CALL_SVGS.endCall + '</button>';
@@ -3858,6 +3868,10 @@ function ensureMsbCallModal() {
     document.getElementById('msb-vid-mini-spk').onclick = function(e) {
         e.stopPropagation();
         window.toggleMsbCallSpeaker();
+    };
+    document.getElementById('msb-vid-mini-fit').onclick = function(e) {
+        e.stopPropagation();
+        window.toggleMsbCallVideoFit();
     };
     document.getElementById('msb-vid-mini-chat').onclick = function(e) {
         e.stopPropagation();
@@ -3981,6 +3995,7 @@ window.toggleMsbCallControlsPanel = function(collapse) {
     var vidHub = document.getElementById('msb-video-bottom-hub');
     var vidDrawer = document.getElementById('msb-vid-horizontal-drawer');
     var miniFlipBtn = document.getElementById('msb-vid-mini-flip');
+    var miniFitBtn = document.getElementById('msb-vid-mini-fit');
     var plusBtn = document.getElementById('msb-vid-plus-toggle');
     var badgeEl = document.getElementById('msb-call-badge');
     var nmEl = document.getElementById('msb-call-name');
@@ -3989,6 +4004,7 @@ window.toggleMsbCallControlsPanel = function(collapse) {
     if (dock) dock.style.display = 'none';
     if (vidHub) vidHub.style.display = 'flex';
     if (miniFlipBtn) miniFlipBtn.style.display = isVid ? 'flex' : 'none';
+    if (miniFitBtn) miniFitBtn.style.display = isVid ? 'flex' : 'none';
 
     if (cardBox) cardBox.classList.toggle('is-audio-call-mode', !isVid);
     if (!isVid) {
@@ -4063,6 +4079,18 @@ window.toggleMsbCallControlsPanel = function(collapse) {
     if (vidDrawer) vidDrawer.style.display = expanded ? 'flex' : 'none';
     if (plusBtn && window.MSB_CALL_SVGS) {
         plusBtn.innerHTML = expanded ? window.MSB_CALL_SVGS.close : window.MSB_CALL_SVGS.plus;
+    }
+};
+
+window.toggleMsbCallVideoFit = function() {
+    var remVid = document.getElementById('msb-remote-call-video');
+    var fitBtn = document.getElementById('msb-vid-mini-fit');
+    if (!remVid) return;
+    var toContain = (remVid.style.objectFit !== 'contain');
+    remVid.style.objectFit = toContain ? 'contain' : 'cover';
+    if (fitBtn) {
+        fitBtn.style.background = toContain ? 'rgba(2,132,199,0.95)' : 'rgba(30,41,59,0.95)';
+        fitBtn.style.borderColor = toContain ? '#7dd3fc' : '#38bdf8';
     }
 };
 
@@ -4443,7 +4471,10 @@ function onMsbCallConnected() {
     }, 1000);
 }
 async function openMsbCallVideoTrack(facing) {
-    var base = { width: { ideal: 640, max: 960 }, height: { ideal: 480, max: 720 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 24, max: 30 } };
+    var isPortraitPhone = window.innerHeight > window.innerWidth;
+    var base = isPortraitPhone
+        ? { width: { ideal: 540, max: 720 }, height: { ideal: 720, max: 960 }, aspectRatio: { ideal: 0.75 }, frameRate: { ideal: 24, max: 30 } }
+        : { width: { ideal: 640, max: 960 }, height: { ideal: 480, max: 720 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 24, max: 30 } };
     try {
         var s1 = await navigator.mediaDevices.getUserMedia({ video: Object.assign({}, base, { facingMode: { exact: facing } }), audio: false });
         if (s1 && s1.getVideoTracks().length > 0) return s1.getVideoTracks()[0];
