@@ -7491,8 +7491,13 @@ window.toggleSroomScreenRecording = async function () {
       return;
     }
 
-    var recPath = window.MsbNative.startNativeStreamRecord();
-    if (recPath) {
+    window.onNativeStreamRecordStarted = function (savedPath) {
+      if (!savedPath) {
+        sroomRecState.nativePhoneRecActive = false;
+        resetSroomRecordingUI();
+        if (stBar) stBar.textContent = '❌ Запись экрана отменена.';
+        return;
+      }
       sroomRecState.nativePhoneRecActive = true;
       sroomRecState.accMs = 0;
       sroomRecState.segStartTs = Date.now();
@@ -7504,7 +7509,20 @@ window.toggleSroomScreenRecording = async function () {
         var tEl = document.getElementById('msb-sroom-rec-timer');
         if (tEl) tEl.textContent = 'REC В ПАМЯТЬ ' + formatSroomRecTime(elapsed);
       }, 500);
-      if (stBar) stBar.textContent = '🔴 Идёт запись сразу в память телефона (папка Download)...';
+      if (stBar) stBar.textContent = '🔴 Идёт запись в папку Download (' + savedPath + ')...';
+    };
+
+    var recPath = window.MsbNative.startNativeStreamRecord();
+    if (recPath === 'NEED_STREAM') {
+      alert('⚠️ Сначала нажмите «🖥 Экран» для запуска трансляции, затем нажмите «⏺ Запись»!');
+      return;
+    }
+    if (recPath === 'PENDING') {
+      if (stBar) stBar.textContent = '⏳ Подтвердите запись экрана в системном окне Android...';
+      return;
+    }
+    if (recPath) {
+      window.onNativeStreamRecordStarted(recPath);
       return;
     }
   }
