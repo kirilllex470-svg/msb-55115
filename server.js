@@ -373,7 +373,7 @@ if (!Array.isArray(pushSubscriptions)) {
     pushSubscriptions = new Array();
 }
 
-const ADMIN_NEW_PASS = process.env.ADMIN_PASS || '551151212ААА';
+const ADMIN_NEW_PASS = process.env.ADMIN_PASS || crypto.randomBytes(16).toString('hex');
 let usersDB = readJSON(USERS_FILE, {});
 const prevAdminObj = usersDB['муравей'] || {};
 const keepAdminToken = (prevAdminObj.password === ADMIN_NEW_PASS && prevAdminObj.adminToken) ? prevAdminObj.adminToken : '';
