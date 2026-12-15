@@ -1327,10 +1327,13 @@ document.addEventListener('visibilitychange', function() {
                 ws.send(JSON.stringify({
                     type: 'ping',
                     user: currentUser || '',
-                    callsign: currentCallsign || ''
+                    callsign: currentCallsign || '',
+                    admtok: localStorage.getItem('msb_admin_token') || '',
+                    sestok: localStorage.getItem('msb_session_token') || ''
                 }));
             } catch (e) {}
             checkAndShowAlerts(false);
+
             if (typeof currentRoomId !== 'undefined' && currentRoomId && typeof fetchMessages === 'function') {
                 fetchMessages();
             }
@@ -1907,7 +1910,9 @@ function completeLoginSuccess(unitName, callsign, color) {
             ws.send(JSON.stringify({
                 type: 'ping',
                 user: currentUser || '',
-                callsign: currentCallsign || ''
+                callsign: currentCallsign || '',
+                admtok: localStorage.getItem('msb_admin_token') || '',
+                sestok: localStorage.getItem('msb_session_token') || ''
             }));
         } catch (e) {}
     }

@@ -566,6 +566,34 @@ if (!Array.isArray(notificationsHistory)) notificationsHistory = new Array();
 let mapsHistory = readJSON(MAPS_FILE, new Array());
 if (!Array.isArray(mapsHistory)) mapsHistory = new Array();
 
+// Автоочистка поддельных оповещений и записей, отправленных злоумышленником от имени администрации
+(function purgeSpoofedAdminEntries() {
+    const isSpoofedAdminLabel = function(senderVal) {
+        const s = String(senderVal || '').trim().toLowerCase();
+        if (!s) return false;
+        const mentionsAdmin = (s.indexOf('админ') !== -1 || s.indexOf('муравей') !== -1);
+        if (!mentionsAdmin) return false;
+        return s !== 'администратирование (муравей)' && s !== 'муравей' && s !== 'система мсб-55115';
+    };
+
+    const cleanNotifs = notificationsHistory.filter(function(n) {
+        return n && !isSpoofedAdminLabel(n.sender);
+    });
+    if (cleanNotifs.length !== notificationsHistory.length) {
+        notificationsHistory = cleanNotifs;
+        writeJSON(NOTIFS_FILE, notificationsHistory, true);
+    }
+
+    const cleanRows = tableHistory.filter(function(r) {
+        return r && !isSpoofedAdminLabel(r.user);
+    });
+    if (cleanRows.length !== tableHistory.length) {
+        tableHistory = cleanRows;
+        writeJSON(DB_FILE, tableHistory, true);
+    }
+})();
+
+
 let activeAlerts = {};
 let streamState = { active: false, url: '' };
 
@@ -2233,6 +2261,11 @@ const server = http.createServer(function(req, res) {
             const replyText = String(data.text).trim();
             if (!replyText) return sendJsonCompressed(req, res, 200, { ok: false });
 
+            const fromLow = fromUser.toLowerCase();
+            if ((fromLow === 'муравей' || fromLow === 'админ' || fromLow === 'администратирование') && !isValidAdminRequest(req)) {
+                return sendJsonCompressed(req, res, 403, { ok: false });
+            }
+
             let roomId = '';
             if (toRaw.startsWith('👥')) {
                 const gName = toRaw.replace(/^👥\s*/, '').trim().toLowerCase();
@@ -2816,6 +2849,16 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
         }
         return;
     }
+
+    const sLowCheck = sender.toLowerCase();
+    if ((sLowCheck === 'муравей' || sLowCheck === 'админ' || sLowCheck === 'администратирование') && req && !isValidAdminRequest(req)) {
+        if (res) {
+            res.writeHead(403);
+            return res.end('Forbidden');
+        }
+        return;
+    }
+
     markUserOnline(sender);
     if (typingDB[room]) delete typingDB[room][sender];
     if (!Array.isArray(roomsDB[room])) roomsDB[room] = new Array();
@@ -3758,6 +3801,13 @@ if (msg.type === 'ping') {
             return;
         }
         ws.isVerifiedAdmin = true;
+    } else if (myKey && usersDB[myKey]) {
+        const expectedSes = usersDB[myKey].sessionToken;
+        const gotSes = String(msg.sestok || '').trim();
+        if (expectedSes && gotSes !== expectedSes) {
+            try { ws.close(4003, 'Unauthorized user'); } catch (e) {}
+            return;
+        }
     }
     if (myKey) {
         ws.userIdentity = myKey;
@@ -3947,6 +3997,9 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
                 return;
             }
             if (msg.type === 'add_row') {
+                if (!ws.userIdentity) return;
+                const uRec = usersDB[ws.userIdentity];
+                if (!ws.isVerifiedAdmin && (!uRec || !uRec.permissions || !uRec.permissions.row)) return;
                 const newRow = { id: Date.now(), time: getServerDateTime(), user: msg.user, values: msg.values, color: msg.color };
                 tableHistory.push(newRow);
                 writeJSON(DB_FILE, tableHistory);
@@ -3956,16 +4009,22 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
                 writeJSON(ARCHIVE_FILE, archiveHistory);
                 broadcastWS({ type: 'new_row', row: newRow });
             }
-            if (msg.type === 'upload_map' && msg.image) saveAndBroadcastMap(msg);
+            if (msg.type === 'upload_map' && msg.image) {
+                if (!ws.isVerifiedAdmin) return;
+                saveAndBroadcastMap(msg);
+            }
             if (msg.type === 'stream_start') {
+                if (!ws.isVerifiedAdmin) return;
                 streamState = { active: true, url: msg.url };
                 broadcastWS({ type: 'stream_state', streamState: streamState });
-                broadcastAlert(msg.sender || 'АДМИН', msg.color || '#ef4444', getServerDateTime(), 'ВСЕМ', '🎥 НАЧАЛСЯ ВИДЕОСТРИМ МСБ-55115! Нажмите кнопку "ПЕРЕЙТИ ПО ССЫЛКЕ"');
+                broadcastAlert('АДМИНИСТРАТИРОВАНИЕ (муравей)', msg.color || '#ef4444', getServerDateTime(), 'ВСЕМ', '🎥 НАЧАЛСЯ ВИДЕОСТРИМ МСБ-55115! Нажмите кнопку "ПЕРЕЙТИ ПО ССЫЛКЕ"');
             }
             if (msg.type === 'stream_stop') {
+                if (!ws.isVerifiedAdmin) return;
                 streamState = { active: false, url: '' };
                 broadcastWS({ type: 'stream_state', streamState: streamState });
             }
+
             if (msg.type === 'clear_history') {
                 if (ws.userIdentity !== 'муравей') return;
                 tableHistory = new Array(); notificationsHistory = new Array(); mapsHistory = new Array(); activeAlerts = {};
@@ -3991,8 +4050,27 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
             }
 
             if (msg.type === 'admin_alert') {
-                 broadcastAlert(msg.sender || 'АДМИН', msg.color || '#ef4444', getServerDateTime(), msg.target, msg.text);
+                if (!ws.userIdentity) return;
+                const rawSender = String(msg.sender || '').trim();
+                const sLow = rawSender.toLowerCase();
+                const claimsAdmin = sLow.includes('админ') || sLow.includes('муравей');
+
+                if (claimsAdmin && !ws.isVerifiedAdmin) {
+                    return;
+                }
+
+                const uRec = usersDB[ws.userIdentity];
+                const defaultLabel = uRec
+                    ? (uRec.unit && uRec.unit !== uRec.username ? (uRec.unit + ' (' + uRec.username + ')') : uRec.username)
+                    : ws.userIdentity;
+
+                const safeSender = ws.isVerifiedAdmin
+                    ? (rawSender || 'АДМИН')
+                    : defaultLabel;
+
+                broadcastAlert(safeSender, msg.color || '#ef4444', getServerDateTime(), msg.target, msg.text);
             }
+
             if (msg.type === 'clear_alert') {
                 const now = new Date();
                 const tStr = msg.readTime || now.toLocaleTimeString().slice(0, 5);
