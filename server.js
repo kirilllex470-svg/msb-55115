@@ -3117,8 +3117,17 @@ const wss = new WebSocket.Server({
     perMessageDeflate: false
 });
 
+function broadcastWS(obj) {
+    const str = JSON.stringify(obj);
+    wss.clients.forEach(function(client) {
+        if (client.readyState === WebSocket.OPEN) {
+            try { client.send(str); } catch (e) {}
+        }
+    });
+}
 
 function broadcastToChatRoom(roomKey, obj) {
+
     const rLow = String(roomKey || '').trim().toLowerCase();
     if (!rLow) return;
     const allowedSet = new Set();
