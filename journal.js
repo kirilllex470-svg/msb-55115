@@ -1044,9 +1044,16 @@ function connectWS(forceReconnect) {
         var cInit = currentCallsign || localStorage.getItem('journal_callsign') || '';
         if (uInit || cInit) {
             try {
-                ws.send(JSON.stringify({ type: 'ping', user: uInit, callsign: cInit }));
+                ws.send(JSON.stringify({
+                    type: 'ping',
+                    user: uInit,
+                    callsign: cInit,
+                    admtok: localStorage.getItem('msb_admin_token') || '',
+                    sestok: localStorage.getItem('msb_session_token') || ''
+                }));
             } catch (e) {}
         }
+
         subscribeToWebPush(false);
         if (typeof flushOutboxQueue === 'function') flushOutboxQueue();
         if (typeof window.rejoinMsbStreamRoomAfterReconnect === 'function') {
@@ -1294,6 +1301,8 @@ setInterval(function() {
                 type: 'ping',
                 user: currentUser || '',
                 callsign: currentCallsign || '',
+                admtok: localStorage.getItem('msb_admin_token') || '',
+                sestok: localStorage.getItem('msb_session_token') || '',
                 hidden: document.visibilityState === 'hidden'
             }));
         } catch (e) {}

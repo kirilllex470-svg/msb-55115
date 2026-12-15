@@ -1430,6 +1430,9 @@ const server = http.createServer(function(req, res) {
             return sendJsonCompressed(req, res, 200, { friends: [], requests: [], avatarHash: '' }, 'no-store');
         }
         const myLowerName = String(user).trim().toLowerCase();
+        if ((myLowerName === 'муравей' || myLowerName === 'админ') && !isValidAdminRequest(req)) {
+            return sendJsonCompressed(req, res, 403, { friends: [], requests: [], avatarHash: '' }, 'no-store');
+        }
         markUserOnline(myLowerName);
 
         const myFriends = Array.isArray(friendsDB[myLowerName]) ? friendsDB[myLowerName] : [];
@@ -1470,7 +1473,11 @@ const server = http.createServer(function(req, res) {
             return sendJsonCompressed(req, res, 200, new Array());
         }
         const myLowerName = String(user).trim().toLowerCase();
+        if ((myLowerName === 'муравей' || myLowerName === 'админ') && !isValidAdminRequest(req)) {
+            return sendJsonCompressed(req, res, 403, [], 'no-store');
+        }
         markUserOnline(myLowerName);
+
         const myFriends = Array.isArray(friendsDB[myLowerName]) ? friendsDB[myLowerName] : new Array();
         const myReads = db.lastRead[myLowerName] || {};
         const listData = myFriends.map(function(friendName) {
@@ -3709,6 +3716,16 @@ if (msg.type === 'ping') {
     let myKey = '';
     const rawWho = msg.callsign || (msg.user === 'АДМИН' ? 'муравей' : msg.user) || '';
     myKey = String(rawWho).trim().toLowerCase();
+    if (myKey === 'муравей' || myKey === 'админ') {
+        const expectedAdm = usersDB['муравей'] && usersDB['муравей'].adminToken;
+        const gotAdm = String(msg.admtok || '').trim();
+        if (!expectedAdm || gotAdm !== expectedAdm) {
+            try { ws.send(JSON.stringify({ type: 'admin_session_reset', newToken: expectedAdm || 'reset' })); } catch (e) {}
+            try { ws.close(4003, 'Unauthorized admin'); } catch (e) {}
+            return;
+        }
+        ws.isVerifiedAdmin = true;
+    }
     if (myKey) {
         ws.userIdentity = myKey;
         if (!msg.hidden) {
@@ -3826,8 +3843,9 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
     return;
 }
 
-                        if (msg.type === 'get_room_history' && msg.room) {
+            if (msg.type === 'get_room_history' && msg.room) {
                 const rKey = String(msg.room).trim().toLowerCase();
+                if (rKey.indexOf('муравей') !== -1 && !ws.isVerifiedAdmin) return;
                 const list = Array.isArray(roomsDB[rKey]) ? roomsDB[rKey] : [];
                 ws.send(JSON.stringify({
                     type: 'room_history',
@@ -3862,7 +3880,9 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
                 return;
             }
 
-            if (msg.type === 'chat_send_ws' && msg.sender && msg.room) {
+                        if (msg.type === 'chat_send_ws' && msg.sender && msg.room) {
+                const sLowWs = String(msg.sender).trim().toLowerCase();
+                if ((sLowWs === 'муравей' || sLowWs === 'админ') && !ws.isVerifiedAdmin) return;
 
                 saveMultipartChatMsg({
                     sender: msg.sender,
