@@ -1718,7 +1718,7 @@ const server = http.createServer(function(req, res) {
             if (!err && roomKey && data.messageId && Array.isArray(roomsDB[roomKey])) {
                 roomsDB[roomKey] = roomsDB[roomKey].filter(function(m) { return m.id !== data.messageId; });
                 writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
-                broadcastWS({ type: 'chat_msg_deleted', room: roomKey, messageId: data.messageId });
+                broadcastToChatRoom(roomKey, { type: 'chat_msg_deleted', room: roomKey, messageId: data.messageId });
             }
             res.writeHead(200);
             res.end('OK');
@@ -1736,7 +1736,7 @@ const server = http.createServer(function(req, res) {
                 });
                 writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
                 writeJSON(READS_FILE, db.lastRead, true);
-                broadcastWS({ type: 'chat_room_cleared', room: roomKey });
+                broadcastToChatRoom(roomKey, { type: 'chat_room_cleared', room: roomKey });
             }
             return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
         });
@@ -1753,7 +1753,7 @@ const server = http.createServer(function(req, res) {
                     msg.text = cleanTxt;
                     msg.edited = true;
                     writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
-                    broadcastWS({ type: 'chat_msg_edited', room: roomKey, messageId: msg.id, text: msg.text });
+                    broadcastToChatRoom(roomKey, { type: 'chat_msg_edited', room: roomKey, messageId: msg.id, text: msg.text });
                 }
             }
             return sendJsonCompressed(req, res, 200, { ok: true });
@@ -1775,7 +1775,7 @@ const server = http.createServer(function(req, res) {
                     else msg.reactions[emoji].splice(idx, 1);
                     if (msg.reactions[emoji].length === 0) delete msg.reactions[emoji];
                     writeJSON(CHAT_ROOMS_FILE, roomsDB, false);
-                    broadcastWS({ type: 'chat_msg_reacted', room: roomKey, messageId: msg.id, reactions: msg.reactions });
+                    broadcastToChatRoom(roomKey, { type: 'chat_msg_reacted', room: roomKey, messageId: msg.id, reactions: msg.reactions });
                 }
             }
             return sendJsonCompressed(req, res, 200, { ok: true });
@@ -2298,7 +2298,7 @@ const server = http.createServer(function(req, res) {
             if (roomsDB[roomId].length > 150) roomsDB[roomId].shift();
             writeJSON(CHAT_ROOMS_FILE, roomsDB);
 
-            broadcastWS({ type: 'chat_new_msg', room: roomId, msg: newMsgObj });
+            broadcastToChatRoom(roomId, { type: 'chat_new_msg', room: roomId, msg: newMsgObj });
             notifyJournalFromMessenger(roomId, fromUser, replyText, 'text', timeStr);
             return sendJsonCompressed(req, res, 200, { ok: true });
         });
@@ -2909,8 +2909,9 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
 
 // Авто-расшифровка отключена — Whisper запускается только по нажатию кнопки «Текст»
 
-    broadcastWS({ type: 'chat_new_msg', room: room, msg: newMsgObj });
+    broadcastToChatRoom(room, { type: 'chat_new_msg', room: room, msg: newMsgObj });
     notifyJournalFromMessenger(room, sender, finalContent, type, timeStr);
+
     if (res) {
         return sendJsonCompressed(req, res, 200, { ok: true, msg: newMsgObj });
     }
