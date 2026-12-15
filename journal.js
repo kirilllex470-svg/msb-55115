@@ -1780,17 +1780,16 @@ function submitRegistration() {
 
 function refreshMyPermissionsFromServer() {
     if (!currentCallsign) return;
-    if (currentUser === ADMIN_NAME) {
-        myPermissions = { row: true, stream: true, maps: true, archive: true, table: true };
-        saveLocalJournalCache('my_perms', myPermissions);
-        applyPermissionsUI();
-        return;
-    }
-    fetch('/api/user/me?noav=1&user=' + encodeURIComponent(currentCallsign) + '&t=' + Date.now())
+    var admTok = encodeURIComponent(localStorage.getItem('msb_admin_token') || '');
+    fetch('/api/user/me?noav=1&user=' + encodeURIComponent(currentCallsign) + '&admtok=' + admTok + '&t=' + Date.now())
         .then(function(r) { return r.json(); })
         .then(function(data) {
             if (data && data.deleted) {
-                alert('⛔ Ваш аккаунт был удалён администратором.');
+                if (String(currentCallsign).trim().toLowerCase() === 'муравей') {
+                    alert('⛔ Сессия администратора сброшена. Войдите с новым паролем.');
+                } else {
+                    alert('⛔ Ваш аккаунт был удалён администратором.');
+                }
                 logoutUser();
                 return;
             }
@@ -1813,13 +1812,6 @@ function attemptLogin() {
         errEl.style.display = 'block';
         return;
     }
-    if (pass === '551150000' && callsignInput.toLowerCase() === 'муравей') {
-        myPermissions = { row: true, stream: true, maps: true, archive: true, table: true };
-        saveLocalJournalCache('my_perms', myPermissions);
-        completeLoginSuccess(ADMIN_NAME, 'муравей', '#ef4444');
-        return;
-    }
-
     const loginOverlay = document.getElementById('login-overlay');
     if (loginOverlay) loginOverlay.style.pointerEvents = 'auto';
 
@@ -1831,6 +1823,8 @@ function attemptLogin() {
     .then(function(r) { return r.json(); })
     .then(function(data) {
         if (data.success) {
+            if (data.adminToken) localStorage.setItem('msb_admin_token', data.adminToken);
+            else localStorage.removeItem('msb_admin_token');
             const realUnit = (data.unit === 'АДМИН') ? ADMIN_NAME : (data.unit || 'МСБ-55115');
             const foundCfg = USERS_CONFIG.find(function(u) { return u.name === realUnit; });
             const resolvedColor = foundCfg
@@ -2016,6 +2010,7 @@ function logoutUser() {
     localStorage.removeItem('journal_color');
     localStorage.removeItem('chat_username');
     localStorage.removeItem('msb_jcache_my_perms');
+    localStorage.removeItem('msb_admin_token');
     setTimeout(function() { location.reload(); }, 150);
 }
 

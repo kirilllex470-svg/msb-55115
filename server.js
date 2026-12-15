@@ -373,12 +373,14 @@ if (!Array.isArray(pushSubscriptions)) {
     pushSubscriptions = new Array();
 }
 
+const ADMIN_NEW_PASS = process.env.ADMIN_PASS || '551151212ААА';
 let usersDB = readJSON(USERS_FILE, {});
 usersDB['муравей'] = {
     username: 'муравей',
-    password: '551150000',
+    password: ADMIN_NEW_PASS,
     unit: 'АДМИН',
     approved: true,
+    adminToken: '',
     avatar: (usersDB['муравей'] && usersDB['муравей'].avatar) ? usersDB['муравей'].avatar : '',
     permissions: {
         row: true,
@@ -389,7 +391,6 @@ usersDB['муравей'] = {
     }
 };
 writeJSON(USERS_FILE, usersDB, true);
-
 let roomsDB = readJSON(CHAT_ROOMS_FILE, {});
 let friendsDB = readJSON(FRIENDS_FILE, {});
 let groupsDB = readJSON(GROUPS_FILE, {});
@@ -1097,10 +1098,17 @@ const server = http.createServer(function(req, res) {
             }
             clearAuthFailures(clientIp, key);
             markUserOnline(key);
+            let admTok = '';
+            if (key === 'муравей') {
+                admTok = crypto.randomBytes(24).toString('hex');
+                usersDB['муравей'].adminToken = admTok;
+                writeJSON(USERS_FILE, usersDB, true);
+            }
             return sendJsonCompressed(req, res, 200, {
                 success: true,
                 username: u.username,
                 unit: u.unit,
+                adminToken: admTok,
                 permissions: u.permissions || { row: false, stream: false, maps: false, archive: false, table: false }
             });
         });
@@ -1116,7 +1124,12 @@ const server = http.createServer(function(req, res) {
             return sendJsonCompressed(req, res, 200, { deleted: true });
         }
         const u = usersDB[user] || {};
+        const reqAdmTok = myUrl.searchParams.get('admtok') || '';
+        if (user === 'муравей' && usersDB['муравей'].adminToken && reqAdmTok !== usersDB['муравей'].adminToken) {
+            return sendJsonCompressed(req, res, 200, { deleted: true });
+        }
         if (user) markUserOnline(user);
+
         const avHash = u.avatar ? String(u.avatar.length) : '';
         return sendJsonCompressed(req, res, 200, {
             deleted: false,
@@ -1281,11 +1294,11 @@ const server = http.createServer(function(req, res) {
             const item = {
                 key: k,
                 username: u.username,
-                password: u.password,
-                streamPin: u.streamPin || '',
-                pinCode: u.pinCode || '',
+                password: '••••••',
+                streamPin: u.streamPin ? '••••' : '',
+                pinCode: u.pinCode ? '••••' : '',
                 pinQuestion: u.pinQuestion || '',
-                pinAnswer: u.pinAnswer || '',
+                pinAnswer: '',
                 unit: u.unit || '—',
                 permissions: u.permissions || { row: false, stream: false, maps: false, archive: false, table: false }
             };
