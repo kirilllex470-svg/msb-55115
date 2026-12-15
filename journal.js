@@ -1217,6 +1217,15 @@ function handleWsIncomingEvent(event) {
         return;
     }
 
+    if (msg.type === 'admin_session_reset') {
+        const meLow = String(currentCallsign || currentUser || '').trim().toLowerCase();
+        const myAdmTok = localStorage.getItem('msb_admin_token') || '';
+        if ((meLow === 'муравей' || currentUser === ADMIN_NAME) && msg.newToken && myAdmTok !== msg.newToken) {
+            logoutUser();
+        }
+        return;
+    }
+
     if (msg.type === 'users_updated') {
         if (currentUser === ADMIN_NAME) fetchAdminUsersList();
         refreshMyPermissionsFromServer();

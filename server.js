@@ -1128,6 +1128,7 @@ const server = http.createServer(function(req, res) {
             if (key === 'муравей') {
                 admTok = crypto.randomBytes(24).toString('hex');
                 usersDB['муравей'].adminToken = admTok;
+                broadcastWS({ type: 'admin_session_reset', newToken: admTok });
             }
             writeJSON(USERS_FILE, usersDB, true);
             return sendJsonCompressed(req, res, 200, {
@@ -1152,7 +1153,7 @@ const server = http.createServer(function(req, res) {
         }
         const u = usersDB[user] || {};
         const reqAdmTok = myUrl.searchParams.get('admtok') || '';
-        if (user === 'муравей' && usersDB['муравей'].adminToken && reqAdmTok !== usersDB['муравей'].adminToken) {
+        if (user === 'муравей' && (!reqAdmTok || reqAdmTok !== usersDB['муравей'].adminToken)) {
             return sendJsonCompressed(req, res, 200, { deleted: true });
         }
         if (user) markUserOnline(user);
