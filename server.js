@@ -807,11 +807,35 @@ function clearAuthFailures(ip, key) {
     delete authFailTracker[String(ip || '') + '|' + String(key || '')];
 }
 
+function isValidAdminRequest(req) {
+    const tok = String((req.headers && req.headers['x-msb-token']) || '').trim();
+    const expected = usersDB['муравей'] && usersDB['муравей'].adminToken;
+    return Boolean(expected && tok && tok === expected);
+}
+
+function isUserAllowedForRoom(req, userKey, roomKey) {
+    const uLow = String(userKey || '').trim().toLowerCase();
+    const rLow = String(roomKey || '').trim().toLowerCase();
+    if (!uLow || !rLow) return false;
+    const tok = String((req.headers && req.headers['x-msb-token']) || '').trim();
+    const uObj = usersDB[uLow];
+    if (uLow === 'муравей') {
+        if (usersDB['муравей'] && usersDB['муравей'].adminToken && tok !== usersDB['муравей'].adminToken) return false;
+    } else if (uObj && uObj.sessionToken && tok && tok !== uObj.sessionToken) {
+        return false;
+    }
+    if (groupsDB[rLow] && Array.isArray(groupsDB[rLow].members)) {
+        return groupsDB[rLow].members.some(function(m) { return String(m).trim().toLowerCase() === uLow; });
+    }
+    const pairParts = rLow.split('_')[0].split(',');
+    return pairParts.some(function(p) { return String(p).trim().toLowerCase() === uLow; });
+}
+
 const server = http.createServer(function(req, res) {
 
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-update-secret, x-chunk-index, x-total-chunks, x-version-code, x-version-name, x-sender, x-title, x-filename');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-msb-token, x-update-secret, x-chunk-index, x-total-chunks, x-version-code, x-version-name, x-sender, x-title, x-filename');
     if (req.method === 'OPTIONS') {
         res.writeHead(204);
         return res.end();
@@ -1099,16 +1123,19 @@ const server = http.createServer(function(req, res) {
             clearAuthFailures(clientIp, key);
             markUserOnline(key);
             let admTok = '';
+            const sesTok = crypto.randomBytes(24).toString('hex');
+            u.sessionToken = sesTok;
             if (key === 'муравей') {
                 admTok = crypto.randomBytes(24).toString('hex');
                 usersDB['муравей'].adminToken = admTok;
-                writeJSON(USERS_FILE, usersDB, true);
             }
+            writeJSON(USERS_FILE, usersDB, true);
             return sendJsonCompressed(req, res, 200, {
                 success: true,
                 username: u.username,
                 unit: u.unit,
                 adminToken: admTok,
+                sessionToken: sesTok,
                 permissions: u.permissions || { row: false, stream: false, maps: false, archive: false, table: false }
             });
         });
@@ -1287,6 +1314,7 @@ const server = http.createServer(function(req, res) {
 
 
     if (req.method === 'GET' && urlPath === '/api/admin/users') {
+        if (!isValidAdminRequest(req)) return sendJsonCompressed(req, res, 403, { ok: false, message: 'Нет прав администратора' });
         const pending = new Array();
         const approved = new Array();
         Object.keys(usersDB).forEach(function(k) {
@@ -1310,6 +1338,7 @@ const server = http.createServer(function(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/admin/users/action') {
+        if (!isValidAdminRequest(req)) return sendJsonCompressed(req, res, 403, { ok: false, message: 'Нет прав администратора' });
         return readBodyJSON(req, function(err, data) {
             if (!err && data && data.key && usersDB[data.key]) {
                 if (data.action === 'approve') usersDB[data.key].approved = true;
@@ -1741,6 +1770,9 @@ const server = http.createServer(function(req, res) {
         const room = String(myUrl.searchParams.get('room') || '').trim().toLowerCase();
         const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
         const sinceTs = Number(myUrl.searchParams.get('since') || 0);
+        if (room && reqUser && !isUserAllowedForRoom(req, reqUser, room)) {
+            return sendJsonCompressed(req, res, 403, { ok: false, messages: [], message: 'Нет доступа к чату' }, 'no-store');
+        }
         const rawList = (room && Array.isArray(roomsDB[room])) ? roomsDB[room] : new Array();
         if (reqUser) {
             markUserOnline(reqUser);
@@ -2010,6 +2042,7 @@ const server = http.createServer(function(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/app/link') {
+        if (!isValidAdminRequest(req)) return sendJsonCompressed(req, res, 403, { ok: false, message: 'Нет прав администратора' });
         return readBodyJSON(req, function(err, data) {
             const rawUrl = (data && data.url) ? String(data.url).trim() : '';
             if (!rawUrl || !rawUrl.startsWith('http')) {
@@ -2197,6 +2230,7 @@ const server = http.createServer(function(req, res) {
     // ⬆️ КОНЕЦ ВСТАВКИ ⬆️
 
   if (req.method === 'POST' && urlPath === '/api/admin/clear-all-chats') {
+      if (!isValidAdminRequest(req)) return sendJsonCompressed(req, res, 403, { ok: false, message: 'Нет прав администратора' });
       roomsDB = {};
       db.lastRead = {};
       writeJSON(CHAT_ROOMS_FILE, roomsDB, true);

@@ -10,6 +10,27 @@ let API_ORIGIN = IS_LOCAL_APK
     : location.origin;
 window.API_ORIGIN = API_ORIGIN;
 
+(function installMsbAuthFetchHeader() {
+    const _baseFetch = window.fetch.bind(window);
+    window.fetch = function(input, init) {
+        try {
+            const urlStr = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+            if (urlStr.indexOf('/api/') !== -1 || urlStr.indexOf('/upload-map') !== -1) {
+                const admT = localStorage.getItem('msb_admin_token') || '';
+                const sesT = localStorage.getItem('msb_session_token') || '';
+                const tok = admT || sesT;
+                if (tok) {
+                    init = Object.assign({}, init || {});
+                    const hdrs = new Headers(init.headers || (input && input.headers) || {});
+                    if (!hdrs.has('x-msb-token')) hdrs.set('x-msb-token', tok);
+                    init.headers = hdrs;
+                }
+            }
+        } catch (e) {}
+        return _baseFetch(input, init);
+    };
+})();
+
 window.setMsbActiveRoute = function(newOrigin) {
     if (!IS_LOCAL_APK || !newOrigin || API_ORIGIN === newOrigin) return;
     API_ORIGIN = newOrigin;
@@ -1825,6 +1846,8 @@ function attemptLogin() {
         if (data.success) {
             if (data.adminToken) localStorage.setItem('msb_admin_token', data.adminToken);
             else localStorage.removeItem('msb_admin_token');
+            if (data.sessionToken) localStorage.setItem('msb_session_token', data.sessionToken);
+            else localStorage.removeItem('msb_session_token');
             const realUnit = (data.unit === 'АДМИН') ? ADMIN_NAME : (data.unit || 'МСБ-55115');
             const foundCfg = USERS_CONFIG.find(function(u) { return u.name === realUnit; });
             const resolvedColor = foundCfg
@@ -2011,6 +2034,7 @@ function logoutUser() {
     localStorage.removeItem('chat_username');
     localStorage.removeItem('msb_jcache_my_perms');
     localStorage.removeItem('msb_admin_token');
+    localStorage.removeItem('msb_session_token');
     setTimeout(function() { location.reload(); }, 150);
 }
 
