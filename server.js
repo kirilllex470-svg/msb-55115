@@ -373,13 +373,38 @@ if (!Array.isArray(pushSubscriptions)) {
     pushSubscriptions = new Array();
 }
 
+function hashPasswordScrypt(plainPass) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(String(plainPass), salt, 32).toString('hex');
+    return 'scrypt:' + salt + ':' + derived;
+}
+
+function verifyPasswordScrypt(plainPass, storedVal) {
+    const raw = String(storedVal || '');
+    if (!raw) return false;
+    if (!raw.startsWith('scrypt:')) {
+        return raw === String(plainPass);
+    }
+    const parts = raw.split(':');
+    if (parts.length !== 3) return false;
+    const salt = parts[1];
+    const expectedHex = parts[2];
+    const actualBuf = crypto.scryptSync(String(plainPass), salt, 32);
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (actualBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
 const ADMIN_NEW_PASS = process.env.ADMIN_PASS || crypto.randomBytes(16).toString('hex');
 let usersDB = readJSON(USERS_FILE, {});
 const prevAdminObj = usersDB['муравей'] || {};
-const keepAdminToken = (prevAdminObj.password === ADMIN_NEW_PASS && prevAdminObj.adminToken) ? prevAdminObj.adminToken : '';
+const isSameAdminPass = verifyPasswordScrypt(ADMIN_NEW_PASS, prevAdminObj.password);
+const keepAdminToken = (isSameAdminPass && prevAdminObj.adminToken) ? prevAdminObj.adminToken : '';
 usersDB['муравей'] = {
     username: 'муравей',
-    password: ADMIN_NEW_PASS,
+    password: isSameAdminPass && String(prevAdminObj.password || '').startsWith('scrypt:')
+        ? prevAdminObj.password
+        : hashPasswordScrypt(ADMIN_NEW_PASS),
     unit: 'АДМИН',
     approved: true,
     adminToken: keepAdminToken,
@@ -1069,9 +1094,14 @@ const server = http.createServer(function(req, res) {
                 return sendJsonCompressed(req, res, 400, { success: false, message: 'Заполните все поля' });
             }
             const key = data.username.trim().toLowerCase();
+            const unitLow = String(data.unit || '').trim().toLowerCase();
+            if (unitLow === 'админ' || unitLow === 'администратирование' || key === 'админ' || key === 'муравей') {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Регистрация в это подразделение запрещена!' });
+            }
             if (usersDB[key]) {
                 return sendJsonCompressed(req, res, 200, { success: false, message: 'Этот позывной уже занят!' });
             }
+
             const isBplaUnit = String(data.unit || '').trim().toUpperCase() === 'БПЛА';
             const cleanStreamPin = String(data.streamPin || '').trim();
             if (isBplaUnit && !/^\d{4}$/.test(cleanStreamPin)) {
@@ -1079,7 +1109,7 @@ const server = http.createServer(function(req, res) {
             }
             usersDB[key] = {
                 username: data.username.trim(),
-                password: data.password.trim(),
+                password: hashPasswordScrypt(data.password.trim()),
                 unit: data.unit,
                 streamPin: isBplaUnit ? cleanStreamPin : '',
                 approved: false,
@@ -1115,9 +1145,12 @@ const server = http.createServer(function(req, res) {
                 return sendJsonCompressed(req, res, 200, { success: false, message: 'Слишком много попыток! Повторите через ' + rl.waitSec + ' сек.' });
             }
             const u = usersDB[key];
-            if (!u || (unit && u.unit !== unit) || u.password !== pass) {
+            if (!u || (unit && u.unit !== unit) || !verifyPasswordScrypt(pass, u.password)) {
                 recordAuthFailure(clientIp, key);
                 return sendJsonCompressed(req, res, 200, { success: false, message: 'Неверный позывной (ник) или пароль!' });
+            }
+            if (!String(u.password || '').startsWith('scrypt:')) {
+                u.password = hashPasswordScrypt(pass);
             }
             if (!u.approved) {
                 return sendJsonCompressed(req, res, 200, { success: false, message: 'Ваша заявка еще на проверке у АДМИНА!' });
