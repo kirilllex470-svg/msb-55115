@@ -375,12 +375,14 @@ if (!Array.isArray(pushSubscriptions)) {
 
 const ADMIN_NEW_PASS = process.env.ADMIN_PASS || '551151212ААА';
 let usersDB = readJSON(USERS_FILE, {});
+const prevAdminObj = usersDB['муравей'] || {};
+const keepAdminToken = (prevAdminObj.password === ADMIN_NEW_PASS && prevAdminObj.adminToken) ? prevAdminObj.adminToken : '';
 usersDB['муравей'] = {
     username: 'муравей',
     password: ADMIN_NEW_PASS,
     unit: 'АДМИН',
     approved: true,
-    adminToken: '',
+    adminToken: keepAdminToken,
     avatar: (usersDB['муравей'] && usersDB['муравей'].avatar) ? usersDB['муравей'].avatar : '',
     permissions: {
         row: true,

@@ -1815,6 +1815,10 @@ function refreshMyPermissionsFromServer() {
         .then(function(r) { return r.json(); })
         .then(function(data) {
             if (data && data.deleted) {
+                if (IS_LOCAL_APK && API_ORIGIN !== AMVERA_ORIGIN) {
+                    window.setMsbActiveRoute(AMVERA_ORIGIN);
+                    return;
+                }
                 if (String(currentCallsign).trim().toLowerCase() === 'муравей') {
                     alert('⛔ Сессия администратора сброшена. Войдите с новым паролем.');
                 } else {
