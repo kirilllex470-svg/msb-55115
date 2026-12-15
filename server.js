@@ -1236,6 +1236,16 @@ const server = http.createServer(function(req, res) {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
         const reqUserObj = usersDB[reqUser];
+        const reqTok = String((req.headers && req.headers['x-msb-token']) || '').trim();
+        if (!reqUser || !reqUserObj || reqUserObj.approved === false) {
+            return sendJsonCompressed(req, res, 403, { ok: false, totalRegistered: 0, users: [] }, 'no-store');
+        }
+        if ((reqUser === 'муравей' || reqUser === 'админ') && !isValidAdminRequest(req)) {
+            return sendJsonCompressed(req, res, 403, { ok: false, totalRegistered: 0, users: [] }, 'no-store');
+        }
+        if (reqUser !== 'муравей' && reqUserObj.sessionToken && reqTok !== reqUserObj.sessionToken) {
+            return sendJsonCompressed(req, res, 403, { ok: false, totalRegistered: 0, users: [] }, 'no-store');
+        }
         const isReqCivil = Boolean(reqUserObj && String(reqUserObj.unit || '').trim() === 'Гражданские/Дом');
         const list = [];
         let totalRegistered = 0;
@@ -3119,13 +3129,16 @@ const wss = new WebSocket.Server({
 });
 
 function broadcastWS(obj) {
+    const publicTypes = new Set(['pong', 'history_cleared', 'all_chats_cleared', 'apk_updated', 'app_link_updated', 'admin_session_reset']);
+    const allowAnon = obj && publicTypes.has(obj.type);
     const str = JSON.stringify(obj);
     wss.clients.forEach(function(client) {
-        if (client.readyState === WebSocket.OPEN) {
+        if (client.readyState === WebSocket.OPEN && (allowAnon || client.userIdentity)) {
             try { client.send(str); } catch (e) {}
         }
     });
 }
+
 
 function broadcastToChatRoom(roomKey, obj) {
 

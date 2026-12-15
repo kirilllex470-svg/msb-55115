@@ -6957,7 +6957,7 @@ var msbStreamHub = {
 
 var SROOM_DOT = String.fromCharCode(46);
 var SROOM_TURN_IP = ['130', '49', '211', '32'].join(SROOM_DOT);
-var SROOM_SELECTEL_ORIGIN = 'http://' + SROOM_TURN_IP;
+var SROOM_SELECTEL_ORIGIN = 'https://' + ['130', '49', '211', '32'].join('-') + '.sslip.io';
 var MSB_SROOM_RTC_CFG = {
   iceCandidatePoolSize: 4,
   bundlePolicy: 'max-bundle',
@@ -8243,7 +8243,7 @@ async function connectToLiveKitSfu(roomId, me) {
     try {
       await lkRoom.connect(auth.url, auth.token);
     } catch (e1) {
-      var directLkUrl = 'ws://' + [130, 49, 211, 32].join('.') + '/lk';
+      var directLkUrl = 'wss://' + [130, 49, 211, 32].join('-') + '.sslip.io/lk';
       await lkRoom.connect(directLkUrl, auth.token);
     }
     msbLiveKitRoom = lkRoom;

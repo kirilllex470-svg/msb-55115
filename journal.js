@@ -1,6 +1,6 @@
 const _msbEncHost = ['aHR0cHM6Ly9tc2ItNTUxMTUt', 'a2lyaWxsMDAwMDAwMDA3Lm1p', 'YTAuYW12ZXJhLnRlY2g='].join('');
 const AMVERA_ORIGIN = atob(_msbEncHost);
-const SELECTEL_WHITE_ORIGIN = 'http://' + [130, 49, 211, 32].join('.');
+const SELECTEL_WHITE_ORIGIN = 'https://' + [130, 49, 211, 32].join('-') + '.sslip.io';
 const MSB_SERVER_ORIGIN = AMVERA_ORIGIN;
 const IS_ELECTRON = navigator.userAgent.toLowerCase().indexOf('electron') !== -1 || location.protocol === 'file:';
 const IS_LOCAL_APK = IS_ELECTRON || Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.origin !== AMVERA_ORIGIN;
@@ -64,8 +64,8 @@ window.resolveMsbMediaUrl = function(u) {
         if (u.startsWith('/') && !u.startsWith('//')) {
             return (window.API_ORIGIN || API_ORIGIN || AMVERA_ORIGIN) + u;
         }
-        if (IS_LOCAL_APK && u.indexOf('http://130.49.211') === 0 && (window.API_ORIGIN || API_ORIGIN) === AMVERA_ORIGIN) {
-            return u.replace('http://130.49.211.32', AMVERA_ORIGIN);
+        if (IS_LOCAL_APK && u.indexOf(SELECTEL_WHITE_ORIGIN + '/') === 0 && (window.API_ORIGIN || API_ORIGIN) === AMVERA_ORIGIN) {
+            return u.replace(SELECTEL_WHITE_ORIGIN, AMVERA_ORIGIN);
         }
     }
     return u;
@@ -3651,8 +3651,8 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
     try {
         await room.connect(auth.url, auth.token, lkConnectOpts);
     } catch (connErr) {
-        var directIpUrl = 'ws://' + [130, 49, 211, 32].join('.') + '/lk';
-        await room.connect(directIpUrl, auth.token, lkConnectOpts);
+        var directLkUrl = 'wss://' + [130, 49, 211, 32].join('-') + '.sslip.io/lk';
+        await room.connect(directLkUrl, auth.token, lkConnectOpts);
     }
 
     if (room.remoteParticipants) {
