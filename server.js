@@ -3911,11 +3911,13 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
                 broadcastWS({ type: 'stream_state', streamState: streamState });
             }
             if (msg.type === 'clear_history') {
+                if (ws.userIdentity !== 'муравей') return;
                 tableHistory = new Array(); notificationsHistory = new Array(); mapsHistory = new Array(); activeAlerts = {};
                 writeJSON(DB_FILE, tableHistory); writeJSON(NOTIFS_FILE, notificationsHistory); writeJSON(MAPS_FILE, mapsHistory);
                 broadcastWS({ type: 'history_cleared' });
             }
             if (msg.type === 'clear_all_chats') {
+                if (ws.userIdentity !== 'муравей') return;
                 roomsDB = {};
                 db.lastRead = {};
                 writeJSON(CHAT_ROOMS_FILE, roomsDB, true);

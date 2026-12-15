@@ -90,20 +90,20 @@ if (IS_LOCAL_APK) {
     setTimeout(window.probeWhiteListRoute, 800);
 }
 const USERS_CONFIG = Array.of(
-    { name: "ШР", pass: "551151111", color: "#3b82f6" },
-    { name: "РОТА-1", pass: "551152222", color: "#a855f7" },
-    { name: "РОТА-2", pass: "551153333", color: "#22c55e" },
-    { name: "РОТА-3", pass: "551154444", color: "#eab308" },
-    { name: "222", pass: "551155555", color: "#06b6d4" },
-    { name: "ОБОЗ", pass: "551156666", color: "#f97316" },
-    { name: "РАЗВЕДКА", pass: "551157777", color: "#10b981" },
-    { name: "МИН.БАТ", pass: "551158888", color: "#f59e0b" },
-    { name: "СВЯЗЬ", pass: "551159999", color: "#38bdf8" },
-    { name: "БПЛА", pass: "551151212", color: "#8b5cf6" },
-    { name: "МЕД.ПУНКТ", pass: "551151313", color: "#ec4899" },
-    { name: "ОГНЕМЕТКА", pass: "551151616", color: "#fb923c" },
-    { name: "ШКОЛА-154", pass: "551151717", color: "#14b8a6" },
-    { name: "АДМИНИСТРАТИРОВАНИЕ", pass: "5555", color: "#ef4444" }
+    { name: "ШР", color: "#3b82f6" },
+    { name: "РОТА-1", color: "#a855f7" },
+    { name: "РОТА-2", color: "#22c55e" },
+    { name: "РОТА-3", color: "#eab308" },
+    { name: "222", color: "#06b6d4" },
+    { name: "ОБОЗ", color: "#f97316" },
+    { name: "РАЗВЕДКА", color: "#10b981" },
+    { name: "МИН.БАТ", color: "#f59e0b" },
+    { name: "СВЯЗЬ", color: "#38bdf8" },
+    { name: "БПЛА", color: "#8b5cf6" },
+    { name: "МЕД.ПУНКТ", color: "#ec4899" },
+    { name: "ОГНЕМЕТКА", color: "#fb923c" },
+    { name: "ШКОЛА-154", color: "#14b8a6" },
+    { name: "АДМИНИСТРАТИРОВАНИЕ", color: "#ef4444" }
 );
 
 const ADMIN_NAME = "АДМИНИСТРАТИРОВАНИЕ";
