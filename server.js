@@ -3118,14 +3118,29 @@ const wss = new WebSocket.Server({
 });
 
 
-function broadcastWS(obj) {
+function broadcastToChatRoom(roomKey, obj) {
+    const rLow = String(roomKey || '').trim().toLowerCase();
+    if (!rLow) return;
+    const allowedSet = new Set();
+    if (groupsDB[rLow] && Array.isArray(groupsDB[rLow].members)) {
+        groupsDB[rLow].members.forEach(function(m) {
+            const mk = String(m || '').trim().toLowerCase();
+            if (mk) allowedSet.add(mk);
+        });
+    } else {
+        rLow.split('_')[0].split(',').forEach(function(p) {
+            const pk = String(p || '').trim().toLowerCase();
+            if (pk) allowedSet.add(pk);
+        });
+    }
     const str = JSON.stringify(obj);
     wss.clients.forEach(function(client) {
-        if (client.readyState === WebSocket.OPEN) {
+        if (client.readyState === WebSocket.OPEN && client.userIdentity && allowedSet.has(client.userIdentity)) {
             try { client.send(str); } catch (e) {}
         }
     });
 }
+
 
 function getIsoDateNow() {
     const d = new Date(Date.now() + 3 * 3600 * 1000);
