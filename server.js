@@ -25,6 +25,10 @@ const READS_FILE = path.join(storagePath, 'last_read.json');
 const PIN_RESET_FILE = path.join(storagePath, 'pin_resets.json');
 const UPLOADS_DIR = path.join(storagePath, 'uploads');
 const CHANNELS_FILE = path.join(storagePath, 'channels_videos.json');
+const ENCRYPTED_FILES = new Set([USERS_FILE, CHAT_ROOMS_FILE, PIN_RESET_FILE]);
+const STORAGE_CIPHER_KEY = crypto.createHash('sha256')
+    .update(String(process.env.MSB_STORAGE_KEY || 'msb55115_disk_vault_2026_secret'))
+    .digest();
 let pinResetsDB = readJSON(PIN_RESET_FILE, {});
 let channelsVideosDB = readJSON(CHANNELS_FILE, []);
 if (!Array.isArray(channelsVideosDB)) channelsVideosDB = [];
@@ -220,11 +224,34 @@ if (!fs.existsSync(UPLOADS_DIR)) {
         fs.mkdirSync(UPLOADS_DIR, { recursive: true });
     } catch (e) {}
 }
+function encryptVaultText(plainText) {
+
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', STORAGE_CIPHER_KEY, iv);
+    const enc = Buffer.concat([cipher.update(plainText, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return 'MSBENC1:' + iv.toString('hex') + ':' + tag.toString('hex') + ':' + enc.toString('base64');
+}
+
+function decryptVaultText(rawText) {
+    if (!rawText || !rawText.startsWith('MSBENC1:')) return rawText;
+    const parts = rawText.split(':');
+    if (parts.length !== 4) return '';
+    const iv = Buffer.from(parts[1], 'hex');
+    const tag = Buffer.from(parts[2], 'hex');
+    const enc = Buffer.from(parts[3], 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', STORAGE_CIPHER_KEY, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+}
+
 function readJSON(filePath, defaultVal) {
     try {
         if (fs.existsSync(filePath)) {
-            const raw = fs.readFileSync(filePath, 'utf-8');
-            return raw.trim() ? JSON.parse(raw) : defaultVal;
+            const raw = fs.readFileSync(filePath, 'utf-8').trim();
+            if (!raw) return defaultVal;
+            const decoded = ENCRYPTED_FILES.has(filePath) ? decryptVaultText(raw) : raw;
+            return decoded ? JSON.parse(decoded) : defaultVal;
         }
     } catch (e) {}
     return defaultVal;
@@ -273,8 +300,10 @@ function flushFileAsync(filePath, data) {
     }
     writeInProgress[filePath] = true;
     const tmpFile = filePath + '.tmp_' + process.pid + '_' + Date.now();
-    const contentStr = JSON.stringify(data);
+    const rawJson = JSON.stringify(data);
+    const contentStr = ENCRYPTED_FILES.has(filePath) ? encryptVaultText(rawJson) : rawJson;
     fs.writeFile(tmpFile, contentStr, 'utf-8', function(err) {
+
         if (!err) {
             fs.rename(tmpFile, filePath, function() {
                 writeInProgress[filePath] = false;
@@ -728,8 +757,20 @@ const SW_CODE = [
 
 function readBodyJSON(req, cb) {
     const chunks = [];
-    req.on('data', function(chunk) { chunks.push(chunk); });
+    let totalBytes = 0;
+    let aborted = false;
+    req.on('data', function(chunk) {
+        if (aborted) return;
+        totalBytes += chunk.length;
+        if (totalBytes > 5 * 1024 * 1024) {
+            aborted = true;
+            req.destroy();
+            return cb(new Error('Payload too large'), null);
+        }
+        chunks.push(chunk);
+    });
     req.on('end', function() {
+        if (aborted) return;
         try {
             cb(null, JSON.parse(Buffer.concat(chunks).toString('utf8')));
         } catch (e) {
@@ -737,7 +778,36 @@ function readBodyJSON(req, cb) {
         }
     });
 }
+
+const authFailTracker = {};
+function checkAuthRateLimit(ip, key) {
+    const bucket = String(ip || '') + '|' + String(key || '');
+    const rec = authFailTracker[bucket];
+    if (!rec) return { blocked: false };
+    if (rec.blockedUntil && Date.now() < rec.blockedUntil) {
+        const waitSec = Math.ceil((rec.blockedUntil - Date.now()) / 1000);
+        return { blocked: true, waitSec: waitSec };
+    }
+    if (rec.blockedUntil && Date.now() >= rec.blockedUntil) {
+        delete authFailTracker[bucket];
+    }
+    return { blocked: false };
+}
+function recordAuthFailure(ip, key) {
+    const bucket = String(ip || '') + '|' + String(key || '');
+    const rec = authFailTracker[bucket] || { count: 0, blockedUntil: 0 };
+    rec.count++;
+    if (rec.count >= 5) {
+        rec.blockedUntil = Date.now() + 5 * 60 * 1000;
+    }
+    authFailTracker[bucket] = rec;
+}
+function clearAuthFailures(ip, key) {
+    delete authFailTracker[String(ip || '') + '|' + String(key || '')];
+}
+
 const server = http.createServer(function(req, res) {
+
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-update-secret, x-chunk-index, x-total-chunks, x-version-code, x-version-name, x-sender, x-title, x-filename');
@@ -1009,16 +1079,23 @@ const server = http.createServer(function(req, res) {
             if (err || !data || !data.username || !data.password) {
                 return sendJsonCompressed(req, res, 400, { success: false, message: 'Заполните позывной (ник) и пароль' });
             }
+            const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
             const unit = String(data.unit || '').trim();
             const key = String(data.username).trim().toLowerCase();
             const pass = String(data.password).trim();
+            const rl = checkAuthRateLimit(clientIp, key);
+            if (rl.blocked) {
+                return sendJsonCompressed(req, res, 200, { success: false, message: 'Слишком много попыток! Повторите через ' + rl.waitSec + ' сек.' });
+            }
             const u = usersDB[key];
             if (!u || (unit && u.unit !== unit) || u.password !== pass) {
+                recordAuthFailure(clientIp, key);
                 return sendJsonCompressed(req, res, 200, { success: false, message: 'Неверный позывной (ник) или пароль!' });
             }
             if (!u.approved) {
                 return sendJsonCompressed(req, res, 200, { success: false, message: 'Ваша заявка еще на проверке у АДМИНА!' });
             }
+            clearAuthFailures(clientIp, key);
             markUserOnline(key);
             return sendJsonCompressed(req, res, 200, {
                 success: true,
@@ -4037,8 +4114,24 @@ setTimeout(function() {
     try { getWhisperWorker(); } catch (e) {}
 }, 3000);
 
+setInterval(function() {
+    fs.readdir(UPLOADS_DIR, function(err, files) {
+        if (err || !Array.isArray(files)) return;
+        const now = Date.now();
+        files.forEach(function(f) {
+            if (!f.startsWith('tmp_') || !f.endsWith('.part')) return;
+            const fp = path.join(UPLOADS_DIR, f);
+            fs.stat(fp, function(stErr, st) {
+                if (!stErr && st && (now - st.mtimeMs > 2 * 3600 * 1000)) {
+                    fs.unlink(fp, function() {});
+                }
+            });
+        });
+    });
+}, 60 * 60 * 1000);
 
 const PORT = process.env.PORT || 3000;
+
 server.listen(PORT, '0.0.0.0', function() {
     console.log('🚀 ЕДИНЫЙ СЕРВЕР МСБ-55115 ЗАПУЩЕН НА ПОРТУ ' + PORT + ' | СБОРКА: ' + SERVER_BOOT_TIME);
 });
