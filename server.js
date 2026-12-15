@@ -3129,15 +3129,29 @@ const wss = new WebSocket.Server({
 });
 
 function broadcastWS(obj) {
-    const publicTypes = new Set(['pong', 'history_cleared', 'all_chats_cleared', 'apk_updated', 'app_link_updated', 'admin_session_reset']);
+    const publicTypes = new Set(['pong', 'apk_updated', 'app_link_updated', 'admin_session_reset']);
     const allowAnon = obj && publicTypes.has(obj.type);
+    const isPresence = obj && obj.type === 'presence_update' && obj.user;
+    const targetPresenceUser = isPresence ? String(obj.user).trim().toLowerCase() : '';
     const str = JSON.stringify(obj);
+
     wss.clients.forEach(function(client) {
-        if (client.readyState === WebSocket.OPEN && (allowAnon || client.userIdentity)) {
-            try { client.send(str); } catch (e) {}
+        if (client.readyState !== WebSocket.OPEN) return;
+        if (!allowAnon && !client.userIdentity) return;
+
+        // Статус онлайн/офлайн отправляем ТОЛЬКО тем, кто реально состоит в друзьях с этим бойцом
+        if (isPresence && client.userIdentity !== targetPresenceUser) {
+            const clientFriends = Array.isArray(friendsDB[client.userIdentity]) ? friendsDB[client.userIdentity] : [];
+            const isFriend = clientFriends.some(function(fn) {
+                return String(fn || '').trim().toLowerCase() === targetPresenceUser;
+            });
+            if (!isFriend) return;
         }
+
+        try { client.send(str); } catch (e) {}
     });
 }
+
 
 
 function broadcastToChatRoom(roomKey, obj) {
@@ -3564,16 +3578,17 @@ wss.on('connection', function(ws) {
 
 
 
-    ws.send(JSON.stringify({
+       ws.send(JSON.stringify({
         type: 'init',
         serverBootId: SERVER_BOOT_ID,
         serverBootTime: SERVER_BOOT_TIME,
-        data: tableHistory,
-        notifications: notificationsHistory,
-        alerts: activeAlerts,
-        streamState: streamState,
+        data: [],
+        notifications: [],
+        alerts: {},
+        streamState: { active: false, url: '' },
         vapidPublicKey: vapidKeys.publicKey
     }));
+
 
     ws.on('message', function(message, isBinary) {
         ws.isAlive = true;
@@ -3847,10 +3862,23 @@ if (msg.type === 'ping') {
             return;
         }
     }
-    if (myKey) {
+    const wasAuthed = Boolean(ws.userIdentity);
+    if (myKey && usersDB[myKey] && usersDB[myKey].approved !== false) {
         ws.userIdentity = myKey;
         if (!msg.hidden) {
             markUserOnline(myKey, ws);
+        }
+        if (!wasAuthed) {
+            ws.send(JSON.stringify({
+                type: 'init',
+                serverBootId: SERVER_BOOT_ID,
+                serverBootTime: SERVER_BOOT_TIME,
+                data: tableHistory,
+                notifications: notificationsHistory,
+                alerts: activeAlerts,
+                streamState: streamState,
+                vapidPublicKey: vapidKeys.publicKey
+            }));
         }
     }
 
@@ -3859,6 +3887,7 @@ if (msg.type === 'ping') {
         serverBootId: SERVER_BOOT_ID,
         serverBootTime: SERVER_BOOT_TIME
     }));
+
 
     if (myKey && pendingCalls[myKey]) {
         const pc = pendingCalls[myKey];
