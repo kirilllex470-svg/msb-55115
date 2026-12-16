@@ -545,10 +545,7 @@ function hasActiveVisibleWsForUser(cleanKey) {
 function isUserOnlineNow(name) {
     if (!name) return false;
     const key = String(name).trim().toLowerCase();
-    if (hasActiveVisibleWsForUser(key)) return true;
-    if (onlinePresenceCache[key] === false) return false;
-    const t = lastSeenDB[key] || 0;
-    return (Date.now() - t) < 12000;
+    return hasActiveVisibleWsForUser(key);
 }
 
 function getUserLastSeenStr(name) {
@@ -1223,9 +1220,9 @@ const server = http.createServer(function(req, res) {
         if (user === 'муравей' && (!reqAdmTok || reqAdmTok !== usersDB['муравей'].adminToken)) {
             return sendJsonCompressed(req, res, 200, { deleted: true });
         }
-        if (user) markUserOnline(user);
 
         const avHash = u.avatar ? String(u.avatar.length) : '';
+
         return sendJsonCompressed(req, res, 200, {
             deleted: false,
             avatar: skipAv ? undefined : (u.avatar || ''),
@@ -1513,7 +1510,6 @@ const server = http.createServer(function(req, res) {
         if ((myLowerName === 'муравей' || myLowerName === 'админ') && !isValidAdminRequest(req)) {
             return sendJsonCompressed(req, res, 403, { friends: [], requests: [], avatarHash: '' }, 'no-store');
         }
-        markUserOnline(myLowerName);
 
         const myFriends = Array.isArray(friendsDB[myLowerName]) ? friendsDB[myLowerName] : [];
         const myReads = db.lastRead[myLowerName] || {};
@@ -1556,7 +1552,6 @@ const server = http.createServer(function(req, res) {
         if ((myLowerName === 'муравей' || myLowerName === 'админ') && !isValidAdminRequest(req)) {
             return sendJsonCompressed(req, res, 403, [], 'no-store');
         }
-        markUserOnline(myLowerName);
 
         const myFriends = Array.isArray(friendsDB[myLowerName]) ? friendsDB[myLowerName] : new Array();
         const myReads = db.lastRead[myLowerName] || {};
@@ -1853,7 +1848,6 @@ const server = http.createServer(function(req, res) {
         }
         const rawList = (room && Array.isArray(roomsDB[room])) ? roomsDB[room] : new Array();
         if (reqUser) {
-            markUserOnline(reqUser);
             if (room && rawList.length > 0) {
                 const lastMsgTs = Number(rawList.at(-1).timestamp || 0);
                 if (!db.lastRead[reqUser]) db.lastRead[reqUser] = {};
@@ -4198,7 +4192,7 @@ setInterval(function() {
         ws.isAlive = false;
         try { ws.ping(); } catch (e) {}
     });
-}, 35000);
+}, 10000);
 
 setInterval(function() {
     Object.keys(onlinePresenceCache).forEach(function(key) {

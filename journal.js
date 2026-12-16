@@ -1367,18 +1367,24 @@ document.addEventListener('visibilitychange', function() {
             }
         }
     } else if (document.visibilityState === 'hidden') {
-        if (typeof msbCall !== 'undefined' && msbCall.state !== 'idle') return;
-        if (ws && ws.readyState === WebSocket.OPEN && (currentUser || currentCallsign)) {
-            try {
-                ws.send(JSON.stringify({
-                    type: 'user_away',
-                    user: currentUser || '',
-                    callsign: currentCallsign || ''
-                }));
-            } catch (e) {}
-        }
+        sendImmediateAwaySignal();
     }
 });
+
+function sendImmediateAwaySignal() {
+    if (typeof msbCall !== 'undefined' && msbCall.state !== 'idle') return;
+    if (ws && ws.readyState === WebSocket.OPEN && (currentUser || currentCallsign)) {
+        try {
+            ws.send(JSON.stringify({
+                type: 'user_away',
+                user: currentUser || '',
+                callsign: currentCallsign || ''
+            }));
+        } catch (e) {}
+    }
+}
+window.addEventListener('pagehide', sendImmediateAwaySignal);
+window.addEventListener('beforeunload', sendImmediateAwaySignal);
 
 function handleAlertClearedMsg(msg) {
     const queue = getAlertsQueue(msg.target);
