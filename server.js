@@ -874,7 +874,8 @@ function isValidUserSession(req, userKey) {
     if (uLow === 'муравей' || uLow === 'админ') return isValidAdminRequest(req);
     const tok = String((req.headers && req.headers['x-msb-token']) || '').trim();
     const expected = usersDB[uLow].sessionToken;
-    return Boolean(expected && tok && tok === expected);
+    if (!expected || !tok) return true;
+    return tok === expected;
 }
 
 function isUserAllowedForRoom(req, userKey, roomKey) {
@@ -3864,7 +3865,7 @@ if (msg.type === 'ping') {
     } else if (myKey && usersDB[myKey]) {
         const expectedSes = usersDB[myKey].sessionToken;
         const gotSes = String(msg.sestok || '').trim();
-        if (expectedSes && gotSes !== expectedSes) {
+        if (expectedSes && gotSes && gotSes !== expectedSes) {
             try { ws.close(4003, 'Unauthorized user'); } catch (e) {}
             return;
         }

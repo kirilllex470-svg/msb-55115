@@ -1605,8 +1605,12 @@ function flushOutboxQueue(forceResetLock) {
             return it && !it.blob && (it.type === 'audio' || it.type === 'video' || it.type === 'file');
         });
         if (brokenMedia && msbOutboxIdbLoaded) {
-            msbOutboxIdbLoaded = false;
-            restoreFullOutboxFromIDB();
+            if (Date.now() - Number(brokenMedia.ts || 0) > 15000) {
+                completeOutboxDelivery(brokenMedia.lid, brokenMedia.room, null, true);
+            } else {
+                msbOutboxIdbLoaded = false;
+                restoreFullOutboxFromIDB();
+            }
         }
         return;
     }
@@ -1696,7 +1700,11 @@ function flushOutboxQueue(forceResetLock) {
                         clearTimeout(tmr);
                         if (res.status >= 400 && res.status < 500) {
                             delete msbActiveUploadIdMap[item.lid];
-                            break;
+                            completeOutboxDelivery(item.lid, item.room, null, true);
+                            msbIsFlushing = false;
+                            msbMediaFlushStartedAt = 0;
+                            if (msbOutboxQueue.length > 0) setTimeout(function() { flushOutboxQueue(false); }, 150);
+                            return;
                         }
                     } catch (e) {
                         clearTimeout(tmr);
@@ -1735,14 +1743,14 @@ function flushOutboxQueue(forceResetLock) {
     })(mediaItem);
 }
 
-function completeOutboxDelivery(lid, room, serverMsg) {
+function completeOutboxDelivery(lid, room, serverMsg, forceDrop) {
     var existing = msbOutboxQueue.find(function(x) { return x && x.lid === lid; });
     if (existing && existing._wsFallbackTimer) {
         clearTimeout(existing._wsFallbackTimer);
     }
 
     // Если пришёл только пустой chat_ack без самого объекта сообщения в DOM — ждём реальный объект сообщения!
-    if (!serverMsg) {
+    if (!serverMsg && !forceDrop) {
         var alreadyInDom = document.querySelector('.message-row:not(.msb-pending-row)[data-client-id="' + lid + '"]');
         if (!alreadyInDom) {
             return;
@@ -4465,8 +4473,6 @@ function inlineDeleteMessage(msgId) {
         }).catch(function() {});
     }, 10000);
 }
-
-
 
 function injectPendingIntoMessagesList(roomLow, serverList) {
     var base = Array.isArray(serverList) ? serverList.slice() : [];

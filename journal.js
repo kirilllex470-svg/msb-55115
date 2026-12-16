@@ -25,9 +25,12 @@ window.API_ORIGIN = API_ORIGIN;
         try {
             const urlStr = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
             if (urlStr.indexOf('/api/') !== -1 || urlStr.indexOf('/upload-map') !== -1) {
-                const admT = localStorage.getItem('msb_admin_token') || '';
-                const sesT = localStorage.getItem('msb_session_token') || '';
-                const tok = admT || sesT;
+                const whoLow = String(localStorage.getItem('journal_callsign') || '').trim().toLowerCase();
+                const unitLow = String(localStorage.getItem('journal_user') || '').trim().toLowerCase();
+                const isAdm = (whoLow === 'муравей' || whoLow === 'админ' || unitLow === 'администратирование');
+                const tok = isAdm
+                    ? (localStorage.getItem('msb_admin_token') || '')
+                    : (localStorage.getItem('msb_session_token') || '');
                 if (tok) {
                     init = Object.assign({}, init || {});
                     const hdrs = new Headers(init.headers || (input && input.headers) || {});
@@ -2959,9 +2962,10 @@ function ensureWeakBootOverlay() {
 
 function evaluateNetworkWeakness() {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
-    if (ws && ws.readyState === WebSocket.OPEN && (Date.now() - lastPongTime < 15000)) return false;
-    if (!msbInitialSyncDone && (Date.now() - lastPongTime > 5000)) return true;
-    return (Date.now() - lastPongTime > 12000);
+    if (typeof msbIsFlushing !== 'undefined' && msbIsFlushing) return false;
+    if (ws && ws.readyState === WebSocket.OPEN && (Date.now() - lastPongTime < 22000)) return false;
+    if (!msbInitialSyncDone && (Date.now() - lastPongTime > 7000)) return true;
+    return (Date.now() - lastPongTime > 22000);
 }
 
 function updateWeakNetworkUI() {
@@ -5056,17 +5060,17 @@ window.onNativeCallIntent = function(callerName, action) {
         fetch('/api/call/pending?user=' + encodeURIComponent(me) + '&t=' + Date.now())
             .then(function(r) { return r.json(); })
             .then(function(d) {
-                if (d && d.ok && d.offerMsg && d.offerMsg.sdp) {
+                if (d && d.ok && d.offerMsg && d.offerMsg.callId) {
                     msbCall.partner = d.offerMsg.from || callerName;
-                    msbCall.offer = d.offerMsg.sdp;
-                    msbCall.callId = d.offerMsg.callId || '';
+                    msbCall.offer = d.offerMsg.sdp || { type: 'sfu' };
+                    msbCall.callId = d.offerMsg.callId;
                     msbCall.isVideo = Boolean(d.offerMsg.isVideo);
                     if (Array.isArray(d.iceList)) {
                         d.iceList.forEach(function(icMsg) {
                             if (icMsg && icMsg.candidate) msbCall.iceQueue.push(icMsg.candidate);
                         });
                     }
-                    if (action === 'accept') {
+                    if (action === 'accept' && msbCall.state === 'incoming') {
                         window.acceptMsbAudioCall();
                     }
                 }
