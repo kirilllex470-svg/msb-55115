@@ -4461,7 +4461,7 @@ function inlineDeleteMessage(msgId) {
         fetch('/api/messages/delete', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ room: roomToDel, messageId: msgId })
+            body: JSON.stringify({ room: roomToDel, messageId: msgId, sender: chatUser })
         }).catch(function() {});
     }, 10000);
 }

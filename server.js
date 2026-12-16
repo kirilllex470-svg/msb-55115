@@ -2520,7 +2520,7 @@ const server = http.createServer(function(req, res) {
         const isCallRoom = roomId.startsWith('call_');
         const r = msbStreamRooms[roomId];
 
-        if (!uKey || (!isCallRoom && (!r || !canUserAccessStreamRoom(r, uKey)))) {
+        if (!uKey || !isValidUserSession(req, uKey) || (!isCallRoom && (!r || !canUserAccessStreamRoom(r, uKey)))) {
             return sendJsonCompressed(req, res, 403, { ok: false, message: 'Доступ запрещён' }, 'no-store');
         }
 
@@ -3608,16 +3608,15 @@ wss.on('connection', function(ws) {
 
             if (msg.type && msg.type.indexOf('sroom_') === 0) {
                 const r = msbStreamRooms[msg.roomId];
-                const uClean = String(msg.user || ws.userIdentity || '').trim();
-                const uKey = uClean.toLowerCase();
-                if (!r || !uKey) return;
+                if (!ws.userIdentity) return;
+                const uKey = ws.userIdentity;
+                const uClean = (usersDB[uKey] && usersDB[uKey].username) ? usersDB[uKey].username : uKey;
+                if (!r) return;
 
                 if (!canUserAccessStreamRoom(r, uKey)) {
                     try { ws.send(JSON.stringify({ type: 'sroom_denied', roomId: msg.roomId })); } catch (e) {}
                     return;
                 }
-
-                ws.userIdentity = uKey;
 
                 if (msg.type === 'sroom_join') {
                     ws.activeStreamRoomId = r.id;
@@ -3942,6 +3941,7 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
     if (fromUser.toLowerCase() === 'админ') fromUser = 'муравей';
     const fromKey = fromUser.toLowerCase();
     if (!targetKey || !fromUser) return;
+    if (!ws.userIdentity || ws.userIdentity !== fromKey) return;
 
     msg.from = fromUser;
     msg.to = targetKey;
@@ -4040,10 +4040,12 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
 
                         if (msg.type === 'chat_send_ws' && msg.sender && msg.room) {
                 const sLowWs = String(msg.sender).trim().toLowerCase();
-                if ((sLowWs === 'муравей' || sLowWs === 'админ') && !ws.isVerifiedAdmin) return;
+                if (!ws.userIdentity || ws.userIdentity !== sLowWs) return;
+                if (!isUserAllowedForRoom(null, ws.userIdentity, msg.room)) return;
 
                 saveMultipartChatMsg({
                     sender: msg.sender,
+
                     room: msg.room,
                     type: msg.msgType || 'text',
                     text: msg.text || '',
