@@ -868,17 +868,20 @@ function isValidAdminRequest(req) {
     return Boolean(expected && tok && tok === expected);
 }
 
+function isValidUserSession(req, userKey) {
+    const uLow = String(userKey || '').trim().toLowerCase();
+    if (!uLow || !usersDB[uLow] || usersDB[uLow].approved === false) return false;
+    if (uLow === 'муравей' || uLow === 'админ') return isValidAdminRequest(req);
+    const tok = String((req.headers && req.headers['x-msb-token']) || '').trim();
+    const expected = usersDB[uLow].sessionToken;
+    return Boolean(expected && tok && tok === expected);
+}
+
 function isUserAllowedForRoom(req, userKey, roomKey) {
     const uLow = String(userKey || '').trim().toLowerCase();
     const rLow = String(roomKey || '').trim().toLowerCase();
     if (!uLow || !rLow) return false;
-    const tok = String((req.headers && req.headers['x-msb-token']) || '').trim();
-    const uObj = usersDB[uLow];
-    if (uLow === 'муравей') {
-        if (usersDB['муравей'] && usersDB['муравей'].adminToken && tok !== usersDB['муравей'].adminToken) return false;
-    } else if (uObj && uObj.sessionToken && tok && tok !== uObj.sessionToken) {
-        return false;
-    }
+    if (req && !isValidUserSession(req, uLow)) return false;
     if (groupsDB[rLow] && Array.isArray(groupsDB[rLow].members)) {
         return groupsDB[rLow].members.some(function(m) { return String(m).trim().toLowerCase() === uLow; });
     }
@@ -1475,7 +1478,12 @@ const server = http.createServer(function(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/upload-map') {
+        if (!isValidAdminRequest(req)) {
+            res.writeHead(403);
+            return res.end('Forbidden');
+        }
         const chunks = new Array();
+
         req.on('data', function(chunk) { chunks.push(chunk); });
         req.on('end', function() {
             try {
@@ -1667,18 +1675,6 @@ const server = http.createServer(function(req, res) {
     if (urlPath === '/api/friends/save' && req.method === 'POST') {
         // Отключаем полную перезапись чужим массивом с клиента, чтобы старые вкладки не воскрешали удалённых друзей
         return sendJsonCompressed(req, res, 200, { ok: true }, 'no-store');
-    }
-
-    if (urlPath === '/api/friends/save' && req.method === 'POST') {
-        return readBodyJSON(req, function(err, data) {
-            if (!err && data && data.user && Array.isArray(data.friends)) {
-                friendsDB[data.user.toLowerCase()] = data.friends;
-                writeJSON(FRIENDS_FILE, friendsDB);
-                broadcastWS({ type: 'users_updated' });
-            }
-            res.writeHead(200);
-            res.end('OK');
-        });
     }
 
     if (urlPath === '/api/groups/create' && req.method === 'POST') {
@@ -2060,7 +2056,9 @@ const server = http.createServer(function(req, res) {
                 else if (ext === '.gif') contentType = 'image/gif';
                 else if (ext === '.pdf') contentType = 'application/pdf';
             }
-            const dispHeader = isDownload
+            const safeInlineExts = new Set(['.mp4', '.webm', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.mp3', '.ogg']);
+            const forceAttach = isDownload || !safeInlineExts.has(ext);
+            const dispHeader = forceAttach
                 ? ('attachment; filename*=UTF-8\'\'' + encodeURIComponent(customName))
                 : '';
 
@@ -2192,12 +2190,11 @@ const server = http.createServer(function(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/app/upload-apk-chunk') {
-        const secret = req.headers['x-update-secret'] || '';
-        const expected = process.env.UPDATE_SECRET || 'msb55115_ota_key';
-        if (secret !== expected) {
+        if (!isValidAdminRequest(req)) {
             res.writeHead(403);
             return res.end('Forbidden');
         }
+
         const idx = Number(req.headers['x-chunk-index'] || 0);
         const total = Number(req.headers['x-total-chunks'] || 1);
         const verCode = Number(req.headers['x-version-code'] || Math.floor(Date.now() / 1000));
@@ -2233,12 +2230,11 @@ const server = http.createServer(function(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/app/upload-apk') {
-        const secret = req.headers['x-update-secret'] || '';
-        const expected = process.env.UPDATE_SECRET || 'msb55115_ota_key';
-        if (secret !== expected) {
+        if (!isValidAdminRequest(req)) {
             res.writeHead(403);
             return res.end('Forbidden');
         }
+
         const verCode = Number(req.headers['x-version-code'] || Math.floor(Date.now() / 1000));
         const verName = decodeURIComponent(req.headers['x-version-name'] || getServerDateTime());
         const tmpPath = APK_FILE_PATH + '.tmp';
@@ -2448,7 +2444,17 @@ const server = http.createServer(function(req, res) {
         const fullPath = path.join(UPLOADS_DIR, fileName);
 
         const wsVid = fs.createWriteStream(fullPath);
+        let uploadedBytes = 0;
+        req.on('data', function(chunk) {
+            uploadedBytes += chunk.length;
+            if (uploadedBytes > 65 * 1024 * 1024) {
+                req.destroy();
+                wsVid.destroy();
+                fs.unlink(fullPath, function() {});
+            }
+        });
         req.pipe(wsVid);
+
         wsVid.on('finish', function() {
             const newItem = {
                 id: 'reel_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
@@ -2860,8 +2866,7 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
         return;
     }
 
-    const sLowCheck = sender.toLowerCase();
-    if ((sLowCheck === 'муравей' || sLowCheck === 'админ' || sLowCheck === 'администратирование') && req && !isValidAdminRequest(req)) {
+    if (req && !isUserAllowedForRoom(req, sender, room)) {
         if (res) {
             res.writeHead(403);
             return res.end('Forbidden');
@@ -2883,9 +2888,12 @@ async function saveMultipartChatMsg(fields, fileBuffer, fileExt, originalFileNam
 
     let finalContent = fields.text || '';
     if ((type === 'audio' || type === 'video' || type === 'file') && fileBuffer && fileBuffer.length > 0) {
+        const ALLOWED_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'webm', 'ogg', 'mp3', 'wav', 'm4a', 'pdf', 'txt', 'doc', 'docx', 'xls', 'xlsx', 'zip', 'rar', '7z']);
+        const cleanExt = String(fileExt || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const safeExt = ALLOWED_EXTS.has(cleanExt) ? cleanExt : 'bin';
         const durMatch = String(originalFileName || '').match(/(?:voice|video)_(\d+)s/i);
         const durTag = ((type === 'audio' || type === 'video') && durMatch) ? ('_' + (type === 'audio' ? 'voice' : 'video') + '_' + durMatch[1] + 's') : '';
-        const fileName = type + durTag + '_' + crypto.randomBytes(6).toString('hex') + '.' + fileExt;
+        const fileName = type + durTag + '_' + crypto.randomBytes(6).toString('hex') + '.' + safeExt;
         try {
             await fs.promises.writeFile(path.join(UPLOADS_DIR, fileName), fileBuffer);
         } catch (err) {
@@ -3779,7 +3787,7 @@ if (msg.type === 'sroom_start_broadcast') {
                 }
 
                 if (msg.type === 'sroom_media_chunk' && msg.chunk) {
-                    if (r.broadcaster && r.broadcaster.toLowerCase() === uKey) {
+                    if (ws.userIdentity && r.broadcaster && r.broadcaster.toLowerCase() === ws.userIdentity) {
                         const rawStr = (typeof message === 'string') ? message : message.toString();
                         if (msg.isHeader) {
                             r.streamHeaderPacket = rawStr;
@@ -3995,7 +4003,7 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
 
             if (msg.type === 'get_room_history' && msg.room) {
                 const rKey = String(msg.room).trim().toLowerCase();
-                if (rKey.indexOf('муравей') !== -1 && !ws.isVerifiedAdmin) return;
+                if (!ws.userIdentity || !isUserAllowedForRoom(null, ws.userIdentity, rKey)) return;
                 const list = Array.isArray(roomsDB[rKey]) ? roomsDB[rKey] : [];
                 ws.send(JSON.stringify({
                     type: 'room_history',
@@ -4109,12 +4117,14 @@ if (msg.type && msg.type.indexOf('call_') === 0) {
 
             if (msg.type === 'clear_room_history' && msg.room) {
                 const roomKey = String(msg.room).trim().toLowerCase();
+                if (!ws.userIdentity || !isUserAllowedForRoom(null, ws.userIdentity, roomKey)) return;
                 deleteRoomMediaFiles(roomKey);
                 delete roomsDB[roomKey];
                 writeJSON(CHAT_ROOMS_FILE, roomsDB, true);
-                broadcastWS({ type: 'chat_room_cleared', room: roomKey });
+                broadcastToChatRoom(roomKey, { type: 'chat_room_cleared', room: roomKey });
                 return;
             }
+
 
             if (msg.type === 'admin_alert') {
                 if (!ws.userIdentity) return;

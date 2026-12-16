@@ -1,3 +1,12 @@
+function escapeJournalHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 const _msbEncHost = ['aHR0cHM6Ly9tc2ItNTUxMTUt', 'a2lyaWxsMDAwMDAwMDA3Lm1p', 'YTAuYW12ZXJhLnRlY2g='].join('');
 const AMVERA_ORIGIN = atob(_msbEncHost);
 const SELECTEL_WHITE_ORIGIN = 'https://' + [130, 49, 211, 32].join('-') + '.sslip.io';
@@ -444,8 +453,17 @@ function openStreamExternalFallback() {
     if (url) window.open(url, '_blank', 'noopener,noreferrer,width=1100,height=750');
 }
 
+function isSafeHttpUrl(rawUrl) {
+    try {
+        const parsed = new URL(String(rawUrl || '').trim());
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (e) {
+        return false;
+    }
+}
+
 function openActiveStreamWindow() {
-    if (activeStream && activeStream.url) {
+    if (activeStream && activeStream.url && isSafeHttpUrl(activeStream.url)) {
         window.open(activeStream.url, '_blank', 'noopener,noreferrer,width=1100,height=750');
     }
 }
@@ -765,14 +783,16 @@ function selectArchiveDate(dateKey) {
     const frag = document.createDocumentFragment();
     rows.forEach(function(row) {
         const tr = document.createElement('tr');
-        let html = '<td class="time-cell">' + (row.time || '-') + '</td><td class="user-cell" style="color:' + (row.color || '#fff') + '">' + (row.user || '-') + '</td>';
+        const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(row.color || '')) ? row.color : '#ffffff';
+        let html = '<td class="time-cell">' + escapeJournalHtml(row.time || '-') + '</td><td class="user-cell" style="color:' + safeColor + '">' + escapeJournalHtml(row.user || '-') + '</td>';
         for (let i = 0; i < COLUMNS_CONFIG.length; i++) {
             const val = (row.values && row.values.at(i) !== undefined) ? row.values.at(i) : '-';
-            html += '<td>' + (val || '-') + '</td>';
+            html += '<td>' + escapeJournalHtml(val || '-') + '</td>';
         }
         tr.innerHTML = html;
         frag.appendChild(tr);
     });
+
     tbody.appendChild(frag);
 }
 
@@ -801,13 +821,15 @@ function renderNotificationsWindow() {
         myNotifs.forEach(function(notif) {
             const item = document.createElement('div');
             item.className = 'notif-item' + (notif.read ? ' read' : '');
-            const statusText = notif.read ? ('✅ ПРОЧИТАНО' + (notif.readBy ? ' (' + notif.readBy + ')' : '')) : '⏳ НЕ ПРОЧИТАНО';
+            const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(notif.color || '')) ? notif.color : '#ef4444';
+            const statusText = notif.read ? ('✅ ПРОЧИТАНО' + (notif.readBy ? ' (' + escapeJournalHtml(notif.readBy) + ')' : '')) : '⏳ НЕ ПРОЧИТАНО';
             item.innerHTML =
-                '<span class="notif-time">' + notif.time + '</span>' +
-                '<span class="notif-sender" style="color:' + (notif.color || '#ef4444') + '">' + notif.sender + '</span>' +
-                '<span class="notif-target">КОМУ: ' + notif.target + '</span>' +
-                '<span class="notif-text">' + notif.text + '</span>' +
+                '<span class="notif-time">' + escapeJournalHtml(notif.time) + '</span>' +
+                '<span class="notif-sender" style="color:' + safeColor + '">' + escapeJournalHtml(notif.sender) + '</span>' +
+                '<span class="notif-target">КОМУ: ' + escapeJournalHtml(notif.target) + '</span>' +
+                '<span class="notif-text">' + escapeJournalHtml(notif.text) + '</span>' +
                 '<span class="notif-status">' + statusText + '</span>';
+
             item.onclick = function() {
                 openMessengerWindow(notif.sender);
             };
@@ -1976,39 +1998,42 @@ function fetchAdminUsersList() {
             pBox.innerHTML = '<div style="color:#64748b;">Нет новых заявок</div>';
         }
         resets.forEach(function(r) {
+            const safeKey = String(r.key || '').replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '');
             const rCard = document.createElement('div');
             rCard.className = 'user-row-card';
             rCard.style.borderColor = '#facc15';
             const ansBlock = r.userAnswer
-                ? ('<div>Ответ бойца: <b style="color:#4ade80;">' + r.userAnswer + '</b> (Верный ответ: <code style="color:#facc15;">' + (r.expectedAnswer || '-') + '</code>)</div>')
+                ? ('<div>Ответ бойца: <b style="color:#4ade80;">' + escapeJournalHtml(r.userAnswer) + '</b></div>')
                 : '<div style="color:#94a3b8;">⏳ Ожидаем, пока боец введёт ответ на вопрос...</div>';
             rCard.innerHTML =
                 '<div style="flex:1;">' +
-                    '<div style="color:#facc15; font-weight:bold;">🔐 ЗАБЫТ ПИН-КОД: ' + r.username + ' (' + r.unit + ')</div>' +
-                    '<div>Контрольный вопрос: <i>' + r.question + '</i></div>' +
+                    '<div style="color:#facc15; font-weight:bold;">🔐 ЗАБЫТ ПИН-КОД: ' + escapeJournalHtml(r.username) + ' (' + escapeJournalHtml(r.unit) + ')</div>' +
+                    '<div>Контрольный вопрос: <i>' + escapeJournalHtml(r.question) + '</i></div>' +
                     ansBlock +
                 '</div>' +
-                '<button class="lb-btn" style="background:#22c55e;" onclick="adminUserAction(\'' + r.key + '\', \'approve_pin_reset\')">🔓 Подтвердить и сбросить ПИН</button>';
+                '<button class="lb-btn" style="background:#22c55e;" onclick="adminUserAction(\'' + safeKey + '\', \'approve_pin_reset\')">🔓 Подтвердить и сбросить ПИН</button>';
             pBox.appendChild(rCard);
         });
         pending.forEach(function(u) {
+            const safeKey = String(u.key || '').replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '');
             const row = document.createElement('div');
             row.className = 'user-row-card';
-            row.innerHTML = '<div style="flex:1;"><div><b>Позывной:</b> <span style="color:#38bdf8;">' + u.username + '</span> | <b>Подр.:</b> ' + u.unit + ' | <b>Пароль:</b> <code style="color:#facc15;">' + u.password + '</code></div>' + renderPermCheckboxes(u) + '</div>' +
-                '<div style="display:flex; gap:6px;"><button class="lb-btn" style="background:#22c55e;" onclick="adminUserAction(\'' + u.key + '\', \'approve\')">✅ Одобрить</button><button class="lb-btn" style="background:#ef4444;" onclick="adminUserAction(\'' + u.key + '\', \'delete\')">❌ Отклонить</button></div>';
+            row.innerHTML = '<div style="flex:1;"><div><b>Позывной:</b> <span style="color:#38bdf8;">' + escapeJournalHtml(u.username) + '</span> | <b>Подр.:</b> ' + escapeJournalHtml(u.unit) + '</div>' + renderPermCheckboxes(u) + '</div>' +
+                '<div style="display:flex; gap:6px;"><button class="lb-btn" style="background:#22c55e;" onclick="adminUserAction(\'' + safeKey + '\', \'approve\')">✅ Одобрить</button><button class="lb-btn" style="background:#ef4444;" onclick="adminUserAction(\'' + safeKey + '\', \'delete\')">❌ Отклонить</button></div>';
             pBox.appendChild(row);
         });
         if (approved.length === 0) aBox.innerHTML = '<div style="color:#64748b;">Пока нет пользователей</div>';
         approved.forEach(function(u) {
+            const safeKey = String(u.key || '').replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '');
             const bplaPinBadge = u.streamPin
-                ? (' | 🎥 ПИН БПЛА: <code style="color:#38bdf8; font-weight:bold;">' + u.streamPin + '</code>')
+                ? (' | 🎥 ПИН БПЛА: <code style="color:#38bdf8; font-weight:bold;">' + escapeJournalHtml(u.streamPin) + '</code>')
                 : '';
             const pinBadge = (u.pinCode
-                ? (' | 🔐 ПИН: <code style="color:#facc15; font-weight:bold;">' + u.pinCode + '</code> (Вопрос: <i>' + (u.pinQuestion || '-') + '</i> / Ответ: <b>' + (u.pinAnswer || '-') + '</b>)')
+                ? (' | 🔐 ПИН: <code style="color:#facc15; font-weight:bold;">' + escapeJournalHtml(u.pinCode) + '</code> (Вопрос: <i>' + escapeJournalHtml(u.pinQuestion || '-') + '</i>)')
                 : ' | <span style="color:#64748b;">ПИН не задан</span>') + bplaPinBadge;
             const row = document.createElement('div');
             row.className = 'user-row-card';
-            row.innerHTML = '<div style="flex:1;"><div><b>' + u.username + '</b> (' + u.unit + ') — Пароль: <code style="color:#4ade80; font-weight:bold;">' + u.password + '</code>' + pinBadge + '</div>' + renderPermCheckboxes(u) + '</div><button class="lb-btn" style="background:#ef4444; padding:5px 10px;" onclick="adminUserAction(\'' + u.key + '\', \'delete\')">🗑️ Удалить</button>';
+            row.innerHTML = '<div style="flex:1;"><div><b>' + escapeJournalHtml(u.username) + '</b> (' + escapeJournalHtml(u.unit) + ')' + pinBadge + '</div>' + renderPermCheckboxes(u) + '</div><button class="lb-btn" style="background:#ef4444; padding:5px 10px;" onclick="adminUserAction(\'' + safeKey + '\', \'delete\')">🗑️ Удалить</button>';
             aBox.appendChild(row);
         });
     }).catch(function() {});
@@ -2435,11 +2460,14 @@ function appendRowToContainer(container, row, doScroll) {
         if (firstCol.indexOf("ОЗНАКОМЛЕН") !== -1 || firstCol.indexOf("УВЕДОМЛЕН") !== -1) return;
     }
     const tr = document.createElement('tr');
-    let html = '<td class="time-cell">' + row.time + '</td><td class="user-cell" style="color:' + row.color + '">' + row.user + '</td>';
+    const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(row.color || '')) ? row.color : '#ffffff';
+    let html = '<td class="time-cell">' + escapeJournalHtml(row.time) + '</td><td class="user-cell" style="color:' + safeColor + '">' + escapeJournalHtml(row.user) + '</td>';
     for (let i = 0; i < COLUMNS_CONFIG.length; i++) {
-        html += '<td>' + ((row.values && row.values.at(i)) ? row.values.at(i) : '-') + '</td>';
+        const cellVal = (row.values && row.values.at(i)) ? escapeJournalHtml(row.values.at(i)) : '-';
+        html += '<td>' + cellVal + '</td>';
     }
     tr.innerHTML = html;
+
     container.appendChild(tr);
     if (doScroll) {
         requestAnimationFrame(function() { tr.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
@@ -2849,11 +2877,15 @@ async function openMsbAppUpdateLink() {
     localStorage.setItem('msb_downloaded_app_sig', currentSig);
     syncProfileAppUpdateBtnUI();
 
+    if (!/^https:\/\/[a-zA-Z0-9.-]+/i.test(String(actualUrl || ''))) {
+        alert('❌ Небезопасная ссылка обновления заблокирована');
+        return;
+    }
     if (window.MsbNative && typeof window.MsbNative.downloadFile === 'function' && actualUrl.indexOf('disk.yandex') !== -1) {
         window.MsbNative.downloadFile(API_ORIGIN + '/api/app/yandex-apk?t=' + Date.now(), 'MSB55115_update.apk');
         return;
     }
-    window.open(actualUrl, '_blank');
+    window.open(actualUrl, '_blank', 'noopener,noreferrer');
 }
 window.openMsbAppUpdateLink = openMsbAppUpdateLink;
 

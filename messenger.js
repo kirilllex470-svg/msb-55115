@@ -1228,11 +1228,12 @@ async function adminUploadApkForAll(inputEl) {
                 statusEl.textContent = '📤 Загрузка APK на сервер: ' + pct + '% (' + (idx + 1) + '/' + totalChunks + ')';
             }
 
+            var admToken = localStorage.getItem('msb_admin_token') || '';
             var res = await fetch('/api/app/upload-apk-chunk', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/octet-stream',
-                    'x-update-secret': 'msb55115_ota_key',
+                    'x-msb-token': admToken,
                     'x-chunk-index': String(idx),
                     'x-total-chunks': String(totalChunks),
                     'x-version-code': String(verCode),
@@ -1242,6 +1243,7 @@ async function adminUploadApkForAll(inputEl) {
             });
 
             if (!res.ok) {
+
                 throw new Error('Ошибка сервера: HTTP ' + res.status);
             }
         }
@@ -4725,11 +4727,16 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
     var quoteHTML = (msg.quoteId && msg.quoteText) ? ('<div class="msg-quote-block"><div class="msg-quote-author">' + escapeEdgeHtml(msg.quoteSender || 'Система') + '</div>' + escapeEdgeHtml(msg.quoteText) + '</div>') : '';
     var forwardHTML = msg.forwardedFrom ? ('<div class="msg-forwarded-label">↪ Переслано от: ' + escapeEdgeHtml(msg.forwardedFrom) + '</div>') : '';
     var authorHTML = (isCurrentGroup && !isMy) ? ('<div class="msg-author">' + escapeEdgeHtml(msg.sender) + '</div>') : '';
-    var delBtnHTML = '<button class="msg-del-inline-btn" onclick="inlineDeleteMessage(\'' + msg.id + '\')">&times;</button>';
+    var safeMsgId = String(msg.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    var delBtnHTML = '<button class="msg-del-inline-btn" onclick="inlineDeleteMessage(\'' + safeMsgId + '\')">&times;</button>';
     var contentHTML = '';
-    var mediaSrc = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(msg.text) : msg.text;
+    var rawResolved = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(msg.text) : msg.text;
+    var mediaSrc = (/^(https?:\/\/|\/uploads\/|blob:|data:image\/)/i.test(String(rawResolved || '')))
+        ? String(rawResolved)
+        : '';
     if (msg.type === 'audio') {
-        contentHTML = buildMsbVoicePlayerHTML(mediaSrc, msg.id);
+        contentHTML = buildMsbVoicePlayerHTML(mediaSrc, safeMsgId);
+
         if ((Date.now() - Number(msg.timestamp || 0)) < 600000) {
             fetch(mediaSrc, { cache: 'force-cache' }).catch(function() {});
         }
@@ -4742,28 +4749,29 @@ function renderSingleRow(parentContainer, msg, isMy, checkIcon) {
             preloadRoundVideoToBlob(mediaSrc);
         }
     } else if (msg.type === 'gif') {
-        var safeGifUrl = String(mediaSrc || '').replace(/'/g, "\\'");
-        var gifFileName = 'anim_' + String(msg.id || Date.now()) + '.gif';
+        var safeGifAttr = escapeEdgeHtml(mediaSrc);
+        var gifFileName = 'anim_' + safeMsgId + '.gif';
         contentHTML =
             '<div class="msb-media-attach-box" style="display:flex;flex-direction:column;gap:6px;">' +
-                '<img class="chat-image" src="' + mediaSrc + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">' +
-                '<button type="button" class="msb-dir-act-btn chat" style="width:100%;justify-content:center;" onclick="downloadChatAttachment(event, \'' + safeGifUrl + '\', \'' + gifFileName + '\')">📥 Скачать GIF</button>' +
+                '<img class="chat-image" src="' + safeGifAttr + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'🎬 GIF\')">' +
+                '<button type="button" class="msb-dir-act-btn chat" style="width:100%;justify-content:center;" data-dl-url="' + safeGifAttr + '" data-dl-name="' + escapeEdgeHtml(gifFileName) + '" onclick="downloadChatAttachment(event, this.dataset.dlUrl, this.dataset.dlName)">📥 Скачать GIF</button>' +
             '</div>';
     } else if (msg.type === 'file') {
         try {
             var fileObj = JSON.parse(msg.text);
-            var fullPath = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(fileObj.path) : fileObj.path;
-            var ext = fileObj.name.split('.').pop().toLowerCase();
-            var safeUrl = String(fullPath || '').replace(/'/g, "\\'");
-            var safeFn = String(fileObj.name || 'file').replace(/'/g, "\\'");
+            var rawPath = window.resolveMsbMediaUrl ? window.resolveMsbMediaUrl(fileObj.path) : fileObj.path;
+            var fullPath = (/^(https?:\/\/|\/uploads\/)/i.test(String(rawPath || ''))) ? String(rawPath) : '';
+            var ext = String(fileObj.name || '').split('.').pop().toLowerCase();
+            var safeUrlAttr = escapeEdgeHtml(fullPath);
+            var safeFnAttr = escapeEdgeHtml(fileObj.name || 'file');
             if (Array.of('jpg', 'jpeg', 'png', 'gif', 'webp').includes(ext)) {
                 contentHTML =
                     '<div class="msb-media-attach-box" style="display:flex;flex-direction:column;gap:6px;">' +
-                        '<img class="chat-image" src="' + fullPath + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'📷 Фото\')">' +
-                        '<button type="button" class="msb-dir-act-btn chat" style="width:100%;justify-content:center;" onclick="downloadChatAttachment(event, \'' + safeUrl + '\', \'' + safeFn + '\')">📥 Скачать фото (' + escapeEdgeHtml(fileObj.name) + ')</button>' +
+                        '<img class="chat-image" src="' + safeUrlAttr + '" loading="lazy" onclick="openMsgPhotoViewer(this.src, \'📷 Фото\')">' +
+                        '<button type="button" class="msb-dir-act-btn chat" style="width:100%;justify-content:center;" data-dl-url="' + safeUrlAttr + '" data-dl-name="' + safeFnAttr + '" onclick="downloadChatAttachment(event, this.dataset.dlUrl, this.dataset.dlName)">📥 Скачать фото (' + safeFnAttr + ')</button>' +
                     '</div>';
             } else {
-                contentHTML = '<a href="' + fullPath + '" download="' + escapeEdgeHtml(fileObj.name) + '" onclick="return downloadChatAttachment(event, \'' + safeUrl + '\', \'' + safeFn + '\')" class="chat-file-card"><span class="chat-file-icon">📄</span><div class="chat-file-info"><span class="chat-file-name">' + escapeEdgeHtml(fileObj.name) + '</span><span class="chat-file-action">📥 Скачать файл</span></div></a>';
+                contentHTML = '<a href="' + safeUrlAttr + '" download="' + safeFnAttr + '" data-dl-url="' + safeUrlAttr + '" data-dl-name="' + safeFnAttr + '" onclick="return downloadChatAttachment(event, this.dataset.dlUrl, this.dataset.dlName)" class="chat-file-card"><span class="chat-file-icon">📄</span><div class="chat-file-info"><span class="chat-file-name">' + safeFnAttr + '</span><span class="chat-file-action">📥 Скачать файл</span></div></a>';
             }
         } catch (e) { contentHTML = '<div class="msg-text">Поврежденный файл</div>'; }
 
