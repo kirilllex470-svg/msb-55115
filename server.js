@@ -1237,16 +1237,13 @@ const server = http.createServer(function(req, res) {
         const myUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
         const reqUser = (myUrl.searchParams.get('user') || '').trim().toLowerCase();
         const reqUserObj = usersDB[reqUser];
-        const reqTok = String((req.headers && req.headers['x-msb-token']) || '').trim();
         if (!reqUser || !reqUserObj || reqUserObj.approved === false) {
             return sendJsonCompressed(req, res, 403, { ok: false, totalRegistered: 0, users: [] }, 'no-store');
         }
         if ((reqUser === 'муравей' || reqUser === 'админ') && !isValidAdminRequest(req)) {
             return sendJsonCompressed(req, res, 403, { ok: false, totalRegistered: 0, users: [] }, 'no-store');
         }
-        if (reqUser !== 'муравей' && reqUserObj.sessionToken && reqTok !== reqUserObj.sessionToken) {
-            return sendJsonCompressed(req, res, 403, { ok: false, totalRegistered: 0, users: [] }, 'no-store');
-        }
+
         const isReqCivil = Boolean(reqUserObj && String(reqUserObj.unit || '').trim() === 'Гражданские/Дом');
         const list = [];
         let totalRegistered = 0;

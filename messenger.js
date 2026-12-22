@@ -2815,6 +2815,13 @@ function refreshMsbPopulationCounter() {
         .then(function(r) { return r.json(); })
         .then(function(data) {
             if (!data) return;
+            if (data.ok === false) {
+                var listEl = document.getElementById('msb-sys-dir-list');
+                if (listEl) {
+                    listEl.innerHTML = '<div style="text-align:center;color:#facc15;padding:16px;">⚠️ Обновите вход в аккаунт (выйдите и войдите снова)</div>';
+                }
+                return;
+            }
             var usersRaw = Array.isArray(data.users) ? data.users : [];
             if (isCivilUserMode()) {
                 usersRaw = usersRaw.filter(function(x) {

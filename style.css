@@ -2976,29 +2976,16 @@ body.theme-cosmic #messages {
 }
 
 
-/* 4. Умная пауза фоновых анимаций во время скролла и в скрытых панелях */
-.tg-emoji-drawer[style*="none"] .tg-emoji-item.live-preview,
-#messages.is-scrolling .msb-live-emoji,
-.sidebar.hidden .friend-avatar-online,
-.sidebar.hidden .friend-call-mini,
-.sidebar.hidden .friend-typing-green {
+/* 4. Пауза только в закрытой панели эмодзи (без блокировки WebView при возврате в список) */
+.tg-emoji-drawer[style*="none"] .tg-emoji-item.live-preview {
     animation-play-state: paused !important;
 }
-/* 4. Умная пауза фоновых анимаций во время скролла и в скрытых панелях */
-.tg-emoji-drawer[style*="none"] .tg-emoji-item.live-preview,
-#messages.is-scrolling .msb-live-emoji,
-.sidebar.hidden .friend-avatar-online,
-.sidebar.hidden .friend-call-mini,
-.sidebar.hidden .friend-typing-green {
-    animation-play-state: paused !important;
-}
-/* 4. Умная пауза фоновых анимаций во время скролла и в скрытых панелях */
-.tg-emoji-drawer[style*="none"] .tg-emoji-item.live-preview,
-#messages.is-scrolling .msb-live-emoji,
-.sidebar.hidden .friend-avatar-online,
-.sidebar.hidden .friend-call-mini,
-.sidebar.hidden .friend-typing-green {
-    animation-play-state: paused !important;
+
+.friend-avatar-online,
+.call-live-green,
+.msb-live-emoji,
+.msb-drone-svg .drone-rotor {
+    animation-play-state: running !important;
 }
 
 /* === 3 НОВЫЕ ГРАЖДАНСКИЕ ТЕМЫ С ЖИВЫМ ФОНОМ МСБ55115 === */
@@ -6785,7 +6772,6 @@ body:not(.msb-app-hidden) .msb-live-emoji,
 body:not(.msb-app-hidden) .msb-drone-svg .drone-rotor {
     animation-play-state: running !important;
 }
-
 
 /* === ЕДИНЫЕ ВЕКТОРНЫЕ SVG-ИКОНКИ МЕССЕНДЖЕРА И ЗВОНКОВ ПОД ВСЕ 6 ТЕМ === */
 .msb-svg-ico {
