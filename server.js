@@ -2330,6 +2330,7 @@ const server = http.createServer(function(req, res) {
                       from: fromUser,
                       to: targetKey,
                       isVideo: Boolean(data.isVideo),
+                      isGroup: Boolean(data.isGroup),
                       sdp: data.sdp || { type: 'sfu' }
                   };
                   pendingCalls[targetKey] = {

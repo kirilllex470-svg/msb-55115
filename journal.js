@@ -3614,6 +3614,7 @@ var msbCall = {
     iceQueue: [],
     minimized: false,
     isVideo: false,
+    isGroup: false,
     facingMode: 'user',
     controlsCollapsed: true
 };
@@ -3663,35 +3664,47 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
 
     msbCall.lkRoom = room;
 
-    function attachRemoteTrack(track) {
+    function attachRemoteTrack(track, pub, participant) {
         if (!track) return;
         ensureMsbCallModal();
+        var pid = (participant && participant.identity) ? participant.identity : 'peer';
+        var pName = (participant && (participant.name || participant.identity)) || msbCall.partner || 'Боец';
+        var safePid = String(pid).replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '_');
+
         if (track.kind === 'video') {
-            var vEl = document.getElementById('msb-remote-call-video');
-            if (vEl) {
+            var grid = document.getElementById('msb-call-video-grid');
+            if (grid) {
+                var tile = document.getElementById('lk-tile-' + safePid);
+                if (!tile) {
+                    tile = document.createElement('div');
+                    tile.id = 'lk-tile-' + safePid;
+                    tile.className = 'msb-call-grid-tile';
+                    tile.innerHTML = '<video autoplay playsinline muted></video><div class="msb-call-tile-name"></div>';
+                    tile.querySelector('.msb-call-tile-name').textContent = pName;
+                    grid.appendChild(tile);
+                }
+                var vEl = tile.querySelector('video');
                 track.attach(vEl);
                 vEl.muted = true;
                 vEl.play().catch(function() {});
             }
             onMsbCallConnected();
         } else if (track.kind === 'audio') {
-            var aEl = document.getElementById('msb-remote-call-audio');
-            if (aEl) {
-                track.attach(aEl);
-                aEl.muted = false;
-                aEl.volume = 1.0;
-                aEl.play().catch(function() {});
+            var audId = 'lk-aud-' + safePid;
+            var aEl = document.getElementById(audId);
+            if (!aEl) {
+                aEl = document.createElement('audio');
+                aEl.id = audId;
+                aEl.className = 'msb-call-lk-audio';
+                aEl.autoplay = true;
+                aEl.setAttribute('playsinline', 'true');
+                document.body.appendChild(aEl);
             }
+            track.attach(aEl);
+            aEl.muted = false;
+            aEl.volume = 1.0;
+            aEl.play().catch(function() {});
             onMsbCallConnected();
-            if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
-                setTimeout(function() {
-                    if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
-                }, 300);
-                setTimeout(function() {
-                    if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
-                }, 1200);
-            }
-
             if (window.MsbNative && typeof window.MsbNative.setSpeakerphone === 'function') {
                 setTimeout(function() {
                     if (msbCall.state !== 'idle') window.MsbNative.setSpeakerphone(msbCall.speaker);
@@ -3708,6 +3721,16 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
     room.on(LK.RoomEvent.ParticipantConnected, function() {
         onMsbCallConnected();
     });
+
+    room.on(LK.RoomEvent.ParticipantDisconnected, function(participant) {
+        var pid = (participant && participant.identity) ? participant.identity : '';
+        var safePid = String(pid).replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '_');
+        var tile = document.getElementById('lk-tile-' + safePid);
+        if (tile) tile.remove();
+        var aud = document.getElementById('lk-aud-' + safePid);
+        if (aud) aud.remove();
+    });
+
 
     room.on(LK.RoomEvent.Reconnecting, function() {
         var stRec = document.getElementById('msb-call-status');
@@ -3745,7 +3768,7 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
             onMsbCallConnected();
             if (p.trackPublications) {
                 p.trackPublications.forEach(function(pub) {
-                    if (pub.track) attachRemoteTrack(pub.track);
+                    if (pub.track) attachRemoteTrack(pub.track, pub, p);
                 });
             }
         });
@@ -3860,13 +3883,22 @@ function ensureMsbCallModal() {
     videoStage.id = 'msb-call-video-stage';
     videoStage.style.cssText = 'display:none; position:relative; width:100%; height:300px; border-radius:16px; overflow:hidden; background:#020617; margin:8px 0 10px 0; border:1.5px solid rgba(56,189,248,0.45);';
     videoStage.innerHTML =
-        '<video id="msb-remote-call-video" autoplay playsinline style="width:100%; height:100%; object-fit:contain; background:#000;"></video>' +
-        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:contain; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>';
-    var remVidClick = videoStage.querySelector('#msb-remote-call-video');
-    if (remVidClick) {
-        remVidClick.onclick = function() {
-            var isContain = (this.style.objectFit === 'contain');
-            this.style.objectFit = isContain ? 'cover' : 'contain';
+        '<div id="msb-call-video-grid"></div>' +
+        '<video id="msb-local-call-video" autoplay playsinline muted style="position:absolute; right:10px; top:10px; width:96px; height:132px; object-fit:cover; border-radius:12px; border:2px solid #22c55e; background:#0f172a; z-index:5; transform:scaleX(-1); box-shadow:0 4px 14px rgba(0,0,0,0.65);"></video>' +
+        '<button type="button" id="msb-call-add-user-btn" title="Добавить бойца в звонок">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
+                '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>' +
+                '<circle cx="8.5" cy="7" r="4"/>' +
+                '<line x1="20" y1="8" x2="20" y2="14"/>' +
+                '<line x1="17" y1="11" x2="23" y2="11"/>' +
+            '</svg>' +
+            '<span>+</span>' +
+        '</button>';
+    var addUsrBtn = videoStage.querySelector('#msb-call-add-user-btn');
+    if (addUsrBtn) {
+        addUsrBtn.onclick = function(e) {
+            e.stopPropagation();
+            window.openMsbCallAddParticipantModal();
         };
     }
 
@@ -4067,14 +4099,9 @@ window.toggleMsbCallMinimize = function(minimize) {
 
     // При разворачивании видеозвонка принудительно запускаем локальное и удалённое видео, чтобы картинка не висела
     if (!msbCall.minimized && msbCall.isVideo) {
-        var rv = document.getElementById('msb-remote-call-video');
-        if (rv) {
-            if (rv.srcObject) {
-                var rTracks = rv.srcObject.getVideoTracks();
-                if (rTracks.length > 0) rv.srcObject = new MediaStream(rTracks);
-            }
+        document.querySelectorAll('#msb-call-video-grid video').forEach(function(rv) {
             rv.play().catch(function() {});
-        }
+        });
         var lv = document.getElementById('msb-local-call-video');
         if (lv && msbCall.stream) {
             var lTracks = msbCall.stream.getVideoTracks();
@@ -4230,18 +4257,18 @@ window.toggleMsbCallControlsPanel = function(collapse) {
 };
 
 window.toggleMsbCallVideoFit = function() {
-    var remVid = document.getElementById('msb-remote-call-video');
+    var vids = document.querySelectorAll('#msb-call-video-grid video');
     var fitBtn = document.getElementById('msb-vid-mini-fit');
-    if (!remVid) return;
-    var toContain = (remVid.style.objectFit !== 'contain');
-    remVid.style.objectFit = toContain ? 'contain' : 'cover';
+    if (!vids.length) return;
+    var toContain = (vids[0].style.objectFit !== 'contain');
+    vids.forEach(function(v) {
+        v.style.objectFit = toContain ? 'contain' : 'cover';
+    });
     if (fitBtn) {
         fitBtn.style.background = toContain ? 'rgba(2,132,199,0.95)' : 'rgba(30,41,59,0.95)';
         fitBtn.style.borderColor = toContain ? '#7dd3fc' : '#38bdf8';
     }
 };
-
-
 function showMsbCallModal(peerName, statusTxt, incomingWait) {
     var modal = ensureMsbCallModal();
     var isVid = Boolean(msbCall.isVideo);
@@ -4814,8 +4841,10 @@ window.acceptMsbAudioCall = async function() {
             if (pData && pData.ok && pData.offerMsg && pData.offerMsg.callId) {
                 msbCall.callId = pData.offerMsg.callId;
                 msbCall.isVideo = Boolean(pData.offerMsg.isVideo);
+                msbCall.isGroup = Boolean(pData.offerMsg.isGroup);
             }
         }
+
         if (!msbCall.callId) {
             throw new Error('Вызов уже завершён или не найден');
         }
@@ -4939,8 +4968,9 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     }
     var a = document.getElementById('msb-remote-call-audio');
     if (a) { try { a.pause(); a.srcObject = null; } catch (e) {} }
-    var rv = document.getElementById('msb-remote-call-video');
-    if (rv) { try { rv.pause(); rv.srcObject = null; } catch (e) {} }
+    var gridClear = document.getElementById('msb-call-video-grid');
+    if (gridClear) gridClear.innerHTML = '';
+    document.querySelectorAll('.msb-call-lk-audio').forEach(function(el) { el.remove(); });
     var lv = document.getElementById('msb-local-call-video');
     if (lv) { try { lv.pause(); lv.srcObject = null; } catch (e) {} }
     if (window.MsbNative && typeof window.MsbNative.resetAudioMode === 'function') {
@@ -4953,10 +4983,13 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     msbCall.iceQueue = [];
     msbCall.minimized = false;
     msbCall.isVideo = false;
+    msbCall.isGroup = false;
     msbCall.controlsCollapsed = true;
     msbCall._gainNode = null;
     var pillHide = document.getElementById('msb-call-mini-pill');
     if (pillHide) pillHide.style.display = 'none';
+    var addModalHide = document.getElementById('msb-call-add-modal');
+    if (addModalHide) addModalHide.style.display = 'none';
     var cardBoxReset = document.getElementById('msb-call-card-box');
     if (cardBoxReset) cardBoxReset.removeAttribute('style');
     var vStageReset = document.getElementById('msb-call-video-stage');
@@ -5015,6 +5048,7 @@ window.handleMsbAudioCallWS = async function(msg) {
         msbCall.offer = msg.sdp;
         msbCall.callId = msg.callId || '';
         msbCall.isVideo = Boolean(msg.isVideo || (msg.sdp && msg.sdp.sdp && msg.sdp.sdp.indexOf('m=video') !== -1));
+        msbCall.isGroup = Boolean(msg.isGroup);
         msbCall.facingMode = 'user';
         msbCall.iceQueue = [];
         msbCall.muted = false;
@@ -5050,6 +5084,18 @@ window.handleMsbAudioCallWS = async function(msg) {
     }
 
     if (msg.type === 'call_end') {
+        var hasActivePeers = Boolean(
+            msbCall.lkRoom &&
+            msbCall.lkRoom.remoteParticipants &&
+            msbCall.lkRoom.remoteParticipants.size > 0
+        );
+        var isOtherPeer = Boolean(
+            msg.from &&
+            String(msg.from).toLowerCase() !== String(msbCall.partner || '').toLowerCase()
+        );
+        if (hasActivePeers && (msbCall.isGroup || msbCall.lkRoom.remoteParticipants.size > 1 || isOtherPeer)) {
+            return;
+        }
         stopMsbRing();
         if (msbCall.state !== 'idle') {
             var stEl = document.getElementById('msb-call-status');
@@ -5114,6 +5160,7 @@ window.onNativeCallIntent = function(callerName, action) {
                     msbCall.offer = d.offerMsg.sdp || { type: 'sfu' };
                     msbCall.callId = d.offerMsg.callId;
                     msbCall.isVideo = Boolean(d.offerMsg.isVideo);
+                    msbCall.isGroup = Boolean(d.offerMsg.isGroup);
                     if (Array.isArray(d.iceList)) {
                         d.iceList.forEach(function(icMsg) {
                             if (icMsg && icMsg.candidate) msbCall.iceQueue.push(icMsg.candidate);
@@ -5141,5 +5188,84 @@ window.onNativeCallIntent = function(callerName, action) {
         pullAndConnect();
     }, 300);
     setTimeout(function() { clearInterval(fastPoll); }, 10000);
+};
+window.openMsbCallAddParticipantModal = function() {
+    if (msbCall.state === 'idle' || !msbCall.callId) return;
+    var meLow = String(getMsbCallerName() || '').trim().toLowerCase();
+    var alreadyIn = new Set([meLow]);
+    if (msbCall.partner) alreadyIn.add(String(msbCall.partner).trim().toLowerCase());
+    if (msbCall.lkRoom && msbCall.lkRoom.remoteParticipants) {
+        msbCall.lkRoom.remoteParticipants.forEach(function(p) {
+            if (p && p.identity) alreadyIn.add(String(p.identity).trim().toLowerCase());
+        });
+    }
+
+    var list = (typeof friendsList !== 'undefined' && Array.isArray(friendsList))
+        ? friendsList.filter(function(f) {
+            return f && !f.isGroup && f.name && !alreadyIn.has(String(f.name).trim().toLowerCase());
+        })
+        : [];
+
+    var m = document.getElementById('msb-call-add-modal');
+    if (!m) {
+        m = document.createElement('div');
+        m.id = 'msb-call-add-modal';
+        m.className = 'modal-overlay';
+        m.style.zIndex = '295000';
+        m.innerHTML =
+            '<div class="modal-box msb-themed-card" style="max-width:360px;">' +
+                '<h3 class="msb-themed-title"><span>👤+ Добавить в звонок</span>' +
+                '<button type="button" class="modal-close" onclick="document.getElementById(\'msb-call-add-modal\').style.display=\'none\'">&times;</button></h3>' +
+                '<div id="msb-call-add-list" class="modal-list"></div>' +
+            '</div>';
+        m.onclick = function(e) { if (e.target === m) m.style.display = 'none'; };
+        document.body.appendChild(m);
+    }
+
+    var box = document.getElementById('msb-call-add-list');
+    box.innerHTML = '';
+    if (list.length === 0) {
+        box.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:14px;">Нет свободных контактов для добавления</div>';
+    } else {
+        list.forEach(function(c) {
+            var item = document.createElement('div');
+            item.className = 'modal-item';
+            item.innerHTML =
+                '<span>' + (c.online ? '🟢 ' : '⚫ ') + escapeJournalHtml(c.name) + '</span>' +
+                '<span style="color:#4ade80; font-weight:800;">+ Подключить</span>';
+            item.onclick = function() {
+                m.style.display = 'none';
+                window.inviteFriendToActiveCall(c.name);
+            };
+            box.appendChild(item);
+        });
+    }
+    m.style.display = 'flex';
+};
+
+window.inviteFriendToActiveCall = function(targetName) {
+    var me = getMsbCallerName();
+    if (!me || !targetName || !msbCall.callId) return;
+    msbCall.isGroup = true;
+
+    var offerPayload = {
+        type: 'call_offer',
+        callId: msbCall.callId,
+        from: me,
+        to: targetName,
+        isVideo: Boolean(msbCall.isVideo),
+        isGroup: true,
+        sdp: { type: 'sfu' }
+    };
+    sendMsbCallWS(offerPayload);
+    fetch('/api/call/offer', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(offerPayload)
+    }).catch(function() {});
+
+    var stEl = document.getElementById('msb-call-status');
+    if (stEl) stEl.textContent = '📡 Вызываем ' + targetName + '...';
 };
 
