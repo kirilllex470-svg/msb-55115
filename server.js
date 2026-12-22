@@ -3145,8 +3145,14 @@ function broadcastWS(obj) {
 
         // Статус онлайн/офлайн отправляем ТОЛЬКО тем, кто реально состоит в друзьях с этим бойцом
         if (isPresence && client.userIdentity !== targetPresenceUser) {
-            const clientFriends = Array.isArray(friendsDB[client.userIdentity]) ? friendsDB[client.userIdentity] : [];
-            const isFriend = clientFriends.some(function(fn) {
+            let clientFriends = friendsDB[client.userIdentity];
+            if (!Array.isArray(clientFriends)) {
+                const matchedKey = Object.keys(friendsDB).find(function(k) {
+                    return String(k || '').trim().toLowerCase() === client.userIdentity;
+                });
+                clientFriends = matchedKey ? friendsDB[matchedKey] : [];
+            }
+            const isFriend = Array.isArray(clientFriends) && clientFriends.some(function(fn) {
                 return String(fn || '').trim().toLowerCase() === targetPresenceUser;
             });
             if (!isFriend) return;
@@ -3155,6 +3161,7 @@ function broadcastWS(obj) {
         try { client.send(str); } catch (e) {}
     });
 }
+
 
 
 

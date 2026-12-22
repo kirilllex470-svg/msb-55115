@@ -6769,21 +6769,23 @@ body.theme-sunset .msb-pin-support-themed-btn {
     contain-intrinsic-size: 0 48px;
 }
 
-/* Авто-пауза всех GPU-анимаций, когда приложение свёрнуто или окно закрыто */
-body.msb-app-hidden *,
-body.msb-app-hidden *::before,
-body.msb-app-hidden *::after,
-#msb-system-directory-modal[style*="none"] *,
-#messenger-modal[style*="none"] * {
+/* Пауза только фоновых тяжёлых анимаций при сворачивании (без глобального * для Android WebView) */
+body.msb-app-hidden .msb-falling-star,
+body.msb-app-hidden .real-earth-surface,
+body.msb-app-hidden .real-earth-clouds,
+body.msb-app-hidden .msb-matrix-credits-roll,
+#msb-system-directory-modal[style*="none"] .msb-falling-star,
+#msb-system-directory-modal[style*="none"] .msb-matrix-credits-roll {
     animation-play-state: paused !important;
 }
 
-/* Пауза мелких пульсаций во время быстрого скролла пальцем */
-#messages.is-scrolling .friend-avatar-online,
-#messages.is-scrolling .call-live-green,
-#messages.is-scrolling .msb-live-emoji {
-    animation-play-state: paused !important;
+body:not(.msb-app-hidden) .friend-avatar-online,
+body:not(.msb-app-hidden) .call-live-green,
+body:not(.msb-app-hidden) .msb-live-emoji,
+body:not(.msb-app-hidden) .msb-drone-svg .drone-rotor {
+    animation-play-state: running !important;
 }
+
 
 /* === ЕДИНЫЕ ВЕКТОРНЫЕ SVG-ИКОНКИ МЕССЕНДЖЕРА И ЗВОНКОВ ПОД ВСЕ 6 ТЕМ === */
 .msb-svg-ico {

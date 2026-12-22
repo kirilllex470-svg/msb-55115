@@ -1341,35 +1341,49 @@ window.addEventListener('online', function() {
     subscribeToWebPush(false);
 });
 
-document.addEventListener('visibilitychange', function() {
-    document.body.classList.toggle('msb-app-hidden', document.visibilityState === 'hidden');
-    if (document.visibilityState === 'visible') {
-        var inStreamActive = (typeof msbStreamHub !== 'undefined' && msbStreamHub.currentRoom);
-        if (!ws || ws.readyState !== WebSocket.OPEN || (!inStreamActive && Date.now() - lastPongTime > 20000)) {
-            connectWS(true);
-        } else {
-            try {
-                ws.send(JSON.stringify({
-                    type: 'ping',
-                    user: currentUser || '',
-                    callsign: currentCallsign || '',
-                    admtok: localStorage.getItem('msb_admin_token') || '',
-                    sestok: localStorage.getItem('msb_session_token') || ''
-                }));
-            } catch (e) {}
-            checkAndShowAlerts(false);
+function restoreMsbActiveVisibility() {
+    document.body.classList.remove('msb-app-hidden');
+    var inStreamActive = (typeof msbStreamHub !== 'undefined' && msbStreamHub.currentRoom);
+    if (!ws || ws.readyState !== WebSocket.OPEN || (!inStreamActive && Date.now() - lastPongTime > 20000)) {
+        connectWS(true);
+    } else {
+        try {
+            ws.send(JSON.stringify({
+                type: 'ping',
+                user: currentUser || '',
+                callsign: currentCallsign || '',
+                admtok: localStorage.getItem('msb_admin_token') || '',
+                sestok: localStorage.getItem('msb_session_token') || '',
+                hidden: false
+            }));
+        } catch (e) {}
+        checkAndShowAlerts(false);
 
-            if (typeof currentRoomId !== 'undefined' && currentRoomId && typeof fetchMessages === 'function') {
-                fetchMessages();
-            }
-            if (typeof loadFriendsAndRequests === 'function') {
-                loadFriendsAndRequests(true);
-            }
+        if (typeof currentRoomId !== 'undefined' && currentRoomId && typeof fetchMessages === 'function') {
+            fetchMessages();
         }
-    } else if (document.visibilityState === 'hidden') {
+        if (typeof loadFriendsAndRequests === 'function') {
+            loadFriendsAndRequests(true);
+        }
+    }
+}
+
+document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'hidden') {
+        document.body.classList.add('msb-app-hidden');
         sendImmediateAwaySignal();
+    } else {
+        restoreMsbActiveVisibility();
     }
 });
+
+window.addEventListener('focus', restoreMsbActiveVisibility);
+window.addEventListener('pageshow', restoreMsbActiveVisibility);
+document.addEventListener('touchstart', function() {
+    if (document.body.classList.contains('msb-app-hidden')) {
+        restoreMsbActiveVisibility();
+    }
+}, { passive: true });
 
 function sendImmediateAwaySignal() {
     if (typeof msbCall !== 'undefined' && msbCall.state !== 'idle') return;
