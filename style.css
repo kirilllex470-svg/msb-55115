@@ -3022,10 +3022,6 @@ body.theme-sunset {
     100% { background-position: 480px -320px, 0% 0%; }
 }
 
-#messenger-modal #messages.is-scrolling {
-    animation-play-state: paused !important;
-}
-
 /* --- 1. ТЕМА: КИБЕР-НЕОН --- */
 html body.theme-neon #messages,
 html body.theme-neon #messenger-modal #messages {
@@ -3415,11 +3411,6 @@ html body.theme-sunset #messenger-modal #messages {
     background-size: 240px 160px, 100% 100% !important;
     animation: none !important;
 }
-
-#messenger-modal #messages.is-scrolling {
-    animation-play-state: paused !important;
-}
-
 
 #messenger-modal #messages {
     transform: translateZ(0);
@@ -6871,9 +6862,6 @@ html body.theme-sunset #messenger-modal #messages {
     background-size: 240px 160px, 200% 200% !important;
     animation: msbLiveChatBg 19s linear infinite !important;
 }
-#messenger-modal #messages.is-scrolling {
-    animation-play-state: paused !important;
-}
 
 /* === ПАНЕЛЬ АУДИОЗВОНКА ВНИЗУ (ВИДНЫ И ПОЗЫВНОЙ, И ВРЕМЯ ЗВОНКА) === */
 #msb-call-card-box.is-audio-call-mode {
@@ -7277,5 +7265,14 @@ button[onclick*="installPWA"] {
     50% { transform: translateY(3px); }
 }
 
+/* === ПРИНУДИТЕЛЬНЫЙ ЗАПУСК АНИМАЦИЙ В ANDROID WEBVIEW (ДАЖЕ ПРИ ЭНЕРГОСБЕРЕЖЕНИИ) === */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: inherit !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+        transition-duration: 0.2s !important;
+    }
+}
 
 
