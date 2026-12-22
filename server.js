@@ -1415,11 +1415,12 @@ const server = http.createServer(function(req, res) {
     if (req.method === 'POST' && urlPath === '/api/admin/users/action') {
         if (!isValidAdminRequest(req)) return sendJsonCompressed(req, res, 403, { ok: false, message: 'Нет прав администратора' });
         return readBodyJSON(req, function(err, data) {
-            if (!err && data && data.key && usersDB[data.key]) {
-                if (data.action === 'approve') usersDB[data.key].approved = true;
+            const targetKey = (data && data.key) ? String(data.key).trim().toLowerCase() : '';
+            if (!err && targetKey && usersDB[targetKey]) {
+                if (data.action === 'approve') usersDB[targetKey].approved = true;
                 else if (data.action === 'delete') {
-                    const delKey = String(data.key).trim().toLowerCase();
-                    delete usersDB[data.key];
+                    const delKey = targetKey;
+                    delete usersDB[targetKey];
                     delete friendsDB[delKey];
                     delete requestsDB[delKey];
                     delete lastSeenDB[delKey];
@@ -1444,28 +1445,28 @@ const server = http.createServer(function(req, res) {
                 }
 
                 else if (data.action === 'approve_pin_reset') {
-                    delete usersDB[data.key].pinCode;
-                    delete usersDB[data.key].pinQuestion;
-                    delete usersDB[data.key].pinAnswer;
-                    if (pinResetsDB[data.key]) {
-                        pinResetsDB[data.key].status = 'unlocked';
+                    delete usersDB[targetKey].pinCode;
+                    delete usersDB[targetKey].pinQuestion;
+                    delete usersDB[targetKey].pinAnswer;
+                    if (pinResetsDB[targetKey]) {
+                        pinResetsDB[targetKey].status = 'unlocked';
                         writeJSON(PIN_RESET_FILE, pinResetsDB, true);
                     }
-                    broadcastWS({ type: 'pin_unlocked_by_admin', user: data.key });
+                    broadcastWS({ type: 'pin_unlocked_by_admin', user: targetKey });
                 }
                 else if (data.action === 'set_perm' && data.permName) {
-                    if (!usersDB[data.key].permissions) {
-                        usersDB[data.key].permissions = { row: false, stream: false, maps: false, archive: false, table: false };
+                    if (!usersDB[targetKey].permissions) {
+                        usersDB[targetKey].permissions = { row: false, stream: false, maps: false, archive: false, table: false };
                     }
-                    usersDB[data.key].permissions[data.permName] = Boolean(data.permVal);
+                    usersDB[targetKey].permissions[data.permName] = Boolean(data.permVal);
                 }
-                writeJSON(USERS_FILE, usersDB);
+                writeJSON(USERS_FILE, usersDB, true);
                 broadcastWS({ type: 'users_updated' });
+                return sendJsonCompressed(req, res, 200, { ok: true });
             }
-            return sendJsonCompressed(req, res, 200, { ok: true });
+            return sendJsonCompressed(req, res, 404, { ok: false, message: 'Пользователь не найден в базе' });
         });
     }
-
 
     if (req.method === 'GET' && urlPath === '/maps-list') {
         return sendJsonCompressed(req, res, 200, mapsHistory, 'no-store');

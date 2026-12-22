@@ -1975,9 +1975,16 @@ function closeAdminUsersModal() {
     document.getElementById('admin-users-modal').style.display = 'none';
 }
 
+function escapeJsSingleQuote(str) {
+    return String(str || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;');
+}
+
 function renderPermCheckboxes(u) {
     const p = u.permissions || { row: false, stream: false, maps: false, archive: false, table: false };
-    const k = u.key;
+    const k = escapeJsSingleQuote(u.key);
     return '<div class="perm-grid">' +
         '<label class="perm-chip"><input type="checkbox" ' + (p.row ? 'checked' : '') + ' onchange="toggleUserPerm(\'' + k + '\', \'row\', this.checked)"> 📤 Запись</label>' +
         '<label class="perm-chip"><input type="checkbox" ' + (p.table ? 'checked' : '') + ' onchange="toggleUserPerm(\'' + k + '\', \'table\', this.checked)"> 📊 Таблица</label>' +
@@ -1988,7 +1995,15 @@ function renderPermCheckboxes(u) {
 
 function fetchAdminUsersList() {
     if (currentUser !== ADMIN_NAME) return;
-    fetch('/api/admin/users?t=' + Date.now()).then(function(r) { return r.json(); }).then(function(data) {
+    fetch('/api/admin/users?t=' + Date.now()).then(function(r) {
+        if (r.status === 403) {
+            alert('⛔ Сессия администратора истекла. Перезайдите в аккаунт.');
+            logoutUser();
+            return null;
+        }
+        return r.json();
+    }).then(function(data) {
+        if (!data) return;
         const pBox = document.getElementById('admin-pending-list');
         const aBox = document.getElementById('admin-approved-list');
         const badge = document.getElementById('pending-count-badge');
@@ -2007,7 +2022,7 @@ function fetchAdminUsersList() {
             pBox.innerHTML = '<div style="color:#64748b;">Нет новых заявок</div>';
         }
         resets.forEach(function(r) {
-            const safeKey = String(r.key || '').replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '');
+            const safeKey = escapeJsSingleQuote(r.key);
             const rCard = document.createElement('div');
             rCard.className = 'user-row-card';
             rCard.style.borderColor = '#facc15';
@@ -2024,7 +2039,7 @@ function fetchAdminUsersList() {
             pBox.appendChild(rCard);
         });
         pending.forEach(function(u) {
-            const safeKey = String(u.key || '').replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '');
+            const safeKey = escapeJsSingleQuote(u.key);
             const row = document.createElement('div');
             row.className = 'user-row-card';
             row.innerHTML = '<div style="flex:1;"><div><b>Позывной:</b> <span style="color:#38bdf8;">' + escapeJournalHtml(u.username) + '</span> | <b>Подр.:</b> ' + escapeJournalHtml(u.unit) + '</div>' + renderPermCheckboxes(u) + '</div>' +
@@ -2033,7 +2048,7 @@ function fetchAdminUsersList() {
         });
         if (approved.length === 0) aBox.innerHTML = '<div style="color:#64748b;">Пока нет пользователей</div>';
         approved.forEach(function(u) {
-            const safeKey = String(u.key || '').replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '');
+            const safeKey = escapeJsSingleQuote(u.key);
             const bplaPinBadge = u.streamPin
                 ? (' | 🎥 ПИН БПЛА: <code style="color:#38bdf8; font-weight:bold;">' + escapeJournalHtml(u.streamPin) + '</code>')
                 : '';
@@ -2062,8 +2077,22 @@ function adminUserAction(userKey, action) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key: userKey, action: action })
-    }).then(function() { fetchAdminUsersList(); });
+    }).then(function(r) {
+        if (!r.ok) {
+            alert('❌ Ошибка сервера (' + r.status + '). Перезайдите в аккаунт администратора.');
+            return null;
+        }
+        return r.json();
+    }).then(function(res) {
+        if (res && res.ok === false) {
+            alert('❌ ' + (res.message || 'Не удалось выполнить действие'));
+        }
+        fetchAdminUsersList();
+    }).catch(function() {
+        alert('❌ Ошибка связи с сервером');
+    });
 }
+
 
 function logoutUser() {
     if (window.MsbDesktop && typeof window.MsbDesktop.setUser === 'function') {
