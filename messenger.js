@@ -2706,13 +2706,15 @@ function toggleMatrixCreditsPause() {
 
 window.toggleMatrixCreditsPause = toggleMatrixCreditsPause;
 function revealSystemDirectoryList() {
-    stopMatrixSymbolsRain();
     var spaceView = document.getElementById('msb-space-stage-view');
     var infoView = document.getElementById('msb-space-info-view');
     var listView = document.getElementById('msb-space-list-view');
     if (spaceView) spaceView.style.display = 'none';
     if (infoView) infoView.style.display = 'none';
     if (listView) listView.style.display = 'flex';
+    if (!msbMatrixCanvasRaf) {
+        startMatrixSymbolsRain();
+    }
 }
 
 function revealSpaceInfoPlanetView() {
