@@ -8482,25 +8482,29 @@ async function activateLocalBroadcastStream(stream, me) {
   player.muted = true;
   player.play().catch(function () {});
 
-  var lkRoom = msbLiveKitRoom || await connectToLiveKitSfu(msbStreamHub.currentRoom.id, me);
-  if (lkRoom && window.LivekitClient) {
-    var vTrack = stream.getVideoTracks()[0];
-    var aTrack = stream.getAudioTracks()[0];
-    if (vTrack) {
-      await lkRoom.localParticipant.publishTrack(vTrack, {
-        name: 'screen_video',
-        source: window.LivekitClient.Track.Source.ScreenShare,
-        simulcast: true,
-        videoEncoding: { maxBitrate: 2500000, maxFramerate: 30 }
-      });
+  try {
+    var lkRoom = msbLiveKitRoom || await connectToLiveKitSfu(msbStreamHub.currentRoom.id, me);
+    if (lkRoom && window.LivekitClient) {
+      var vTrack = stream.getVideoTracks()[0];
+      var aTrack = stream.getAudioTracks()[0];
+      if (vTrack) {
+        await lkRoom.localParticipant.publishTrack(vTrack, {
+          name: 'screen_video',
+          source: window.LivekitClient.Track.Source.ScreenShare,
+          simulcast: true,
+          videoEncoding: { maxBitrate: 2500000, maxFramerate: 30 }
+        });
+      }
+      if (aTrack) {
+        await lkRoom.localParticipant.publishTrack(aTrack, {
+          name: 'screen_audio',
+          source: window.LivekitClient.Track.Source.ScreenShareAudio
+        });
+      }
+      stBar.textContent = '🟢 Эфир SFU активен (Selectel 1080p Simulcast)!';
     }
-    if (aTrack) {
-      await lkRoom.localParticipant.publishTrack(aTrack, {
-        name: 'screen_audio',
-        source: window.LivekitClient.Track.Source.ScreenShareAudio
-      });
-    }
-    stBar.textContent = '🟢 Эфир SFU активен (Selectel 1080p Simulcast)!';
+  } catch (pubErr) {
+    stBar.textContent = '⚠️ Ошибка публикации SFU: ' + (pubErr && pubErr.message ? pubErr.message : String(pubErr));
   }
 
   sendMsbStreamWS({ type: 'sroom_start_broadcast', roomId: msbStreamHub.currentRoom.id, user: me });

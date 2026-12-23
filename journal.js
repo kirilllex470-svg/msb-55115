@@ -1120,7 +1120,12 @@ function handleWsIncomingEvent(event) {
 
     if (msg.type && msg.type.indexOf('sroom_') === 0 && typeof window.handleMsbStreamRoomWS === 'function') {
         window.handleMsbStreamRoomWS(msg);
-        if (typeof window.syncMsbStreamLiveDots === 'function') window.syncMsbStreamLiveDots();
+        if (
+            (msg.type === 'sroom_list_updated' || msg.type === 'sroom_broadcaster_started' || msg.type === 'sroom_broadcast_stopped') &&
+            typeof window.syncMsbStreamLiveDots === 'function'
+        ) {
+            window.syncMsbStreamLiveDots();
+        }
         return;
     }
 
@@ -5316,37 +5321,40 @@ window.syncMsbStreamLiveDots = function() {
     fetch('/api/stream-rooms/list?user=' + encodeURIComponent(me) + '&t=' + Date.now())
         .then(function(r) { return r.json(); })
         .then(function(d) {
-            var rooms = (d && d.ok && Array.isArray(d.rooms)) ? d.rooms : [];
-            var liveRooms = rooms.filter(function(rm) { return rm && rm.broadcaster; });
-            var anyLive = liveRooms.length > 0;
+            try {
+                var rooms = (d && d.ok && Array.isArray(d.rooms)) ? d.rooms : [];
+                var liveRooms = rooms.filter(function(rm) { return rm && rm.broadcaster; });
+                var anyLive = liveRooms.length > 0;
 
-            document.querySelectorAll('.planet-stream-msb').forEach(function(el) {
-                el.classList.toggle('is-live-stream', anyLive);
-            });
-
-            document.querySelectorAll('.msb-stream-live-dot').forEach(function(dot) {
-                dot.remove();
-            });
-            liveRooms.forEach(function(rm) {
-                var rName = String(rm.name || '').trim();
-                if (!rName) return;
-                document.querySelectorAll('[data-sroom-id="' + rm.id + '"], .modal-item, .user-row-card').forEach(function(card) {
-                    if (card.querySelector('.msb-stream-live-dot')) return;
-                    if (card.closest('#msb-call-add-modal, #msb-call-picker-modal')) return;
-                    var isExactRoom = (card.dataset.sroomId === rm.id);
-                    var isNameMatch = (rName.length >= 2 && card.textContent && card.textContent.indexOf(rName) !== -1);
-                    if (isExactRoom || isNameMatch) {
-                        var dot = document.createElement('span');
-                        dot.className = 'msb-stream-live-dot';
-                        dot.title = 'Идёт прямой эфир';
-                        var titleHost = isExactRoom ? (card.querySelector('div > div') || card) : card;
-                        titleHost.insertBefore(dot, titleHost.firstChild);
-                    }
+                document.querySelectorAll('.planet-stream-msb').forEach(function(el) {
+                    el.classList.toggle('is-live-stream', anyLive);
                 });
-            });
+
+                document.querySelectorAll('.msb-stream-live-dot').forEach(function(dot) {
+                    dot.remove();
+                });
+                liveRooms.forEach(function(rm) {
+                    var rName = String(rm.name || '').trim();
+                    if (!rName) return;
+                    document.querySelectorAll('[data-sroom-id="' + rm.id + '"], .modal-item, .user-row-card').forEach(function(card) {
+                        if (card.querySelector('.msb-stream-live-dot')) return;
+                        if (card.closest('#msb-call-add-modal, #msb-call-picker-modal')) return;
+                        var isExactRoom = (card.dataset.sroomId === rm.id);
+                        var isNameMatch = (rName.length >= 2 && card.textContent && card.textContent.indexOf(rName) !== -1);
+                        if (isExactRoom || isNameMatch) {
+                            var dot = document.createElement('span');
+                            dot.className = 'msb-stream-live-dot';
+                            dot.title = 'Идёт прямой эфир';
+                            var titleHost = isExactRoom ? (card.querySelector('div > div') || card) : card;
+                            titleHost.insertBefore(dot, titleHost.firstChild);
+                        }
+                    });
+                });
+            } catch (e) {}
         })
         .catch(function() {});
 };
+
 setInterval(function() {
     if (document.visibilityState !== 'hidden') window.syncMsbStreamLiveDots();
 }, 6000);
