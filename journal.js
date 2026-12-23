@@ -1120,6 +1120,7 @@ function handleWsIncomingEvent(event) {
 
     if (msg.type && msg.type.indexOf('sroom_') === 0 && typeof window.handleMsbStreamRoomWS === 'function') {
         window.handleMsbStreamRoomWS(msg);
+        if (typeof window.syncMsbStreamLiveDots === 'function') window.syncMsbStreamLiveDots();
         return;
     }
 
@@ -3718,8 +3719,11 @@ async function connectMsbCallToLiveKit(callRoomId, withVideo) {
 
     room.on(LK.RoomEvent.TrackSubscribed, attachRemoteTrack);
 
-    room.on(LK.RoomEvent.ParticipantConnected, function() {
+    room.on(LK.RoomEvent.ParticipantConnected, function(participant) {
         onMsbCallConnected();
+        if (participant && participant.identity && typeof window.clearMsbCallInviteBadge === 'function') {
+            window.clearMsbCallInviteBadge(participant.identity);
+        }
     });
 
     room.on(LK.RoomEvent.ParticipantDisconnected, function(participant) {
@@ -3893,7 +3897,8 @@ function ensureMsbCallModal() {
                 '<line x1="17" y1="11" x2="23" y2="11"/>' +
             '</svg>' +
             '<span>+</span>' +
-        '</button>';
+        '</button>' +
+        '<div id="msb-call-invite-badge"><span class="msb-inv-dot"></span><span id="msb-call-invite-text"></span></div>';
     var addUsrBtn = videoStage.querySelector('#msb-call-add-user-btn');
     if (addUsrBtn) {
         addUsrBtn.onclick = function(e) {
@@ -4990,6 +4995,9 @@ window.endMsbAudioCall = function(notifyRemote, reason, closeDelayMs) {
     if (pillHide) pillHide.style.display = 'none';
     var addModalHide = document.getElementById('msb-call-add-modal');
     if (addModalHide) addModalHide.style.display = 'none';
+    if (typeof window.clearMsbCallInviteBadge === 'function') {
+        window.clearMsbCallInviteBadge();
+    }
     var cardBoxReset = document.getElementById('msb-call-card-box');
     if (cardBoxReset) cardBoxReset.removeAttribute('style');
     var vStageReset = document.getElementById('msb-call-video-stage');
@@ -5094,8 +5102,12 @@ window.handleMsbAudioCallWS = async function(msg) {
             String(msg.from).toLowerCase() !== String(msbCall.partner || '').toLowerCase()
         );
         if (hasActivePeers && (msbCall.isGroup || msbCall.lkRoom.remoteParticipants.size > 1 || isOtherPeer)) {
+            if (msg.from && typeof window.clearMsbCallInviteBadge === 'function') {
+                window.clearMsbCallInviteBadge(msg.from);
+            }
             return;
         }
+
         stopMsbRing();
         if (msbCall.state !== 'idle') {
             var stEl = document.getElementById('msb-call-status');
@@ -5243,6 +5255,31 @@ window.openMsbCallAddParticipantModal = function() {
     m.style.display = 'flex';
 };
 
+window._msbPendingInvites = {};
+
+window.renderMsbCallInviteBadge = function() {
+    var badge = document.getElementById('msb-call-invite-badge');
+    var txt = document.getElementById('msb-call-invite-text');
+    if (!badge || !txt) return;
+    var names = Object.values(window._msbPendingInvites || {});
+    if (names.length === 0) {
+        badge.style.display = 'none';
+        txt.textContent = '';
+        return;
+    }
+    txt.textContent = 'Дозвон: ' + names.join(', ');
+    badge.style.display = 'flex';
+};
+
+window.clearMsbCallInviteBadge = function(peerName) {
+    if (!peerName) {
+        window._msbPendingInvites = {};
+    } else {
+        delete window._msbPendingInvites[String(peerName).trim().toLowerCase()];
+    }
+    window.renderMsbCallInviteBadge();
+};
+
 window.inviteFriendToActiveCall = function(targetName) {
     var me = getMsbCallerName();
     if (!me || !targetName || !msbCall.callId) return;
@@ -5265,7 +5302,53 @@ window.inviteFriendToActiveCall = function(targetName) {
         body: JSON.stringify(offerPayload)
     }).catch(function() {});
 
-    var stEl = document.getElementById('msb-call-status');
-    if (stEl) stEl.textContent = '📡 Вызываем ' + targetName + '...';
+    var tKey = String(targetName).trim().toLowerCase();
+    window._msbPendingInvites[tKey] = String(targetName).trim();
+    window.renderMsbCallInviteBadge();
+    setTimeout(function() {
+        window.clearMsbCallInviteBadge(targetName);
+    }, 45000);
 };
+
+window.syncMsbStreamLiveDots = function() {
+    var me = getMsbCallerName();
+    if (!me) return;
+    fetch('/api/stream-rooms/list?user=' + encodeURIComponent(me) + '&t=' + Date.now())
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            var rooms = (d && d.ok && Array.isArray(d.rooms)) ? d.rooms : [];
+            var liveRooms = rooms.filter(function(rm) { return rm && rm.broadcaster; });
+            var anyLive = liveRooms.length > 0;
+
+            document.querySelectorAll('.planet-stream-msb').forEach(function(el) {
+                el.classList.toggle('is-live-stream', anyLive);
+            });
+
+            document.querySelectorAll('.msb-stream-live-dot').forEach(function(dot) {
+                dot.remove();
+            });
+            liveRooms.forEach(function(rm) {
+                var rName = String(rm.name || '').trim();
+                if (!rName) return;
+                document.querySelectorAll('[data-sroom-id="' + rm.id + '"], .modal-item, .user-row-card').forEach(function(card) {
+                    if (card.querySelector('.msb-stream-live-dot')) return;
+                    if (card.closest('#msb-call-add-modal, #msb-call-picker-modal')) return;
+                    var isExactRoom = (card.dataset.sroomId === rm.id);
+                    var isNameMatch = (rName.length >= 2 && card.textContent && card.textContent.indexOf(rName) !== -1);
+                    if (isExactRoom || isNameMatch) {
+                        var dot = document.createElement('span');
+                        dot.className = 'msb-stream-live-dot';
+                        dot.title = 'Идёт прямой эфир';
+                        var titleHost = isExactRoom ? (card.querySelector('div > div') || card) : card;
+                        titleHost.insertBefore(dot, titleHost.firstChild);
+                    }
+                });
+            });
+        })
+        .catch(function() {});
+};
+setInterval(function() {
+    if (document.visibilityState !== 'hidden') window.syncMsbStreamLiveDots();
+}, 6000);
+
 

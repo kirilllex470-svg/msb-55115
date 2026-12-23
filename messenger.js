@@ -7379,11 +7379,13 @@ function refreshStreamPlanetRoomsList() {
       rooms.forEach(function (rm) {
         var row = document.createElement('div');
         row.className = 'msb-sroom-list-item';
+        row.setAttribute('data-sroom-id', rm.id);
         var visLabel = rm.visibility === 'all' ? '🌍 Всем' : '🔒 Закрытая';
+        var liveDot = rm.broadcaster ? '<span class="msb-stream-live-dot" title="Идёт прямой эфир"></span>' : '';
         var liveTag = rm.broadcaster ? (' • 🔴 ' + escapeEdgeHtml(rm.broadcaster)) : '';
         row.innerHTML = [
           '<div style="min-width:0; flex:1;">',
-          '  <div style="font-weight:800; font-size:15px;">' + escapeEdgeHtml(rm.name) + '</div>',
+          '  <div style="font-weight:800; font-size:15px;">' + liveDot + escapeEdgeHtml(rm.name) + '</div>',
           '  <div style="font-size:12px; color:#94a3b8;">' + escapeEdgeHtml(rm.creator) + ' • ' + visLabel + liveTag + '</div>',
           '</div>',
           '<button type="button" class="msb-dir-act-btn chat" onclick="document.getElementById(\'msb-sroom-planet-modal\').style.display=\'none\'; joinMsbStreamRoom(\'' + rm.id + '\')">Войти</button>'
