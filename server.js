@@ -3056,11 +3056,8 @@ function sendChatBackgroundPushOnly(sender, target, text) {
                 }).catch(function(err) {
                     console.error('❌ FCM Chat Error:', err.code, err.message);
                     if (err && (err.code === 'messaging/registration-token-not-registered' || err.code === 'messaging/invalid-registration-token')) {
-                        const badIdx = fcmTokens.indexOf(item);
-                        if (badIdx !== -1) {
-                            fcmTokens.splice(badIdx, 1);
-                            writeJSON(FCM_FILE, fcmTokens);
-                        }
+                        fcmTokens = fcmTokens.filter(function(t) { return t && t.token !== item.token; });
+                        writeJSON(FCM_FILE, fcmTokens);
                     }
                 });
             }
@@ -3386,11 +3383,8 @@ function broadcastAlert(sender, color, timeStr, target, text) {
                 }).catch(function(err) {
                     console.error('❌ Ошибка отправки FCM:', err.code, err.message);
                     if (err && (err.code === 'messaging/registration-token-not-registered' || err.code === 'messaging/invalid-registration-token')) {
-                        const badIdx = fcmTokens.indexOf(item);
-                        if (badIdx !== -1) {
-                            fcmTokens.splice(badIdx, 1);
-                            writeJSON(FCM_FILE, fcmTokens);
-                        }
+                        fcmTokens = fcmTokens.filter(function(t) { return t && t.token !== item.token; });
+                        writeJSON(FCM_FILE, fcmTokens);
                     }
                 });
 

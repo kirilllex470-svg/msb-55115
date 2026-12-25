@@ -3584,10 +3584,15 @@ async function initNativeFcmPush() {
         });
 
         await PushNotifications.register();
+        const cachedTok = localStorage.getItem('msb_fcm_token');
+        if (cachedTok) {
+            sendFcmTokenToServer(cachedTok);
+        }
     } catch (e) {}
 }
 
 function sendFcmTokenToServer(tok) {
+
     const token = tok || localStorage.getItem('msb_fcm_token');
     if (!token) return;
     const u = currentUser || localStorage.getItem('journal_user') || 'ГОСТЬ';
