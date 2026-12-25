@@ -417,8 +417,8 @@ jobs:
                   final String callerName = intent.getStringExtra("incoming_call_from");
                   SharedPreferences sp = ctx.getSharedPreferences("msb_prefs", Context.MODE_PRIVATE);
                   String originVal = sp.getString("origin", "");
-                  if (originVal.isEmpty() || originVal.contains("130.49.211.32")) {
-                      originVal = "https://amvera.tech";
+                  if (originVal.isEmpty() || originVal.contains("130.49.211.32") || originVal.contains(".amvera.tech")) {
+                      originVal = "https://msb-55115-kirill000000007.mia0.amvera.dev";
                   }
                   final String origin = originVal;
                   String callsign = sp.getString("callsign", "");
@@ -523,8 +523,8 @@ jobs:
                   if (!isRunning) return;
                   SharedPreferences sp = getSharedPreferences("msb_prefs", MODE_PRIVATE);
                   String origin = sp.getString("origin", "");
-                  if (origin.isEmpty() || origin.contains("130.49.211.32")) {
-                      origin = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLnRlY2g=", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+                  if (origin.isEmpty() || origin.contains("130.49.211.32") || origin.contains(".amvera.tech")) {
+                      origin = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLmRldg==", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
                   }
                   String c = sp.getString("callsign", "");
                   String u = sp.getString("user", "");
@@ -1308,8 +1308,8 @@ jobs:
                   serverOrigin = intent.getStringExtra("origin");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("stream_origin", "");
                   if (serverOrigin == null || serverOrigin.isEmpty()) serverOrigin = sp.getString("origin", "");
-                  if (serverOrigin == null || serverOrigin.isEmpty()) {
-                      serverOrigin = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLnRlY2g=", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+                  if (serverOrigin == null || serverOrigin.isEmpty() || serverOrigin.contains(".amvera.tech")) {
+                      serverOrigin = new String(android.util.Base64.decode("aHR0cHM6Ly9tc2ItNTUxMTUt" + "a2lyaWxsMDAwMDAwMDA3Lm1p" + "YTAuYW12ZXJhLmRldg==", android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
                   }
 
                   try {
