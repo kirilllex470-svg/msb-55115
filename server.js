@@ -865,6 +865,20 @@ function isValidAdminRequest(req) {
     return Boolean(expected && tok && tok === expected);
 }
 
+function isValidApkUploadRequest(req) {
+    const expected = String(process.env.UPDATE_SECRET || 'msb55115_ota_key').trim();
+    const provided = String((req.headers && req.headers['x-update-secret']) || '').trim();
+    if (expected && provided) {
+        const a = Buffer.from(expected, 'utf8');
+        const b = Buffer.from(provided, 'utf8');
+        if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+            return true;
+        }
+    }
+    return isValidAdminRequest(req);
+}
+
+
 function isValidUserSession(req, userKey) {
     const uLow = String(userKey || '').trim().toLowerCase();
     if (!uLow || !usersDB[uLow] || usersDB[uLow].approved === false) return false;
@@ -2183,12 +2197,12 @@ const server = http.createServer(function(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/app/upload-apk-chunk') {
-        if (!isValidAdminRequest(req)) {
+        if (!isValidApkUploadRequest(req)) {
             res.writeHead(403);
             return res.end('Forbidden');
         }
-
         const idx = Number(req.headers['x-chunk-index'] || 0);
+
         const total = Number(req.headers['x-total-chunks'] || 1);
         const verCode = Number(req.headers['x-version-code'] || Math.floor(Date.now() / 1000));
         const verName = decodeURIComponent(req.headers['x-version-name'] || getServerDateTime());
@@ -2223,7 +2237,7 @@ const server = http.createServer(function(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/app/upload-apk') {
-        if (!isValidAdminRequest(req)) {
+        if (!isValidApkUploadRequest(req)) {
             res.writeHead(403);
             return res.end('Forbidden');
         }
