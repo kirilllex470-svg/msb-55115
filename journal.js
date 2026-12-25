@@ -7,12 +7,17 @@ function escapeJournalHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
-const _msbEncHost = ['aHR0cHM6Ly9tc2ItNTUxMTUt', 'a2lyaWxsMDAwMDAwMDA3Lm1p', 'YTAuYW12ZXJhLnRlY2g='].join('');
+const _msbEncHost = ['aHR0cHM6Ly9tc2ItNTUxMTUt', 'a2lyaWxsMDAwMDAwMDA3Lm1p', 'YTAuYW12ZXJhLmRldg=='].join('');
 const AMVERA_ORIGIN = atob(_msbEncHost);
 const SELECTEL_WHITE_ORIGIN = 'https://' + [130, 49, 211, 32].join('-') + '.sslip.io';
 const MSB_SERVER_ORIGIN = AMVERA_ORIGIN;
 const IS_ELECTRON = navigator.userAgent.toLowerCase().indexOf('electron') !== -1 || location.protocol === 'file:';
 const IS_LOCAL_APK = IS_ELECTRON || Boolean(window.Capacitor) || location.protocol === 'capacitor:' || location.origin !== AMVERA_ORIGIN;
+
+const savedRouteOrigin = localStorage.getItem('msb_active_route_origin') || '';
+if (savedRouteOrigin.indexOf('.amvera.tech') !== -1) {
+    localStorage.setItem('msb_active_route_origin', AMVERA_ORIGIN);
+}
 
 let API_ORIGIN = IS_LOCAL_APK
     ? (localStorage.getItem('msb_active_route_origin') || AMVERA_ORIGIN)
