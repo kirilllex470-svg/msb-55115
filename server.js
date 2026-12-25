@@ -2527,8 +2527,9 @@ const server = http.createServer(function(req, res) {
         const uKey = userClean.toLowerCase();
         const isCallRoom = roomId.startsWith('call_');
         const r = msbStreamRooms[roomId];
+        const knownUser = Boolean(uKey && usersDB[uKey] && usersDB[uKey].approved !== false);
 
-        if (!uKey || !isValidUserSession(req, uKey) || (!isCallRoom && (!r || !canUserAccessStreamRoom(r, uKey)))) {
+        if (!knownUser || (!isCallRoom && (!r || !canUserAccessStreamRoom(r, uKey)))) {
             return sendJsonCompressed(req, res, 403, { ok: false, message: 'Доступ запрещён' }, 'no-store');
         }
 
@@ -3617,6 +3618,12 @@ wss.on('connection', function(ws) {
 
             if (msg.type && msg.type.indexOf('sroom_') === 0) {
                 const r = msbStreamRooms[msg.roomId];
+                if (!ws.userIdentity && msg.user) {
+                    const fallbackKey = String(msg.user).trim().toLowerCase();
+                    if (fallbackKey && usersDB[fallbackKey] && usersDB[fallbackKey].approved !== false) {
+                        ws.userIdentity = fallbackKey;
+                    }
+                }
                 if (!ws.userIdentity) return;
                 const uKey = ws.userIdentity;
                 const uClean = (usersDB[uKey] && usersDB[uKey].username) ? usersDB[uKey].username : uKey;
